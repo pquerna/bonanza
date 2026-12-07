@@ -33,9 +33,6 @@ func (*baseComputer[TReference, TMetadata]) ComputeHTTPArchiveContentsValue(ctx 
 		return PatchedHTTPArchiveContentsValue[TMetadata]{}, evaluation.ErrMissingDependency
 	}
 	contents := archiveContentsValue.Message.GetContents()
-	if !contents.HasMaximumSymlinkEscapementLevels() || contents.GetMaximumSymlinkEscapementLevels() != 0 {
-		return PatchedHTTPArchiveContentsValue[TMetadata]{}, errors.New("archive contains one or more symbolic links that potentially escape the archive's root directory")
-	}
 
 	return model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_analysis_pb.HttpArchiveContents_ValueBuilder {
 		return (&model_analysis_pb.HttpArchiveContents_ValueBuilder{}).

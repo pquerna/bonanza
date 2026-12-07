@@ -1223,6 +1223,12 @@ func (c *baseComputer[TReference, TMetadata]) fetchModuleFromRegistry(
 	if !archiveContentsValueExists.IsSet() {
 		return PatchedRepoValue[TMetadata]{}, fmt.Errorf("file at URL %#v does not exist", sourceJSON.URL)
 	}
+	// The source archive becomes the root of the repo without
+	// passing through relativizeSymlinks(), so symbolic links may
+	// not point outside of it.
+	if contents := archiveContentsValueExists.GetContents(); !contents.HasMaximumSymlinkEscapementLevels() || contents.GetMaximumSymlinkEscapementLevels() != 0 {
+		return PatchedRepoValue[TMetadata]{}, fmt.Errorf("source archive at URL %#v contains one or more symbolic links that potentially escape the archive's root directory", sourceJSON.URL)
+	}
 
 	// Replace MODULE.bazel with the one that was used to perform
 	// module resolution. As patches to MODULE.bazel are ignored,

@@ -1630,10 +1630,6 @@ message HttpArchiveContents {
   message Value {
     message Exists {
       // The contents of the archive.
-      //
-      // The directory hierarchy MUST NOT contain any symbolic links
-      // whose targets escape the root directory (i.e.,
-      // maximum_symlink_escapement_levels MUST be zero).
       bonanza.model.filesystem.DirectoryReference contents = 1;
 
       // A SHA-256 hash of the archive that was downloaded. This field

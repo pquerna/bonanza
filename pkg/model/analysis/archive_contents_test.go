@@ -302,13 +302,15 @@ func TestHTTPArchiveContents(t *testing.T) {
 	})
 
 	t.Run("SymlinkEscapesArchive", func(t *testing.T) {
-		// Such archives can be extracted using
-		// repository_ctx.extract(), but not by
-		// HttpArchiveContents.
-		_, err := computeHTTPArchiveContents(t, newTestTarball(t, newGzipCompressor, []testArchiveEntry{
+		// Whether symbolic links may escape the archive depends
+		// on where the caller places its contents, so they are
+		// returned as is.
+		value, err := computeHTTPArchiveContents(t, newTestTarball(t, newGzipCompressor, []testArchiveEntry{
 			{name: "link", typeflag: tar.TypeSymlink, linkname: "../outside"},
 		}))
-		require.EqualError(t, err, "archive contains one or more symbolic links that potentially escape the archive's root directory")
+		require.NoError(t, err)
+		m := model_core.Unpatch(createdObjectTreeCapturer{}, model_core.BuildPatched(value)).Decay()
+		require.Equal(t, uint32(1), m.Message.GetExists().GetContents().GetMaximumSymlinkEscapementLevels())
 	})
 }
 
