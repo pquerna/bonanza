@@ -961,7 +961,9 @@ func (sr *StarlarkRenderer) renderRule(rule model_core.Message[model_starlark_pb
 		if buildSetting := definition.GetBuildSetting(); buildSetting.IsSet() {
 			arguments = append(arguments, starlarkKeywordArgument("build_setting", sr.renderBuildSetting(buildSetting)))
 		}
-		if cfg := definition.GetCfgTransition(); cfg.IsSet() {
+		if definition.GetCfgNone() {
+			arguments = append(arguments, starlarkKeywordArgument("cfg", Text("config.none()")))
+		} else if cfg := definition.GetCfgTransition(); cfg.IsSet() {
 			arguments = append(arguments, starlarkKeywordArgument("cfg", sr.renderUserDefinedTransition(cfg)))
 		}
 		if !definition.GetExecGroups().IsEmpty() {

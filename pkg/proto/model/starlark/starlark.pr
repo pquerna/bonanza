@@ -1335,6 +1335,9 @@ message Rule {
     // Identifiers of subrules that may be invoked by the implementation
     // function of this rule, sorted alphabetically.
     repeated string subrule_identifiers = 9;
+
+    // If true, the rule's incoming transition clears the configuration.
+    bool cfg_none = 10;
   }
 
   oneof kind {

@@ -605,14 +605,18 @@ func (rd *starlarkRuleDefinition[TReference, TMetadata]) Encode(thread *eval.Thr
 		definition.SetBuildSetting(rd.buildSetting.Encode().Build())
 	}
 
-	cfgTransition, err := rd.cfg.EncodeUserDefinedTransition(thread, path, options)
-	if err != nil {
-		return model_core.PatchedMessage[*model_starlark_pb.Rule_DefinitionBuilder, TMetadata]{}, fmt.Errorf("failed to encode rule configuration transition: %w", err)
-	}
-	if cfgTransition.Message.IsSet() {
-		definition.SetCfgTransition(cfgTransition.Merge(patcher))
+	if cfg, ok := rd.cfg.(*predeclaredTransitionDefinition[TReference, TMetadata]); ok && cfg.kind == predeclaredTransitionKindNone {
+		definition.SetCfgNone(true)
 	} else {
-		cfgTransition.Discard()
+		cfgTransition, err := rd.cfg.EncodeUserDefinedTransition(thread, path, options)
+		if err != nil {
+			return model_core.PatchedMessage[*model_starlark_pb.Rule_DefinitionBuilder, TMetadata]{}, fmt.Errorf("failed to encode rule configuration transition: %w", err)
+		}
+		if cfgTransition.Message.IsSet() {
+			definition.SetCfgTransition(cfgTransition.Merge(patcher))
+		} else {
+			cfgTransition.Discard()
+		}
 	}
 
 	definition.SetExecGroups(protorecord.BuildAll(encodeNamedExecGroups(rd.execGroups)))

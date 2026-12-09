@@ -9209,7 +9209,7 @@ type Rule_DefinitionBuilder struct {
 	f7    protorecord.Built[protorecord.RepeatedString]
 	f9    protorecord.Built[protorecord.RepeatedString]
 	f8    Rule_Definition_Type
-	state uint8
+	state uint16
 }
 
 var _ protorecord.PayloadBuilder = (*Rule_DefinitionBuilder)(nil)
@@ -9281,6 +9281,17 @@ func (b *Rule_DefinitionBuilder) SetSubruleIdentifiers(value protorecord.Built[p
 	return b
 }
 
+// SetCfgNone sets field cfg_none.
+func (b *Rule_DefinitionBuilder) SetCfgNone(value bool) *Rule_DefinitionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	if value {
+		b.state |= 0x800
+	} else {
+		b.state &^= 0x800
+	}
+	return b
+}
+
 // HasBuildSetting returns whether field build_setting is set.
 func (b *Rule_DefinitionBuilder) HasBuildSetting() bool {
 	return b.f2.IsSet()
@@ -9304,6 +9315,11 @@ func (b *Rule_DefinitionBuilder) HasInitializer() bool {
 // GetType returns the value of field type.
 func (b *Rule_DefinitionBuilder) GetType() Rule_Definition_Type {
 	return b.f8
+}
+
+// GetCfgNone returns the value of field cfg_none.
+func (b *Rule_DefinitionBuilder) GetCfgNone() bool {
+	return (b.state&0x800 != 0)
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -9360,14 +9376,18 @@ func (b *Rule_DefinitionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags
 		payloadsSize += uint64(elementsSize)
 		flags |= b.f9.Flags()
 	}
+	if b.state&0x800 != 0 {
+		mask |= 0x800
+		payloadsSize += uint64(protorecord.SizeBool((b.state&0x800 != 0)))
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [9]int
-	var layouts [9]protorecord.FieldLayout
+	var sizes [10]int
+	var layouts [10]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -9430,6 +9450,11 @@ func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 		sizes[n], layouts[n] = int(size), layout
 		n++
 	}
+	if b.state&0x800 != 0 {
+		mask |= 0x800
+		sizes[n] = protorecord.SizeBool((b.state&0x800 != 0))
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -9460,6 +9485,9 @@ func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x400 != 0 {
 		dst = b.f9.AppendTo(dst)
+	}
+	if mask&0x800 != 0 {
+		dst = protorecord.AppendBool(dst, (b.state&0x800 != 0))
 	}
 	return dst
 }

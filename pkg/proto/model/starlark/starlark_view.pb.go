@@ -9892,6 +9892,11 @@ func (Rule_DefinitionView) validate(r protorecord.Region, maximumDepth, linkTabl
 			}); err != nil {
 				return protorecord.FieldError("bonanza.model.starlark.Rule.Definition", "subrule_identifiers", err)
 			}
+		case 10:
+			payload := field.Region.Raw()
+			if err := protorecord.ValidateBoolField(payload, field.Layout); err != nil {
+				return protorecord.FieldError("bonanza.model.starlark.Rule.Definition", "cfg_none", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -9949,6 +9954,12 @@ func (v Rule_DefinitionView) GetSubruleIdentifiers() protorecord.RepeatedString 
 	return protorecord.NewRepeatedStringFromValidatedField(v.Message, 9)
 }
 
+// GetCfgNone returns the value of field cfg_none.
+func (v Rule_DefinitionView) GetCfgNone() bool {
+	payload, _ := protorecord.GetRecordSingularField(v.Region(), 10)
+	return protorecord.DecodeLastBool(payload)
+}
+
 // AppendLinkSlots appends the locations of the indices of all links
 // contained in the message.
 func (v Rule_DefinitionView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
@@ -9965,7 +9976,7 @@ func (v Rule_DefinitionView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v Rule_DefinitionView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0x7fc, 0xfc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0xffc, 0xfc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return NamedAttrView{Message: element}.HasUnknownFields()
