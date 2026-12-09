@@ -41,6 +41,7 @@ type Struct[TReference object.BasicReference, TMetadata model_core.ReferenceMeta
 	providerInstanceProperties *ProviderInstanceProperties[TReference, TMetadata]
 	keys                       []string
 	values                     []any
+	cyclicScope                []eval.Value
 
 	decodedValues []eval.Value
 	hash          uint32
@@ -48,6 +49,8 @@ type Struct[TReference object.BasicReference, TMetadata model_core.ReferenceMeta
 
 var (
 	_ EncodableValue[object.LocalReference, model_core.ReferenceMetadata] = (*Struct[object.LocalReference, model_core.ReferenceMetadata])(nil)
+	_ cycleTrackableComposite                                             = (*Struct[object.LocalReference, model_core.NoopReferenceMetadata])(nil)
+	_ cyclicTraversableValue                                              = (*Struct[object.LocalReference, model_core.NoopReferenceMetadata])(nil)
 	_ eval.Comparable                                                     = (*Struct[object.LocalReference, model_core.ReferenceMetadata])(nil)
 	_ eval.HasAttrs                                                       = (*Struct[object.LocalReference, model_core.ReferenceMetadata])(nil)
 	_ eval.Hashable                                                       = (*Struct[object.LocalReference, model_core.ReferenceMetadata])(nil)
@@ -70,12 +73,48 @@ func NewStructFromDict[TReference object.BasicReference, TMetadata model_core.Re
 }
 
 func newStructFromLists[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](providerInstanceProperties *ProviderInstanceProperties[TReference, TMetadata], keys []string, values []any) *Struct[TReference, TMetadata] {
+	return newStructFromListsWithCycleScope(providerInstanceProperties, keys, values, nil)
+}
+
+func newStructFromListsWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](providerInstanceProperties *ProviderInstanceProperties[TReference, TMetadata], keys []string, values []any, cyclicScope []eval.Value) *Struct[TReference, TMetadata] {
 	return &Struct[TReference, TMetadata]{
 		providerInstanceProperties: providerInstanceProperties,
 		keys:                       keys,
 		values:                     values,
+		cyclicScope:                cyclicScope,
 		decodedValues:              make([]eval.Value, len(values)),
 	}
+}
+
+func (*Struct[TReference, TMetadata]) isCycleTrackable() {}
+
+func (s *Struct[TReference, TMetadata]) visitCyclicChildren(thread *eval.Thread, visit func(eval.Value, bool) error) error {
+	for i, value := range s.values {
+		switch typedValue := value.(type) {
+		case eval.Value:
+			if err := visit(typedValue, true); err != nil {
+				return err
+			}
+		case model_core.Message[model_starlark_pb.ValueView, TReference]:
+			if len(s.cyclicScope) > 0 {
+				decodedValue, err := s.fieldAtIndex(thread, i)
+				if err != nil {
+					return err
+				}
+				if err := visit(decodedValue, true); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if pip := s.providerInstanceProperties; pip != nil {
+		for _, name := range slices.Sorted(maps.Keys(pip.computedFields)) {
+			if err := visit(pip.computedFields[name], false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Type returns the name of the type of a Starlark struct value.
@@ -100,6 +139,17 @@ func (Struct[TReference, TMetadata]) Truth(*eval.Thread) (bool, error) {
 // of providers are prefixed with the name of the provider, as is done
 // by Bazel.
 func (s *Struct[TReference, TMetadata]) Repr(thread *eval.Thread, p *eval.Printer) error {
+	if !p.Enter(s) {
+		if pip := s.providerInstanceProperties; pip != nil && pip.Identifier != nil {
+			p.WriteString(pip.Identifier.GetStarlarkIdentifier().String())
+		} else {
+			p.WriteString("struct")
+		}
+		p.WriteString("(...)")
+		return nil
+	}
+	defer p.Leave()
+
 	if pip := s.providerInstanceProperties; pip != nil && pip.Identifier != nil {
 		p.WriteString(pip.Identifier.GetStarlarkIdentifier().String())
 	} else {
@@ -192,7 +242,7 @@ func (s *Struct[TReference, TMetadata]) fieldAtIndex(thread *eval.Thread, index 
 		if decodedValue := s.decodedValues[index]; decodedValue != nil {
 			return decodedValue, nil
 		}
-		decodedValue, err := DecodeValue[TReference, TMetadata](thread, typedValue, nil)
+		decodedValue, err := decodeValueWithCycleScope[TReference, TMetadata](thread, typedValue, nil, s.cyclicScope)
 		if err != nil {
 			return nil, err
 		}
@@ -351,7 +401,18 @@ func (s *Struct[TReference, TMetadata]) EncodeStructFields(thread *eval.Thread, 
 				return model_core.PatchedMessage[*model_starlark_pb.Struct_FieldsBuilder, TMetadata]{}, fmt.Errorf("field %#v: %w", s.keys[i], err)
 			}
 		case model_core.Message[model_starlark_pb.ValueView, TReference]:
-			encodedValue = encodeStoredValue(typedValue, options)
+			if len(s.cyclicScope) > 0 {
+				decodedValue, err := s.fieldAtIndex(thread, i)
+				if err != nil {
+					return model_core.PatchedMessage[*model_starlark_pb.Struct_FieldsBuilder, TMetadata]{}, fmt.Errorf("field %#v: %w", s.keys[i], err)
+				}
+				encodedValue, err = EncodeValue[TReference, TMetadata](thread, decodedValue, path, nil, options)
+				if err != nil {
+					return model_core.PatchedMessage[*model_starlark_pb.Struct_FieldsBuilder, TMetadata]{}, fmt.Errorf("field %#v: %w", s.keys[i], err)
+				}
+			} else {
+				encodedValue = encodeStoredValue(typedValue, options)
+			}
 		default:
 			panic("unknown value type")
 		}
@@ -547,16 +608,20 @@ func AllStructFields[TReference any](
 
 // DecodeStruct constructs a Starlark struct from a stored view.
 func DecodeStruct[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, m model_core.Message[model_starlark_pb.StructView, TReference]) (*Struct[TReference, TMetadata], error) {
+	return decodeStructWithCycleScope[TReference, TMetadata](thread, m, nil)
+}
+
+func decodeStructWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, m model_core.Message[model_starlark_pb.StructView, TReference], cyclicScope []eval.Value) (*Struct[TReference, TMetadata], error) {
 	var providerInstanceProperties *ProviderInstanceProperties[TReference, TMetadata]
 	if pip := m.Message.GetProviderInstanceProperties(); pip.IsSet() {
 		var err error
-		providerInstanceProperties, err = decodeProviderInstanceProperties[TReference, TMetadata](model_core.Nested(m, pip))
+		providerInstanceProperties, err = decodeProviderInstancePropertiesWithCycleScope[TReference, TMetadata](model_core.Nested(m, pip), cyclicScope)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	return DecodeStructFields[TReference, TMetadata](thread, model_core.Nested(m, m.Message.GetFields()), providerInstanceProperties)
+	return decodeStructFieldsWithCycleScope[TReference, TMetadata](thread, model_core.Nested(m, m.Message.GetFields()), providerInstanceProperties, cyclicScope)
 }
 
 // DecodeStructFields constructs a Starlark struct from stored fields and
@@ -565,6 +630,15 @@ func DecodeStructFields[TReference object.BasicReference, TMetadata model_core.R
 	thread *eval.Thread,
 	fields model_core.Message[model_starlark_pb.Struct_FieldsView, TReference],
 	providerInstanceProperties *ProviderInstanceProperties[TReference, TMetadata],
+) (*Struct[TReference, TMetadata], error) {
+	return decodeStructFieldsWithCycleScope(thread, fields, providerInstanceProperties, nil)
+}
+
+func decodeStructFieldsWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	thread *eval.Thread,
+	fields model_core.Message[model_starlark_pb.Struct_FieldsView, TReference],
+	providerInstanceProperties *ProviderInstanceProperties[TReference, TMetadata],
+	cyclicScope []eval.Value,
 ) (*Struct[TReference, TMetadata], error) {
 	options, err := getValueDecodingOptions[TReference](thread)
 	if err != nil {
@@ -586,5 +660,5 @@ func DecodeStructFields[TReference object.BasicReference, TMetadata model_core.R
 		return nil, errIter
 	}
 
-	return newStructFromLists[TReference, TMetadata](providerInstanceProperties, keys, values), nil
+	return newStructFromListsWithCycleScope[TReference, TMetadata](providerInstanceProperties, keys, values, cyclicScope), nil
 }

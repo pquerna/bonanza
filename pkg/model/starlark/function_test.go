@@ -23,6 +23,8 @@ import (
 
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/stretchr/testify/require"
+
+	"go.uber.org/mock/gomock"
 )
 
 func TestFunctionStorage(t *testing.T) {
@@ -571,5 +573,376 @@ SECOND = lambda: "second"
 		function2, code2 := encode(t, "def f():\n    return 2\n")
 		protorecordtest.RequireEqual(t, function1, function2)
 		require.NotEqual(t, code1.At(0).Raw(), code2.At(0).Raw())
+	})
+}
+
+func TestFunctionCyclicValues(t *testing.T) {
+	filename := util.Must(label.NewCanonicalLabel("@@rules_python+//python/private:flags.bzl"))
+	encoder := model_encoding.NewChainedDeterministicBinaryEncoder(nil)
+	store := &inMemoryObjectStore{objects: map[object.LocalReference]*object.Contents{}}
+	encodingOptions := &model_starlark.ValueEncodingOptions[object.LocalReference, model_core.NoopReferenceMetadata]{
+		CurrentFilename:          &filename,
+		Context:                  t.Context(),
+		ObjectEncoder:            encoder,
+		ObjectCapturer:           store,
+		ObjectChunkingParameters: util.Must(chunking.NewParameters(1024, 8*1024, util.Must(object.NewReferenceFormat(object_pb.ReferenceFormat_SHA256_V1)))),
+	}
+	bzlFileBuiltins, _ := model_starlark.GetBuiltins[object.LocalReference, model_core.NoopReferenceMetadata]()
+
+	compileAndEncodeForFile := func(t *testing.T, targetFilename label.CanonicalLabel, source string) (model_core.Message[model_starlark_pb.CompiledProgramView, object.LocalReference], *eval.Thread, map[string]eval.Value) {
+		f, err := syntax.Parse(targetFilename.String(), []byte(source), syntax.Options{})
+		require.NoError(t, err)
+		universe := eval.Universe()
+		m, err := resolve.File(
+			f,
+			&resolve.BzlDialect,
+			func(name string) bool { _, ok := bzlFileBuiltins[name]; return ok },
+			func(name string) bool { _, ok := universe[name]; return ok },
+		)
+		require.NoError(t, err)
+		program := compile.File(f, m)
+		module := model_starlark.NewBzlModule(targetFilename, bzlFileBuiltins, nil)
+		execThread := newTestThread(t)
+		execThread.SetLocal(model_starlark.LabelResolverKey, NewMockLabelResolver(gomock.NewController(t)))
+		require.NoError(t, eval.ExecFile(execThread, program, module))
+
+		fileEncodingOptions := *encodingOptions
+		fileEncodingOptions.CurrentFilename = &targetFilename
+		encodedProgram, err := compiledProgramView(model_starlark.EncodeCompiledProgram(newTestThread(t), program, module.Globals(), &fileEncodingOptions))
+		require.NoError(t, err)
+		topLevel := encodedProgram.Decay()
+
+		thread := newTestThread(t)
+		thread.SetLocal(model_starlark.ValueDecodingOptionsKey, &model_starlark.ValueDecodingOptions[object.LocalReference]{
+			Readers: &model_starlark.ValueReaders[object.LocalReference]{
+				CompiledProgram:          newCompiledProgramReader(store, encoder),
+				CompiledProgramFunctions: newViewListReader[model_starlark_pb.CompiledProgram_FunctionNodeView](store, encoder),
+				DictView:                 newViewListReader[model_starlark_pb.Dict_EntryNodeView](store, encoder),
+				ListView:                 newViewListReader[model_starlark_pb.ValueListView](store, encoder),
+			},
+			BzlFileBuiltins: bzlFileBuiltins,
+		})
+		thread.SetLocal(model_starlark.CompiledProgramResolverKey, model_starlark.CompiledProgramResolver[object.LocalReference](func(label.CanonicalLabel) (model_core.Message[model_starlark_pb.CompiledProgramView, object.LocalReference], error) {
+			return topLevel, nil
+		}))
+		thread.SetLocal(model_starlark.GlobalResolverKey, model_starlark.GlobalResolver[object.LocalReference](func(identifier label.CanonicalStarlarkIdentifier) (model_core.Message[model_starlark_pb.ValueView, object.LocalReference], error) {
+			return getGlobalValue(t, store, encoder, topLevel, identifier.GetStarlarkIdentifier().String())
+		}))
+
+		decodedGlobals, err := model_starlark.DecodeGlobals[object.LocalReference, model_core.NoopReferenceMetadata](thread, getGlobals(t, store, encoder, topLevel), targetFilename)
+		require.NoError(t, err)
+		return topLevel, thread, decodedGlobals
+	}
+	compileAndEncode := func(t *testing.T, source string) (model_core.Message[model_starlark_pb.CompiledProgramView, object.LocalReference], *eval.Thread, map[string]eval.Value) {
+		return compileAndEncodeForFile(t, filename, source)
+	}
+
+	t.Run("RulesPythonEnumAndSubValueReencode", func(t *testing.T) {
+		source := `
+def _enum(**kwargs):
+    members = kwargs.pop("__members__", {})
+    methods = kwargs.pop("methods", {})
+    self = None
+    bound_methods = {}
+    for name, unbound_method in methods.items():
+        bound_methods[name] = lambda *a, _u = unbound_method, **k: _u(self, *a, **k)
+    all_fields = dict(members)
+    all_fields.update(bound_methods)
+    self = struct(__members__ = members, **all_fields)
+    return self
+
+def _FlagEnum_flag_values(self):
+    return sorted([v for v in self.__members__.values()])
+
+def FlagEnum(**kwargs):
+    return _enum(__members__ = kwargs, methods = dict(flag_values = _FlagEnum_flag_values))
+
+AddSrcsToRunfilesFlag = FlagEnum(
+    AUTO = "auto",
+    DISABLED = "disabled",
+    ENABLED = "enabled",
+)
+`
+		_, thread, decodedGlobals := compileAndEncode(t, source)
+
+		flagStruct := decodedGlobals["AddSrcsToRunfilesFlag"].(eval.HasAttrs)
+		flagValuesFn, err := flagStruct.Attr(thread, "flag_values")
+		require.NoError(t, err)
+
+		res, err := eval.Call(thread, flagValuesFn, eval.Args{})
+		require.NoError(t, err)
+		reprRes, err := eval.Repr(thread, res)
+		require.NoError(t, err)
+		require.Equal(t, `["auto", "disabled", "enabled"]`, reprRes)
+
+		// Extract sub-value and re-encode it inside a new struct.
+		wrapper := model_starlark.NewStructFromDict[object.LocalReference, model_core.NoopReferenceMetadata](nil, map[string]any{
+			"cb": flagValuesFn,
+		})
+		reencoded, err := encodeValueView(model_starlark.EncodeValue(thread, wrapper, nil, nil, encodingOptions))
+		require.NoError(t, err)
+		require.Equal(t, model_starlark_pb.Value_Cyclic_case, reencoded.Message.WhichKind())
+
+		redecoded, err := model_starlark.DecodeValue[object.LocalReference, model_core.NoopReferenceMetadata](thread, reencoded.Decay(), nil)
+		require.NoError(t, err)
+		cb, err := redecoded.(eval.HasAttrs).Attr(thread, "cb")
+		require.NoError(t, err)
+		res2, err := eval.Call(thread, cb, eval.Args{})
+		require.NoError(t, err)
+		reprRes2, err := eval.Repr(thread, res2)
+		require.NoError(t, err)
+		require.Equal(t, `["auto", "disabled", "enabled"]`, reprRes2)
+	})
+
+	t.Run("MutuallyRecursiveFunctions", func(t *testing.T) {
+		source := `
+def make_mutually_recursive():
+    def a(flip):
+        if flip:
+            return b(False)
+        return "from_a"
+    def b(flip):
+        if flip:
+            return a(False)
+        return "from_b"
+    return (a, b)
+
+FUNCS = make_mutually_recursive()
+`
+		_, thread, decodedGlobals := compileAndEncode(t, source)
+		funcs := decodedGlobals["FUNCS"].(eval.Tuple)
+		fnA, err := funcs.Index(thread, 0)
+		require.NoError(t, err)
+		fnB, err := funcs.Index(thread, 1)
+		require.NoError(t, err)
+
+		resA, err := eval.Call(thread, fnA, eval.Args{Positional: []eval.Value{eval.True}})
+		require.NoError(t, err)
+		require.Equal(t, eval.String("from_b"), resA)
+
+		resB, err := eval.Call(thread, fnB, eval.Args{Positional: []eval.Value{eval.True}})
+		require.NoError(t, err)
+		require.Equal(t, eval.String("from_a"), resB)
+	})
+
+	t.Run("CyclicListAndDictAndAcyclicDAG", func(t *testing.T) {
+		source := `
+def make_cyclic_list():
+    l = [1]
+    l.append(l)
+    return l
+
+def make_cyclic_dict():
+    d = {"k": "v"}
+    d["self"] = d
+    return d
+
+def make_acyclic_dag():
+    x = [1, 2]
+    return [x, x]
+
+CYCLIC_LIST = make_cyclic_list()
+CYCLIC_DICT = make_cyclic_dict()
+ACYCLIC_DAG = make_acyclic_dag()
+`
+		topLevel, thread, decodedGlobals := compileAndEncode(t, source)
+
+		// Acyclic shared DAG must NOT be wrapped in CyclicValue.
+		dagVal, err := getGlobalValue(t, store, encoder, topLevel, "ACYCLIC_DAG")
+		require.NoError(t, err)
+		require.Equal(t, model_starlark_pb.Value_List_case, dagVal.Message.WhichKind())
+
+		// Cyclic list decodes, preserves self-reference, formats without infinite recursion, and re-encodes.
+		cl := decodedGlobals["CYCLIC_LIST"].(eval.List)
+		first, err := cl.Index(thread, 0)
+		require.NoError(t, err)
+		require.Equal(t, eval.MakeInt(1), first)
+		selfElem, err := cl.Index(thread, 1)
+		require.NoError(t, err)
+		require.Same(t, cl, selfElem)
+		clRepr, err := eval.Repr(thread, cl)
+		require.NoError(t, err)
+		require.Equal(t, "[1, [...]]", clRepr)
+
+		reencodedList, err := encodeValueView(model_starlark.EncodeValue(thread, cl, nil, nil, encodingOptions))
+		require.NoError(t, err)
+		require.Equal(t, model_starlark_pb.Value_Cyclic_case, reencodedList.Message.WhichKind())
+
+		// Cyclic dict decodes, preserves self-reference, formats without infinite recursion, and re-encodes.
+		cd := decodedGlobals["CYCLIC_DICT"].(eval.Dict)
+		selfVal, ok, err := cd.Get(thread, eval.String("self"))
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Same(t, cd, selfVal)
+		cdRepr, err := eval.Repr(thread, cd)
+		require.NoError(t, err)
+		require.Equal(t, `{"k": "v", "self": {...}}`, cdRepr)
+
+		reencodedDict, err := encodeValueView(model_starlark.EncodeValue(thread, cd, nil, nil, encodingOptions))
+		require.NoError(t, err)
+		require.Equal(t, model_starlark_pb.Value_Cyclic_case, reencodedDict.Message.WhichKind())
+	})
+
+	t.Run("CyclicSelect", func(t *testing.T) {
+		mainFilename := util.Must(label.NewCanonicalLabel("@@main+//:defs.bzl"))
+		source := `
+def make_cyclic_select():
+    l = []
+    sel = select({"//a:b": l})
+    l.append(sel)
+    l.append(l)
+    return sel
+
+SEL = make_cyclic_select()
+`
+		_, thread, decodedGlobals := compileAndEncodeForFile(t, mainFilename, source)
+		sel := decodedGlobals["SEL"]
+
+		reencoded, err := encodeValueView(model_starlark.EncodeValue(thread, sel, nil, nil, encodingOptions))
+		require.NoError(t, err)
+		require.Equal(t, model_starlark_pb.Value_Select_case, reencoded.Message.WhichKind())
+
+		redecoded, err := model_starlark.DecodeValue[object.LocalReference, model_core.NoopReferenceMetadata](thread, reencoded.Decay(), nil)
+		require.NoError(t, err)
+
+		var visited []string
+		require.NoError(t, model_starlark.VisitLabels(thread, redecoded, nil, func(l label.ResolvedLabel) error {
+			visited = append(visited, l.String())
+			return nil
+		}))
+		require.Contains(t, visited, "@@main+//a:b")
+	})
+
+	t.Run("CyclicSelectChained", func(t *testing.T) {
+		mainFilename := util.Must(label.NewCanonicalLabel("@@main+//:defs.bzl"))
+		source := `
+def make_chained_select():
+    l0 = []
+    l1 = []
+    s1 = select({"//a:a": l1})
+    s0 = select({"//a:a": l0, "//b:b": s1})
+    l0.append(s0)
+    l1.append(s1)
+    return s0
+
+S0 = make_chained_select()
+`
+		_, thread, decodedGlobals := compileAndEncodeForFile(t, mainFilename, source)
+		s0 := decodedGlobals["S0"]
+
+		reencoded, err := encodeValueView(model_starlark.EncodeValue(thread, s0, nil, nil, encodingOptions))
+		require.NoError(t, err)
+		require.Equal(t, model_starlark_pb.Value_Select_case, reencoded.Message.WhichKind())
+
+		redecoded, err := model_starlark.DecodeValue[object.LocalReference, model_core.NoopReferenceMetadata](thread, reencoded.Decay(), nil)
+		require.NoError(t, err)
+
+		var visited []string
+		require.NoError(t, model_starlark.VisitLabels(thread, redecoded, nil, func(l label.ResolvedLabel) error {
+			visited = append(visited, l.String())
+			return nil
+		}))
+		require.Contains(t, visited, "@@main+//a")
+		require.Contains(t, visited, "@@main+//b")
+	})
+
+	t.Run("CyclicProviderAndTransition", func(t *testing.T) {
+		source := `
+def _init(val):
+    l = [val]
+    l.append(l)
+    return {"items": l}
+
+def make_bundle():
+    l = ["base"]
+    l.append(l)
+    tr = transition(
+        implementation = lambda settings, attr: {"//pkg:opt": l},
+        inputs = [],
+        outputs = ["//pkg:opt"],
+    )
+    return (l, tr)
+
+P, _new_p = provider(init = _init)
+BUNDLE = make_bundle()
+
+def make_named_provider_bundle():
+    l = ["shared"]
+    p, _raw = provider(init = lambda **k: {"items": l})
+    l.append(p)
+    l.append(l)
+    return l
+`
+		_, thread, decodedGlobals := compileAndEncode(t, source)
+
+		// Provider with init returning a cyclic list.
+		p := decodedGlobals["P"]
+		inst, err := eval.Call(thread, p, eval.Args{Positional: []eval.Value{eval.String("x")}})
+		require.NoError(t, err)
+		items, err := inst.(eval.HasAttrs).Attr(thread, "items")
+		require.NoError(t, err)
+		itemsList := items.(eval.List)
+		first, err := itemsList.Index(thread, 0)
+		require.NoError(t, err)
+		require.Equal(t, eval.String("x"), first)
+		selfRef, err := itemsList.Index(thread, 1)
+		require.NoError(t, err)
+		require.Same(t, itemsList, selfRef)
+
+		// Transition inside a cyclic bundle decoded with cyclicScope and re-encoded standalone.
+		bundle := decodedGlobals["BUNDLE"].(eval.Tuple)
+		tr, err := bundle.Index(thread, 1)
+		require.NoError(t, err)
+		reencodedTr, err := encodeValueView(model_starlark.EncodeValue(thread, tr, nil, nil, encodingOptions))
+		require.NoError(t, err)
+		require.Equal(t, model_starlark_pb.Value_Transition_case, reencodedTr.Message.WhichKind())
+		// Re-decoding standalone transition without outer cyclicScope must produce a valid transition
+		// whose embedded implementation function has its own self-contained CyclicValue.
+		redecodedTr, err := model_starlark.DecodeValue[object.LocalReference, model_core.NoopReferenceMetadata](thread, reencodedTr.Decay(), nil)
+		require.NoError(t, err)
+		implView := reencodedTr.Message.GetTransition().GetUserDefined().GetDefinition().GetImplementation()
+		require.True(t, implView.IsSet())
+		implFn := model_starlark.DecodeFunction[object.LocalReference, model_core.NoopReferenceMetadata](model_core.Nested(reencodedTr.Decay(), implView))
+		res, err := eval.Call(thread, implFn, eval.Args{Positional: []eval.Value{eval.NewDict(), eval.NewDict()}})
+		require.NoError(t, err)
+		val, ok, err := res.(eval.Dict).Get(thread, eval.String("//pkg:opt"))
+		require.NoError(t, err)
+		require.True(t, ok)
+		trList := val.(eval.List)
+		trFirst, err := trList.Index(thread, 0)
+		require.NoError(t, err)
+		require.Equal(t, eval.String("base"), trFirst)
+		trSelf, err := trList.Index(thread, 1)
+		require.NoError(t, err)
+		require.Same(t, trList, trSelf)
+		_ = redecodedTr
+
+		// Named provider sharing a cyclic list inside a Value_Cyclic_case graph.
+		makeNamedFn := decodedGlobals["make_named_provider_bundle"]
+		listVal, err := eval.Call(thread, makeNamedFn, eval.Args{})
+		require.NoError(t, err)
+		cyclicList := listVal.(eval.List)
+		provVal, err := cyclicList.Index(thread, 1)
+		require.NoError(t, err)
+		provVal.(model_starlark.NamedGlobal).AssignIdentifier(util.Must(label.NewCanonicalStarlarkIdentifier("@@rules_python+//python/private:flags.bzl%LOCAL_P")))
+		encodedList, err := encodeValueView(model_starlark.EncodeValue(thread, cyclicList, nil, nil, encodingOptions))
+		require.NoError(t, err)
+		require.Equal(t, model_starlark_pb.Value_Cyclic_case, encodedList.Message.WhichKind())
+		decodedListVal, err := model_starlark.DecodeValue[object.LocalReference, model_core.NoopReferenceMetadata](thread, encodedList.Decay(), nil)
+		require.NoError(t, err)
+		decodedList := decodedListVal.(eval.List)
+		decodedProv, err := decodedList.Index(thread, 1)
+		require.NoError(t, err)
+		provInst, err := eval.Call(thread, decodedProv, eval.Args{})
+		require.NoError(t, err)
+		provItems, err := provInst.(eval.HasAttrs).Attr(thread, "items")
+		require.NoError(t, err)
+		provList := provItems.(eval.List)
+		provFirst, err := provList.Index(thread, 0)
+		require.NoError(t, err)
+		require.Equal(t, eval.String("shared"), provFirst)
+		provSelf, err := provList.Index(thread, 2)
+		require.NoError(t, err)
+		require.Same(t, provList, provSelf)
 	})
 }

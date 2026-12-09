@@ -7,6 +7,7 @@ import (
 	model_core "bonanza.build/pkg/model/core"
 	model_starlark "bonanza.build/pkg/model/starlark"
 	model_starlark_pb "bonanza.build/pkg/proto/model/starlark"
+	"bonanza.build/pkg/starlark/eval"
 	"bonanza.build/pkg/storage/object"
 
 	"github.com/stretchr/testify/require"
@@ -63,4 +64,21 @@ func TestAllStructFields(t *testing.T) {
 				SetLeaf(strValue("2").Build()).Build())), &errIter))
 		require.EqualError(t, errIter, "struct has fewer keys than values")
 	})
+}
+
+func TestStructReprCyclic(t *testing.T) {
+	thread := newTestThread(t)
+	s := model_starlark.NewStructFromDict[object.LocalReference, model_core.NoopReferenceMetadata](nil, map[string]any{
+		"a": eval.MakeInt(1),
+	})
+	// Create a cycle: s -> list -> s.
+	l := eval.NewList([]eval.Value{s})
+	sWithCycle := model_starlark.NewStructFromDict[object.LocalReference, model_core.NoopReferenceMetadata](nil, map[string]any{
+		"list": l,
+	})
+	require.NoError(t, l.Append(thread, sWithCycle))
+
+	repr, err := eval.Repr(thread, sWithCycle)
+	require.NoError(t, err)
+	require.Equal(t, "struct(list = [struct(a = 1), struct(...)])", repr)
 }

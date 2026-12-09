@@ -408,6 +408,14 @@ func TestHTTPArchiveContents(t *testing.T) {
 				err: "invalid hard link target \"dir\": path does not resolve to a previously extracted regular file",
 			},
 			{
+				name: "FileCollidesWithDirectory",
+				entries: []testArchiveEntry{
+					{name: "foo/", typeflag: tar.TypeDir},
+					{name: "foo", typeflag: tar.TypeReg, body: "Hello"},
+				},
+				err: "invalid path \"foo\": path resolves to an already existing directory",
+			},
+			{
 				name: "SymlinkEscapesArchive",
 				entries: []testArchiveEntry{
 					{name: "link", typeflag: tar.TypeSymlink, linkname: "../outside"},

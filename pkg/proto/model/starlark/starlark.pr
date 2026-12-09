@@ -62,6 +62,8 @@ message Value {
     bool bool = 3;
     string builtin = 4;
     bonanza.model.filesystem.MaybeInlineFileContents bytes = 5;
+    CyclicValue cyclic = 31;
+    uint32 cyclic_reference = 32;
     Depset depset = 6;
     Dict dict = 7;
     ExecGroup exec_group = 8;
@@ -88,6 +90,15 @@ message Value {
     Transition transition = 28;
     bonanza.encoding.protorecord.list.List<ValueList> tuple = 29;
   }
+}
+
+message CyclicValue {
+  // Definitions of composite values that are referenced by cyclic_reference
+  // nodes within this CyclicValue.
+  repeated Value definitions = 1;
+
+  // The root value of the cyclic value graph.
+  Value root = 2;
 }
 
 message Alias {

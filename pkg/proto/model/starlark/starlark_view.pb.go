@@ -690,6 +690,19 @@ func (ValueView) validate(r protorecord.Region, maximumDepth, linkTableSize int)
 			if err := protorecord.ValidateMessageField[filesystem.MaybeInlineFileContentsView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.starlark.Value", "bytes", err)
 			}
+		case 31:
+			if err := protorecord.ValidateMessageField[CyclicValueView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.starlark.Value", "cyclic", err)
+			}
+		case 32:
+			payload := field.Region.Raw()
+			if err := protorecord.ValidatePackedField(payload, field.Layout, protorecord.PackedWidthInteger, func(value []byte) error {
+				return protorecord.ValidateUint(value, 32)
+			}, func(value []byte) error {
+				return protorecord.ValidatePackedUint(value, 32)
+			}); err != nil {
+				return protorecord.FieldError("bonanza.model.starlark.Value", "cyclic_reference", err)
+			}
 		case 6:
 			if err := protorecord.ValidateMessageField[DepsetView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.starlark.Value", "depset", err)
@@ -804,7 +817,7 @@ func (ValueView) validate(r protorecord.Region, maximumDepth, linkTableSize int)
 			}
 		}
 	}
-	if err := record.CheckOneof(0xffeffffc); err != nil {
+	if err := record.CheckOneof(0x3ffeffffc); err != nil {
 		return protorecord.FieldError("bonanza.model.starlark.Value", "kind", err)
 	}
 	return nil
@@ -819,6 +832,8 @@ const Value_Attr_case case_Value_Kind = 2
 const Value_Bool_case case_Value_Kind = 3
 const Value_Builtin_case case_Value_Kind = 4
 const Value_Bytes_case case_Value_Kind = 5
+const Value_Cyclic_case case_Value_Kind = 31
+const Value_CyclicReference_case case_Value_Kind = 32
 const Value_Depset_case case_Value_Kind = 6
 const Value_Dict_case case_Value_Kind = 7
 const Value_ExecGroup_case case_Value_Kind = 8
@@ -859,6 +874,10 @@ func (x case_Value_Kind) String() string {
 		return "builtin"
 	case Value_Bytes_case:
 		return "bytes"
+	case Value_Cyclic_case:
+		return "cyclic"
+	case Value_CyclicReference_case:
+		return "cyclic_reference"
 	case Value_Depset_case:
 		return "depset"
 	case Value_Dict_case:
@@ -914,7 +933,7 @@ func (x case_Value_Kind) String() string {
 
 // WhichKind returns which member of oneof kind is set.
 func (v ValueView) WhichKind() case_Value_Kind {
-	return case_Value_Kind(protorecord.WhichRecordField(v.Region(), 0xffeffffc))
+	return case_Value_Kind(protorecord.WhichRecordField(v.Region(), 0x3ffeffffc))
 }
 
 // GetAspect returns the value of field aspect.
@@ -942,6 +961,17 @@ func (v ValueView) GetBuiltin() string {
 // GetBytes returns the value of field bytes.
 func (v ValueView) GetBytes() filesystem.MaybeInlineFileContentsView {
 	return filesystem.MaybeInlineFileContentsView{Message: protorecord.GetRecordMessage(v.Message, 5)}
+}
+
+// GetCyclic returns the value of field cyclic.
+func (v ValueView) GetCyclic() CyclicValueView {
+	return CyclicValueView{Message: protorecord.GetRecordMessage(v.Message, 31)}
+}
+
+// GetCyclicReference returns the value of field cyclic_reference.
+func (v ValueView) GetCyclicReference() uint32 {
+	payload, _ := protorecord.GetRecordSingularField(v.Region(), 32)
+	return uint32(protorecord.DecodeUint(payload))
 }
 
 // GetDepset returns the value of field depset.
@@ -1082,7 +1112,7 @@ func (v ValueView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v ValueView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0xffeffffc, 0xffefcfcc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x3ffeffffc, 0x1ffefcfcc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return AspectView{Message: element}.HasUnknownFields()
@@ -1090,6 +1120,8 @@ func (v ValueView) HasUnknownFields() bool {
 			return AttrView{Message: element}.HasUnknownFields()
 		case 5:
 			return filesystem.MaybeInlineFileContentsView{Message: element}.HasUnknownFields()
+		case 31:
+			return CyclicValueView{Message: element}.HasUnknownFields()
 		case 6:
 			return DepsetView{Message: element}.HasUnknownFields()
 		case 7:
@@ -1134,6 +1166,109 @@ func (v ValueView) HasUnknownFields() bool {
 			return TransitionView{Message: element}.HasUnknownFields()
 		case 29:
 			return list.ListView[btree.NodeView[ValueView, ValueListSummaryView]]{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
+}
+
+// CyclicValueView is a read-only view of message bonanza.model.starlark.CyclicValue.
+type CyclicValueView struct {
+	protorecord.Message
+}
+
+// FromValidatedRegion creates a view of a message contained in a
+// region of a buffer that has already been validated. It is
+// provided, so that generic code can create views of a given type.
+func (CyclicValueView) FromValidatedRegion(r protorecord.Region) CyclicValueView {
+	return CyclicValueView{Message: r.ValidatedMessage()}
+}
+
+// Type returns the type of message bonanza.model.starlark.CyclicValue. It is provided,
+// so that generic code can describe the format of payloads
+// containing views of a given type.
+func (CyclicValueView) Type() protorecord.Built[messagetype.TypeView] {
+	return (&messagetype.TypeBuilder{}).SetPackage("bonanza.model.starlark").SetMessages(protorecord.BuildRepeatedMessage((&messagetype.Type_MessageBuilder{}).SetName("CyclicValue").Build())).Build()
+}
+
+// Parse validates the marshaled form of message bonanza.model.starlark.CyclicValue
+// contained in a region of a buffer, and returns a view of it. The
+// view refers to the data in the buffer, which must therefore not be
+// modified while the view is in use. As it has a value receiver, it can
+// be called against the zero value of the view.
+//
+// The message may contain up to maximumDepth levels of nested
+// messages. All links contained in the message must have an index
+// below linkTableSize, which is the number of entries in the table
+// that links refer to.
+func (v CyclicValueView) Parse(r protorecord.Region, maximumDepth, linkTableSize int) (CyclicValueView, error) {
+	if err := v.validate(r, maximumDepth, linkTableSize); err != nil {
+		return CyclicValueView{}, err
+	}
+	return CyclicValueView{Message: r.ValidatedMessage()}, nil
+}
+
+// validate validates the marshaled form of message bonanza.model.starlark.CyclicValue.
+func (CyclicValueView) validate(r protorecord.Region, maximumDepth, linkTableSize int) error {
+	if err := protorecord.CheckDepth(maximumDepth); err != nil {
+		return err
+	}
+	record, err := protorecord.ParseRecord(r)
+	if err != nil {
+		return err
+	}
+	for num, field := range record.Fields() {
+		switch num {
+		case 1:
+			if err := protorecord.ValidateMessageField[ValueView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.starlark.CyclicValue", "definitions", err)
+			}
+		case 2:
+			if err := protorecord.ValidateMessageField[ValueView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.starlark.CyclicValue", "root", err)
+			}
+		default:
+			// Unknown fields can only be validated to the extent needed to locate
+			// the links contained in them.
+			if err := protorecord.ValidateLinksOfLayout(field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// GetDefinitions returns the value of field definitions.
+func (v CyclicValueView) GetDefinitions() protorecord.RepeatedMessage[ValueView] {
+	return protorecord.NewRepeatedMessageFromValidatedField[ValueView](v.Message, 1)
+}
+
+// GetRoot returns the value of field root.
+func (v CyclicValueView) GetRoot() ValueView {
+	return ValueView{Message: protorecord.GetRecordMessage(v.Message, 2)}
+}
+
+// AppendLinkSlots appends the locations of the indices of all links
+// contained in the message.
+func (v CyclicValueView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
+	return protorecord.AppendRecordLinkSlots(dst, v.Region(), offset)
+}
+
+// ContainsLinks returns whether the message contains any links,
+// including those contained in fields that are unknown to the schema.
+func (v CyclicValueView) ContainsLinks() bool {
+	return protorecord.RecordHasLinks(v.Region())
+}
+
+// HasUnknownFields returns whether the message contains fields that
+// are unknown to the schema, either directly or in messages nested in
+// it.
+func (v CyclicValueView) HasUnknownFields() bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0xc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 1:
+			return ValueView{Message: element}.HasUnknownFields()
+		case 2:
+			return ValueView{Message: element}.HasUnknownFields()
 		}
 		return false
 	})

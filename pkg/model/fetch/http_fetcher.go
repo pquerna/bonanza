@@ -32,7 +32,7 @@ func (f *httpFetcher) Fetch(ctx context.Context, url string, headers protorecord
 		return nil, 0, util.StatusWrapWithCode(err, codes.InvalidArgument, "Failed to create HTTP request")
 	}
 	for entry := range headers.Values() {
-		req.Header.Set(entry.GetName(), entry.GetValue())
+		req.Header.Add(entry.GetName(), entry.GetValue())
 	}
 
 	resp, err := f.client.Do(req)

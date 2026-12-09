@@ -135,6 +135,22 @@ func (a *Attr[TReference, TMetadata]) EncodeValue(thread *eval.Thread, path []ev
 	return newEncodedValue((&model_starlark_pb.ValueBuilder{}).SetAttr(attr.Message.Build()), attr.Patcher), nil
 }
 
+func (a *Attr[TReference, TMetadata]) visitCyclicChildren(thread *eval.Thread, visit func(eval.Value, bool) error) error {
+	if a.defaultValue != nil {
+		if err := visit(a.defaultValue, true); err != nil {
+			return err
+		}
+	}
+	if labelOptions, ok := getAttrLabelOptions(a.attrType); ok && labelOptions.Cfg != nil {
+		if traversable, ok := labelOptions.Cfg.(interface {
+			visitCyclicChildren(thread *eval.Thread, visit func(eval.Value, bool) error) error
+		}); ok {
+			return traversable.visitCyclicChildren(thread, visit)
+		}
+	}
+	return nil
+}
+
 // AttrType contains the properties of a rule attribute that are
 // specific to the rule attribute's type.
 type AttrType[TReference any, TMetadata model_core.ReferenceMetadata] interface {
@@ -328,11 +344,15 @@ type AllowFiles struct {
 // DecodeLabelOptions converts the options of an attribute type
 // containing labels from its Protobuf message.
 func DecodeLabelOptions[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](labelOptions model_core.Message[model_starlark_pb.Attr_LabelOptionsView, TReference]) (LabelOptions[TReference, TMetadata], error) {
+	return decodeLabelOptionsWithCycleScope[TReference, TMetadata](labelOptions, nil)
+}
+
+func decodeLabelOptionsWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](labelOptions model_core.Message[model_starlark_pb.Attr_LabelOptionsView, TReference], cyclicScope []eval.Value) (LabelOptions[TReference, TMetadata], error) {
 	cfg := labelOptions.Message.GetCfg()
 	if !cfg.IsSet() {
 		return LabelOptions[TReference, TMetadata]{}, errors.New("missing label options")
 	}
-	decodedCfg, err := DecodeTransitionDefinition[TReference, TMetadata](model_core.Nested(labelOptions, cfg))
+	decodedCfg, err := decodeTransitionDefinitionWithCycleScope[TReference, TMetadata](model_core.Nested(labelOptions, cfg), cyclicScope)
 	if err != nil {
 		return LabelOptions[TReference, TMetadata]{}, fmt.Errorf("cfg: %w", err)
 	}

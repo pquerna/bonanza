@@ -55,6 +55,15 @@ func (Transition[TReference, TMetadata]) Truth(*eval.Thread) (bool, error) {
 	return true, nil
 }
 
+func (t *Transition[TReference, TMetadata]) visitCyclicChildren(thread *eval.Thread, visit func(eval.Value, bool) error) error {
+	if traversable, ok := t.TransitionDefinition.(interface {
+		visitCyclicChildren(thread *eval.Thread, visit func(eval.Value, bool) error) error
+	}); ok {
+		return traversable.visitCyclicChildren(thread, visit)
+	}
+	return nil
+}
+
 // TransitionDefinition contains the definition of a configuration
 // transition. For user defined transitions this may contain all of the
 // transition's properties (inputs, outputs, reference to an
@@ -179,8 +188,9 @@ func newUserDefinedTransitionReference(identifier pg_label.CanonicalStarlarkIden
 // storedUserDefinedTransitionDefinition is the definition of a
 // user-defined transition that has been reloaded from storage.
 type storedUserDefinedTransitionDefinition[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
-	identifier *pg_label.CanonicalStarlarkIdentifier
-	definition model_core.Message[model_starlark_pb.Transition_UserDefinedView, TReference]
+	identifier  *pg_label.CanonicalStarlarkIdentifier
+	definition  model_core.Message[model_starlark_pb.Transition_UserDefinedView, TReference]
+	cyclicScope []eval.Value
 }
 
 func (*storedUserDefinedTransitionDefinition[TReference, TMetadata]) isUserDefinedTransition() bool {
@@ -195,21 +205,56 @@ func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) AssignId
 	}
 }
 
-func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) encodeUserDefinedTransition(currentIdentifier *pg_label.CanonicalStarlarkIdentifier, options *ValueEncodingOptions[TReference, TMetadata]) model_core.PatchedMessage[protorecord.Built[model_starlark_pb.Transition_UserDefinedView], TMetadata] {
+func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) visitCyclicChildren(_ *eval.Thread, visit func(eval.Value, bool) error) error {
+	if len(td.cyclicScope) > 0 && td.definition.Message.WhichKind() == model_starlark_pb.Transition_UserDefined_Definition_case {
+		impl := decodeFunctionWithCycleScope[TReference, TMetadata](
+			model_core.Nested(td.definition, td.definition.Message.GetDefinition().GetImplementation()),
+			td.cyclicScope,
+		)
+		return visit(impl, false)
+	}
+	return nil
+}
+
+func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) encodeUserDefinedTransition(thread *eval.Thread, path []eval.Value, currentIdentifier *pg_label.CanonicalStarlarkIdentifier, options *ValueEncodingOptions[TReference, TMetadata]) (model_core.PatchedMessage[protorecord.Built[model_starlark_pb.Transition_UserDefinedView], TMetadata], error) {
 	if td.identifier != nil && (currentIdentifier == nil || *currentIdentifier != *td.identifier) {
 		return model_core.NewSimplePatchedMessage[TMetadata](
 			newUserDefinedTransitionReference(*td.identifier).Build(),
+		), nil
+	}
+	if len(td.cyclicScope) > 0 && td.definition.Message.WhichKind() == model_starlark_pb.Transition_UserDefined_Definition_case {
+		def := td.definition.Message.GetDefinition()
+		impl := decodeFunctionWithCycleScope[TReference, TMetadata](
+			model_core.Nested(td.definition, def.GetImplementation()),
+			td.cyclicScope,
 		)
+		implementation, err := EncodeFunction(thread, impl, path, options)
+		if err != nil {
+			return model_core.PatchedMessage[protorecord.Built[model_starlark_pb.Transition_UserDefinedView], TMetadata]{}, err
+		}
+		return model_core.NewPatchedMessage(
+			(&model_starlark_pb.Transition_UserDefinedBuilder{}).SetDefinition(
+				(&model_starlark_pb.Transition_UserDefined_DefinitionBuilder{}).
+					SetImplementation(implementation.Message).
+					SetInputs(protorecord.BuildRepeatedString(def.GetInputs().ToSlice()...)).
+					SetOutputs(protorecord.BuildRepeatedString(def.GetOutputs().ToSlice()...)).
+					SetCanonicalPackage(def.GetCanonicalPackage()).Build(),
+			).Build(),
+			implementation.Patcher,
+		), nil
 	}
 	patcher := model_core.NewReferencePatcher[TMetadata]()
 	return model_core.NewPatchedMessage(
 		model_core.EmbedView(patcher, td.definition, model_core.NewExistingObjectMetadataCreator(td.definition.OutgoingReferences, options.ObjectCapturer)),
 		patcher,
-	)
+	), nil
 }
 
 func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) Encode(thread *eval.Thread, path []eval.Value, options *ValueEncodingOptions[TReference, TMetadata]) (model_core.PatchedMessage[*model_starlark_pb.TransitionBuilder, TMetadata], error) {
-	userDefined := td.encodeUserDefinedTransition(nil, options)
+	userDefined, err := td.encodeUserDefinedTransition(thread, path, nil, options)
+	if err != nil {
+		return model_core.PatchedMessage[*model_starlark_pb.TransitionBuilder, TMetadata]{}, err
+	}
 	return model_core.NewPatchedMessage(
 		(&model_starlark_pb.TransitionBuilder{}).SetUserDefined(userDefined.Message),
 		userDefined.Patcher,
@@ -217,12 +262,15 @@ func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) Encode(t
 }
 
 func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) EncodeUserDefinedTransition(thread *eval.Thread, path []eval.Value, options *ValueEncodingOptions[TReference, TMetadata]) (model_core.PatchedMessage[protorecord.Built[model_starlark_pb.Transition_UserDefinedView], TMetadata], error) {
-	return td.encodeUserDefinedTransition(nil, options), nil
+	return td.encodeUserDefinedTransition(thread, path, nil, options)
 }
 
 // EncodeValue encodes the value to a Value message.
 func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) EncodeValue(thread *eval.Thread, path []eval.Value, currentIdentifier *pg_label.CanonicalStarlarkIdentifier, options *ValueEncodingOptions[TReference, TMetadata]) (EncodedValue[TMetadata], error) {
-	userDefined := td.encodeUserDefinedTransition(currentIdentifier, options)
+	userDefined, err := td.encodeUserDefinedTransition(thread, path, currentIdentifier, options)
+	if err != nil {
+		return EncodedValue[TMetadata]{}, err
+	}
 	return newEncodedValue(
 		(&model_starlark_pb.ValueBuilder{}).SetTransition(
 			(&model_starlark_pb.TransitionBuilder{}).SetUserDefined(userDefined.Message).Build(),
@@ -234,6 +282,10 @@ func (td *storedUserDefinedTransitionDefinition[TReference, TMetadata]) EncodeVa
 // DecodeTransitionDefinition decodes a transition definition that was
 // previously written to storage.
 func DecodeTransitionDefinition[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](transition model_core.Message[model_starlark_pb.TransitionView, TReference]) (TransitionDefinition[TReference, TMetadata], error) {
+	return decodeTransitionDefinitionWithCycleScope[TReference, TMetadata](transition, nil)
+}
+
+func decodeTransitionDefinitionWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](transition model_core.Message[model_starlark_pb.TransitionView, TReference], cyclicScope []eval.Value) (TransitionDefinition[TReference, TMetadata], error) {
 	switch transition.Message.WhichKind() {
 	case model_starlark_pb.Transition_ExecGroup_case:
 		return NewExecGroupTransitionDefinition[TReference, TMetadata](transition.Message.GetExecGroup()), nil
@@ -245,7 +297,8 @@ func DecodeTransitionDefinition[TReference object.BasicReference, TMetadata mode
 		return NewUnconfiguredTransitionDefinition[TReference, TMetadata](), nil
 	case model_starlark_pb.Transition_UserDefined_case:
 		return &storedUserDefinedTransitionDefinition[TReference, TMetadata]{
-			definition: model_core.Nested(transition, transition.Message.GetUserDefined()),
+			definition:  model_core.Nested(transition, transition.Message.GetUserDefined()),
+			cyclicScope: cyclicScope,
 		}, nil
 	default:
 		return nil, errors.New("unknown transition kind")
@@ -274,6 +327,10 @@ func NewUserDefinedTransitionDefinition[TReference any, TMetadata model_core.Ref
 		outputs:          outputs,
 		canonicalPackage: canonicalPackage,
 	}
+}
+
+func (td *userDefinedTransitionDefinition[TReference, TMetadata]) visitCyclicChildren(_ *eval.Thread, visit func(eval.Value, bool) error) error {
+	return visit(td.implementation, false)
 }
 
 func (td *userDefinedTransitionDefinition[TReference, TMetadata]) encodeUserDefinedTransition(thread *eval.Thread, path []eval.Value, currentIdentifier *pg_label.CanonicalStarlarkIdentifier, options *ValueEncodingOptions[TReference, TMetadata]) (model_core.PatchedMessage[*model_starlark_pb.Transition_UserDefinedBuilder, TMetadata], error) {

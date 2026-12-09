@@ -114,7 +114,7 @@ func (l Label[TReference, TMetadata]) Attr(thread *eval.Thread, name string) (ev
 				return NewLabel[TReference, TMetadata](relName), nil
 			},
 		), nil
-	case "repo_name":
+	case "repo_name", "workspace_name":
 		canonicalLabel, err := l.value.AsCanonical()
 		if err != nil {
 			return nil, err
@@ -154,6 +154,7 @@ var labelAttrNames = []string{
 	"relative",
 	"repo_name",
 	"same_package_label",
+	"workspace_name",
 	"workspace_root",
 }
 

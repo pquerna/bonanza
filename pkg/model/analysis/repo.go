@@ -513,6 +513,7 @@ func (f *changeTrackingFile[TReference, TMetadata]) isEqualTo(other *changeTrack
 type changeTrackingFileContents[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] interface {
 	createFileMerkleTree(ctx context.Context, options *capturableChangeTrackingDirectoryOptions[TReference, TMetadata]) (model_core.PatchedMessage[protorecord.Built[model_filesystem_pb.FileContentsView], TMetadata], error)
 	openRead(ctx context.Context, fileReader *model_filesystem.FileReader[TReference], patchedFiles io.ReaderAt) (io.Reader, error)
+	openReadAt(ctx context.Context, fileReader *model_filesystem.FileReader[TReference], patchedFiles io.ReaderAt) (io.ReaderAt, int64, error)
 }
 
 type unmodifiedFileContents[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
@@ -529,6 +530,14 @@ func (fc unmodifiedFileContents[TReference, TMetadata]) openRead(ctx context.Con
 		return nil, err
 	}
 	return fileReader.FileOpenRead(ctx, entry, 0), nil
+}
+
+func (fc unmodifiedFileContents[TReference, TMetadata]) openReadAt(ctx context.Context, fileReader *model_filesystem.FileReader[TReference], patchedFiles io.ReaderAt) (io.ReaderAt, int64, error) {
+	entry, err := model_filesystem.NewFileContentsEntry(fc.contents)
+	if err != nil {
+		return nil, 0, err
+	}
+	return fileReader.FileOpenReadAt(ctx, entry), int64(entry.GetEndBytes()), nil
 }
 
 type patchedFileContents[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
@@ -548,6 +557,10 @@ func (fc patchedFileContents[TReference, TMetadata]) createFileMerkleTree(ctx co
 
 func (fc patchedFileContents[TReference, TMetadata]) openRead(ctx context.Context, fileReader *model_filesystem.FileReader[TReference], patchedFiles io.ReaderAt) (io.Reader, error) {
 	return io.NewSectionReader(patchedFiles, fc.offsetBytes, fc.sizeBytes), nil
+}
+
+func (fc patchedFileContents[TReference, TMetadata]) openReadAt(ctx context.Context, fileReader *model_filesystem.FileReader[TReference], patchedFiles io.ReaderAt) (io.ReaderAt, int64, error) {
+	return io.NewSectionReader(patchedFiles, fc.offsetBytes, fc.sizeBytes), fc.sizeBytes, nil
 }
 
 type changeTrackingDirectoryResolver[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
@@ -596,6 +609,84 @@ func (r *changeTrackingDirectoryResolver[TReference, TMetadata]) OnTerminal(name
 }
 
 func (r *changeTrackingDirectoryResolver[TReference, TMetadata]) OnUp() (path.ComponentWalker, error) {
+	if _, ok := r.stack.PopSingle(); !ok {
+		return nil, errors.New("path resolves to a location above the root directory")
+	}
+	return r, nil
+}
+
+type changeTrackingDirectorySymlinkFollowingWalker[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
+	loadOptions *changeTrackingDirectoryLoadOptions[TReference]
+	stack       util.NonEmptyStack[*changeTrackingDirectory[TReference, TMetadata]]
+	gotScope    bool
+	file        *changeTrackingFile[TReference, TMetadata]
+}
+
+func (r *changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]) OnAbsolute() (path.ComponentWalker, error) {
+	r.stack.PopAll()
+	r.gotScope = true
+	return r, nil
+}
+
+func (r *changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]) OnRelative() (path.ComponentWalker, error) {
+	r.gotScope = true
+	return r, nil
+}
+
+func (changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]) OnDriveLetter(driveLetter rune) (path.ComponentWalker, error) {
+	return nil, errors.New("drive letters are not supported")
+}
+
+func (changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]) OnShare(server, share string) (path.ComponentWalker, error) {
+	return nil, errors.New("shares are not supported")
+}
+
+func (r *changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]) OnDirectory(name path.Component) (path.GotDirectoryOrSymlink, error) {
+	d := r.stack.Peek()
+	if err := d.maybeLoadContents(r.loadOptions); err != nil {
+		return nil, err
+	}
+	if dChild, ok := d.directories[name]; ok {
+		r.stack.Push(dChild)
+		return path.GotDirectory{
+			Child:        r,
+			IsReversible: true,
+		}, nil
+	}
+	if target, ok := d.symlinks[name]; ok {
+		r.gotScope = false
+		return path.GotSymlink{
+			Parent: r,
+			Target: target,
+		}, nil
+	}
+	return nil, errDirectoryDoesNotExist
+}
+
+func (r *changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]) OnTerminal(name path.Component) (*path.GotSymlink, error) {
+	d := r.stack.Peek()
+	if err := d.maybeLoadContents(r.loadOptions); err != nil {
+		return nil, err
+	}
+	if dChild, ok := d.directories[name]; ok {
+		r.stack.Push(dChild)
+		return nil, nil
+	}
+	if f, ok := d.files[name]; ok {
+		r.file = f
+		return nil, nil
+	}
+	if target, ok := d.symlinks[name]; ok {
+		r.gotScope = false
+		return &path.GotSymlink{
+			Parent: r,
+			Target: target,
+		}, nil
+	}
+	return nil, errFileDoesNotExist
+}
+
+func (r *changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]) OnUp() (path.ComponentWalker, error) {
 	if _, ok := r.stack.PopSingle(); !ok {
 		return nil, errors.New("path resolves to a location above the root directory")
 	}
@@ -1493,7 +1584,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) newRepositoryOS(thr
 }
 
 type moduleOrRepositoryContextEnvironment[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] interface {
-	model_core.ObjectCapturer[TReference, TMetadata]
+	model_core.ObjectManager[TReference, TMetadata]
 
 	ActionEncodersObjectGetter[TReference]
 	ActionResultValueGetter[TReference, TMetadata]
@@ -1791,7 +1882,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownload(thread *
 	allowFail := false
 	canonicalID := ""
 	var auth map[string]map[string]string
-	var headers map[string]string
+	var headers map[string][]string
 	integrity := ""
 	block := true
 	if err := eval.UnpackArgs(
@@ -1800,14 +1891,17 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownload(thread *
 			unpack.List(unpack.Stringer(unpack.URL)),
 			unpack.Singleton(unpack.Stringer(unpack.URL)),
 		})),
-		"output?", unpack.Bind(&output, mrc.pathUnpackerInto),
-		"sha256?", unpack.Bind(&sha256, unpack.String),
+		"output??", unpack.Bind(&output, mrc.pathUnpackerInto),
+		"sha256??", unpack.Bind(&sha256, unpack.String),
 		"executable?", unpack.Bind(&executable, unpack.Bool),
 		"allow_fail?", unpack.Bind(&allowFail, unpack.Bool),
-		"canonical_id?", unpack.Bind(&canonicalID, unpack.String),
-		"auth?", unpack.Bind(&auth, unpack.Dict(unpack.Stringer(unpack.URL), unpack.Dict(unpack.String, unpack.String))),
-		"headers?", unpack.Bind(&headers, unpack.Dict(unpack.String, unpack.String)),
-		"integrity?", unpack.Bind(&integrity, unpack.String),
+		"canonical_id??", unpack.Bind(&canonicalID, unpack.String),
+		"auth??", unpack.Bind(&auth, unpack.Dict(unpack.Stringer(unpack.URL), unpack.Dict(unpack.String, unpack.String))),
+		"headers??", unpack.Bind(&headers, unpack.Dict(unpack.String, unpack.Or([]unpack.UnpackerInto[[]string]{
+			unpack.List(unpack.String),
+			unpack.Singleton(unpack.String),
+		}))),
+		"integrity??", unpack.Bind(&integrity, unpack.String),
 		"block?", unpack.Bind(&block, unpack.Bool),
 	); err != nil {
 		return nil, err
@@ -1818,11 +1912,13 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownload(thread *
 		return nil, err
 	}
 
-	sortedHeaders := make([]protorecord.Built[model_fetch_pb.Target_HeaderView], 0, len(headers))
+	var sortedHeaders []protorecord.Built[model_fetch_pb.Target_HeaderView]
 	for _, name := range slices.Sorted(maps.Keys(headers)) {
-		sortedHeaders = append(sortedHeaders, (&model_fetch_pb.Target_HeaderBuilder{}).
-			SetName(name).
-			SetValue(headers[name]).Build())
+		for _, value := range headers[name] {
+			sortedHeaders = append(sortedHeaders, (&model_fetch_pb.Target_HeaderBuilder{}).
+				SetName(name).
+				SetValue(value).Build())
+		}
 	}
 	target := (&model_fetch_pb.TargetBuilder{}).
 		SetUrls(protorecord.BuildRepeatedString(urls...)).
@@ -1909,7 +2005,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownloadAndExtrac
 	allowFail := false
 	canonicalID := ""
 	var auth map[string]map[string]string
-	var headers map[string]string
+	var headers map[string][]string
 	integrity := ""
 	var renameFiles map[string]string
 	if err := eval.UnpackArgs(
@@ -1918,18 +2014,21 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownloadAndExtrac
 			unpack.List(unpack.Stringer(unpack.URL)),
 			unpack.Singleton(unpack.Stringer(unpack.URL)),
 		})),
-		"output?", unpack.Bind(&output, mrc.pathUnpackerInto),
-		"sha256?", unpack.Bind(&sha256, unpack.String),
-		"type?", unpack.Bind(&typeStr, unpack.String),
-		"strip_prefix?", unpack.Bind(&stripPrefix, unpack.PathParser(path.UNIXFormat)),
+		"output??", unpack.Bind(&output, mrc.pathUnpackerInto),
+		"sha256??", unpack.Bind(&sha256, unpack.String),
+		"type??", unpack.Bind(&typeStr, unpack.String),
+		"strip_prefix??", unpack.Bind(&stripPrefix, unpack.PathParser(path.UNIXFormat)),
 		"allow_fail?", unpack.Bind(&allowFail, unpack.Bool),
-		"canonical_id?", unpack.Bind(&canonicalID, unpack.String),
-		"auth?", unpack.Bind(&auth, unpack.Dict(unpack.Stringer(unpack.URL), unpack.Dict(unpack.String, unpack.String))),
-		"headers?", unpack.Bind(&headers, unpack.Dict(unpack.String, unpack.String)),
-		"integrity?", unpack.Bind(&integrity, unpack.String),
-		"rename_files?", unpack.Bind(&renameFiles, unpack.Dict(unpack.String, unpack.String)),
+		"canonical_id??", unpack.Bind(&canonicalID, unpack.String),
+		"auth??", unpack.Bind(&auth, unpack.Dict(unpack.Stringer(unpack.URL), unpack.Dict(unpack.String, unpack.String))),
+		"headers??", unpack.Bind(&headers, unpack.Dict(unpack.String, unpack.Or([]unpack.UnpackerInto[[]string]{
+			unpack.List(unpack.String),
+			unpack.Singleton(unpack.String),
+		}))),
+		"integrity??", unpack.Bind(&integrity, unpack.String),
+		"rename_files??", unpack.Bind(&renameFiles, unpack.Dict(unpack.String, unpack.String)),
 		// For compatibility with Bazel < 8.
-		"stripPrefix?", unpack.Bind(&stripPrefix, unpack.PathParser(path.UNIXFormat)),
+		"stripPrefix??", unpack.Bind(&stripPrefix, unpack.PathParser(path.UNIXFormat)),
 	); err != nil {
 		return nil, err
 	}
@@ -1952,11 +2051,21 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownloadAndExtrac
 		return nil, fmt.Errorf("cannot derive archive format from file extension of %#v", typeToMatch)
 	}
 
+	var sortedHeaders []protorecord.Built[model_fetch_pb.Target_HeaderView]
+	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		for _, value := range headers[name] {
+			sortedHeaders = append(sortedHeaders, (&model_fetch_pb.Target_HeaderBuilder{}).
+				SetName(name).
+				SetValue(value).Build())
+		}
+	}
+
 	archiveContentsValue := mrc.environment.GetHTTPArchiveContentsValue((&model_analysis_pb.HttpArchiveContents_KeyBuilder{}).
 		SetFetchOptions((&model_analysis_pb.HttpFetchOptionsBuilder{}).
 			SetTarget((&model_fetch_pb.TargetBuilder{}).
 				SetIntegrity(integrityMessage.Build()).
-				SetUrls(protorecord.BuildRepeatedString(urls...)).Build()).
+				SetUrls(protorecord.BuildRepeatedString(urls...)).
+				SetHeaders(protorecord.BuildRepeatedMessage(sortedHeaders...)).Build()).
 			SetAllowFail(allowFail).Build()).
 		SetFormat(archiveFormat))
 	if !archiveContentsValue.IsSet() {
@@ -1975,6 +2084,9 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownloadAndExtrac
 	archiveRootDirectory := changeTrackingDirectory[TReference, TMetadata]{
 		unmodifiedDirectory: newUnmodifiedDirectoryFromReference(model_core.Nested(archiveContentsValue, archiveContentsValue.Message.GetExists().GetContents())),
 	}
+	if err := applyRenameFiles(&archiveRootDirectory, mrc.directoryLoadOptions, renameFiles); err != nil {
+		return nil, err
+	}
 	rootDirectoryResolver := changeTrackingDirectoryResolver[TReference, TMetadata]{
 		loadOptions: mrc.directoryLoadOptions,
 		stack:       util.NewNonEmptyStack(&archiveRootDirectory),
@@ -1983,7 +2095,8 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownloadAndExtrac
 		return nil, errors.New("failed to strip prefix from contents")
 	}
 
-	// Insert the directory into the file system.
+	// Insert the directory into the file system, preserving any
+	// pre-existing files in the output directory.
 	r := &changeTrackingDirectoryNewDirectoryResolver[TReference, TMetadata]{
 		loadOptions: mrc.directoryLoadOptions,
 		stack:       util.NewNonEmptyStack(mrc.inputRootDirectory),
@@ -1992,9 +2105,113 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownloadAndExtrac
 		return nil, fmt.Errorf("cannot resolve %#v: %w", output.GetUNIXString(), err)
 	}
 
-	*r.stack.Peek() = *rootDirectoryResolver.stack.Peek()
+	if err := overlayChangeTrackingDirectory(r.stack.Peek(), rootDirectoryResolver.stack.Peek(), mrc.directoryLoadOptions); err != nil {
+		return nil, err
+	}
 
 	return createDownloadSuccessResult[TReference, TMetadata](integrityMessage, archiveContentsValue.Message.GetExists().GetSha256()), nil
+}
+
+func applyRenameFiles[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	rootDir *changeTrackingDirectory[TReference, TMetadata],
+	loadOptions *changeTrackingDirectoryLoadOptions[TReference],
+	renameFiles map[string]string,
+) error {
+	for _, oldPath := range slices.Sorted(maps.Keys(renameFiles)) {
+		newPath := renameFiles[oldPath]
+		srcResolver := &changeTrackingDirectoryExistingFileResolver[TReference, TMetadata]{
+			loadOptions: loadOptions,
+			stack:       util.NewNonEmptyStack(rootDir),
+		}
+		if err := path.Resolve(path.UNIXFormat.NewParser(oldPath), path.NewRelativeScopeWalker(srcResolver)); err != nil {
+			if errors.Is(err, errDirectoryDoesNotExist) {
+				continue
+			}
+			return fmt.Errorf("rename_files source %#v: %w", oldPath, err)
+		}
+		if srcResolver.TerminalName == nil {
+			continue
+		}
+		srcDir, srcName := srcResolver.stack.Peek(), *srcResolver.TerminalName
+		if err := srcDir.maybeLoadContents(loadOptions); err != nil {
+			return err
+		}
+		srcChildDir, isDir := srcDir.directories[srcName]
+		srcFile, isFile := srcDir.files[srcName]
+		srcSymlink, isSymlink := srcDir.symlinks[srcName]
+		if !isDir && !isFile && !isSymlink {
+			continue
+		}
+		delete(srcDir.directories, srcName)
+		delete(srcDir.files, srcName)
+		delete(srcDir.symlinks, srcName)
+
+		dstResolver := &changeTrackingDirectoryNewFileResolver[TReference, TMetadata]{
+			loadOptions: loadOptions,
+			stack:       util.NewNonEmptyStack(rootDir),
+		}
+		if err := path.Resolve(path.UNIXFormat.NewParser(newPath), path.NewRelativeScopeWalker(dstResolver)); err != nil {
+			return fmt.Errorf("rename_files destination %#v: %w", newPath, err)
+		}
+		if dstResolver.TerminalName == nil {
+			return fmt.Errorf("rename_files destination %#v does not resolve to a file or directory name", newPath)
+		}
+		dstDir, dstName := dstResolver.stack.Peek(), *dstResolver.TerminalName
+		switch {
+		case isDir:
+			if err := dstDir.setDirectory(loadOptions, dstName, srcChildDir); err != nil {
+				return err
+			}
+		case isFile:
+			if err := dstDir.setFile(loadOptions, dstName, srcFile); err != nil {
+				return err
+			}
+		default:
+			if err := dstDir.setSymlink(loadOptions, dstName, srcSymlink); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func overlayChangeTrackingDirectory[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	dst *changeTrackingDirectory[TReference, TMetadata],
+	src *changeTrackingDirectory[TReference, TMetadata],
+	loadOptions *changeTrackingDirectoryLoadOptions[TReference],
+) error {
+	if !dst.unmodifiedDirectory.IsSet() && len(dst.directories) == 0 && len(dst.files) == 0 && len(dst.symlinks) == 0 {
+		*dst = *src
+		return nil
+	}
+	if err := dst.maybeLoadContents(loadOptions); err != nil {
+		return err
+	}
+	if err := src.maybeLoadContents(loadOptions); err != nil {
+		return err
+	}
+	for name, f := range src.files {
+		dst.setFileSimple(name, f)
+		delete(dst.directories, name)
+		delete(dst.symlinks, name)
+	}
+	for name, target := range src.symlinks {
+		dst.setSymlinkSimple(name, target)
+		delete(dst.directories, name)
+		delete(dst.files, name)
+	}
+	for name, srcChild := range src.directories {
+		if dstChild, ok := dst.directories[name]; ok {
+			if err := overlayChangeTrackingDirectory(dstChild, srcChild, loadOptions); err != nil {
+				return err
+			}
+		} else {
+			dst.setDirectorySimple(name, srcChild)
+			delete(dst.files, name)
+			delete(dst.symlinks, name)
+		}
+	}
+	return nil
 }
 
 // bytesToValidString converts a byte slice containing UTF-8 encoded
@@ -2348,9 +2565,114 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doExecute(thread *e
 	}), nil
 }
 
-func (moduleOrRepositoryContext[TReference, TMetadata]) doExtract(thread *eval.Thread, b *eval.Builtin, args eval.Args) (eval.Value, error) {
-	// TODO: Implement.
-	return nil, errors.New("repository_ctx.extract() has not been implemented yet")
+func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doExtract(thread *eval.Thread, b *eval.Builtin, args eval.Args) (eval.Value, error) {
+	mrc.maybeGetDirectoryReaders()
+	mrc.maybeGetFileReader()
+	mrc.maybeGetFileCreationParameters()
+	stableInputRootPathError := mrc.maybeGetStableInputRootPath()
+	if mrc.directoryLoadOptions == nil || mrc.fileReader == nil || mrc.fileCreationParameters == nil {
+		return nil, evaluation.ErrMissingDependency
+	}
+	if stableInputRootPathError != nil {
+		return nil, stableInputRootPathError
+	}
+
+	if len(args.Positional) > 4 {
+		return nil, fmt.Errorf("%s: got %d positional arguments, want at most 4", b.Name(), len(args.Positional))
+	}
+	var archivePath *model_starlark.BarePath
+	output := mrc.defaultWorkingDirectoryPath
+	var stripPrefix path.Parser = &path.EmptyBuilder
+	var renameFiles map[string]string
+	watchArchive := "auto"
+	if err := eval.UnpackArgs(
+		thread, b.Name(), args,
+		"archive", unpack.Bind(&archivePath, mrc.pathUnpackerInto),
+		"output??", unpack.Bind(&output, mrc.pathUnpackerInto),
+		"strip_prefix??", unpack.Bind(&stripPrefix, unpack.PathParser(path.UNIXFormat)),
+		"rename_files??", unpack.Bind(&renameFiles, unpack.Dict(unpack.String, unpack.String)),
+		"watch_archive??", unpack.Bind(&watchArchive, unpack.String),
+		// For compatibility with Bazel < 8.
+		"stripPrefix??", unpack.Bind(&stripPrefix, unpack.PathParser(path.UNIXFormat)),
+	); err != nil {
+		return nil, err
+	}
+
+	archiveFormat, ok := inferArchiveFormatFromURL(archivePath.GetUNIXString())
+	if !ok {
+		return nil, fmt.Errorf("cannot derive archive format from file extension of %#v", archivePath.GetUNIXString())
+	}
+
+	archiveResolver := &changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]{
+		loadOptions: mrc.directoryLoadOptions,
+		stack:       util.NewNonEmptyStack(mrc.inputRootDirectory),
+	}
+	if err := path.Resolve(archivePath, path.NewLoopDetectingScopeWalker(mrc.virtualRootScopeWalkerFactory.New(archiveResolver))); err != nil {
+		if errors.Is(err, errFileDoesNotExist) {
+			return nil, fmt.Errorf("cannot open archive %#v: %w", archivePath.GetUNIXString(), err)
+		}
+		return nil, fmt.Errorf("cannot resolve %#v: %w", archivePath.GetUNIXString(), err)
+	}
+	if !archiveResolver.gotScope {
+		return nil, fmt.Errorf("repository_ctx.extract(%#v) for files outside the input root has not been implemented yet", archivePath.GetUNIXString())
+	}
+	if archiveResolver.file == nil {
+		return nil, fmt.Errorf("cannot open archive %#v: path does not resolve to a file", archivePath.GetUNIXString())
+	}
+	trackedArchiveFile := archiveResolver.file
+
+	extractedArchiveDir, err := extractArchiveToDirectory(
+		mrc.context,
+		archiveFormat,
+		func() (io.Reader, uint64) {
+			r, err := trackedArchiveFile.contents.openRead(mrc.context, mrc.fileReader, mrc.patchedFiles)
+			if err != nil {
+				return errReader{err: err}, 0
+			}
+			return r, 0
+		},
+		func() (io.ReaderAt, int64, error) {
+			return trackedArchiveFile.contents.openReadAt(mrc.context, mrc.fileReader, mrc.patchedFiles)
+		},
+		mrc.fileCreationParameters,
+		mrc.environment,
+		nil,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract %#v: %w", archivePath.GetUNIXString(), err)
+	}
+
+	archiveRootDirectory := archiveDirectoryToChangeTrackingDirectory[TReference, TMetadata](extractedArchiveDir)
+	if err := applyRenameFiles(archiveRootDirectory, mrc.directoryLoadOptions, renameFiles); err != nil {
+		return nil, err
+	}
+	rootDirectoryResolver := changeTrackingDirectoryResolver[TReference, TMetadata]{
+		loadOptions: mrc.directoryLoadOptions,
+		stack:       util.NewNonEmptyStack(archiveRootDirectory),
+	}
+	if err := path.Resolve(stripPrefix, path.NewRelativeScopeWalker(&rootDirectoryResolver)); err != nil {
+		return nil, errors.New("failed to strip prefix from contents")
+	}
+
+	outResolver := &changeTrackingDirectoryNewDirectoryResolver[TReference, TMetadata]{
+		loadOptions: mrc.directoryLoadOptions,
+		stack:       util.NewNonEmptyStack(mrc.inputRootDirectory),
+	}
+	if err := path.Resolve(output, mrc.virtualRootScopeWalkerFactory.New(outResolver)); err != nil {
+		return nil, fmt.Errorf("cannot resolve %#v: %w", output.GetUNIXString(), err)
+	}
+	if err := overlayChangeTrackingDirectory(outResolver.stack.Peek(), rootDirectoryResolver.stack.Peek(), mrc.directoryLoadOptions); err != nil {
+		return nil, err
+	}
+	return eval.None, nil
+}
+
+type errReader struct {
+	err error
+}
+
+func (r errReader) Read([]byte) (int, error) {
+	return 0, r.err
 }
 
 func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doFile(thread *eval.Thread, b *eval.Builtin, args eval.Args) (eval.Value, error) {
@@ -3030,19 +3352,38 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) Readdir(p *model_st
 		return nil, evaluation.ErrMissingDependency
 	}
 
-	r := &changeTrackingDirectoryResolver[TReference, TMetadata]{
+	r := &changeTrackingDirectorySymlinkFollowingWalker[TReference, TMetadata]{
 		loadOptions: mrc.directoryLoadOptions,
 		stack:       util.NewNonEmptyStack(mrc.inputRootDirectory),
 	}
-	if err := path.Resolve(p, mrc.virtualRootScopeWalkerFactory.New(r)); err != nil {
-		if errors.Is(err, errDirectoryDoesNotExist) {
+	if err := path.Resolve(p, path.NewLoopDetectingScopeWalker(mrc.virtualRootScopeWalkerFactory.New(r))); err != nil {
+		if errors.Is(err, errDirectoryDoesNotExist) || errors.Is(err, errFileDoesNotExist) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("cannot resolve %#v: %w", p.GetUNIXString(), err)
 	}
 	if r.gotScope {
-		// TODO: Implement.
-		return nil, fmt.Errorf("path.readdir(%#v) for paths in the input root has not been implemented yet", p.GetUNIXString())
+		if r.file != nil {
+			return nil, nil
+		}
+		d := r.stack.Peek()
+		if err := d.maybeLoadContents(mrc.directoryLoadOptions); err != nil {
+			return nil, err
+		}
+		names := make([]path.Component, 0, len(d.directories)+len(d.files)+len(d.symlinks))
+		for name := range d.directories {
+			names = append(names, name)
+		}
+		for name := range d.files {
+			names = append(names, name)
+		}
+		for name := range d.symlinks {
+			names = append(names, name)
+		}
+		slices.SortFunc(names, func(a, b path.Component) int {
+			return strings.Compare(a.String(), b.String())
+		})
+		return names, nil
 	}
 
 	// Path resolves to a location that is not part of the input
@@ -4067,3 +4408,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRepoValue(ctx context.Conte
 
 	return PatchedRepoValue[TMetadata]{}, errors.New("repo not found")
 }
+
+// RepoEnvironmentForTesting is used to generate mocks for testing
+// ComputeRepoValue().
+type RepoEnvironmentForTesting RepoEnvironment[model_core.CreatedObjectTree, model_core.CreatedObjectTree]
