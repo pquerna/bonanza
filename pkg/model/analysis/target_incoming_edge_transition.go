@@ -76,6 +76,9 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTargetIncomingEdgeTransitio
 			return PatchedTargetIncomingEdgeTransitionValue[TMetadata]{}, err
 		}
 
+		if ruleDefinition.Message.GetCfgNone() {
+			return model_core.NewSimplePatchedMessage[TMetadata](&model_analysis_pb.TargetIncomingEdgeTransition_ValueBuilder{}), nil
+		}
 		configurationReference := model_core.Nested(key, key.Message.GetConfigurationReference())
 		cfgTransition := ruleDefinition.Message.GetCfgTransition()
 		if !cfgTransition.IsSet() {
