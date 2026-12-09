@@ -382,7 +382,13 @@ func extractArchiveToDirectory[TReference object.BasicReference, TMetadata model
 				return nil, err
 			}
 		case model_analysis_pb.HttpArchiveContents_Key_TAR_ZST:
-			zstdReader, err := zstd.NewReader(compressedReader)
+			// LLVM release archives use a 1 GiB long-distance window.
+			// Decode synchronously to keep one bounded history buffer per archive.
+			zstdReader, err := zstd.NewReader(
+				compressedReader,
+				zstd.WithDecoderMaxWindow(1<<30),
+				zstd.WithDecoderConcurrency(1),
+			)
 			if err != nil {
 				return nil, err
 			}
