@@ -140,6 +140,10 @@ func (sr *StarlarkRenderer) ValueView(value model_core.Message[model_starlark_pb
 		return sr.renderMaybeInlineFileContents(model_core.Nested(value, value.Message.GetStr()), "", "string")
 	case model_starlark_pb.Value_Bytes_case:
 		return sr.renderMaybeInlineFileContents(model_core.Nested(value, value.Message.GetBytes()), "b", "bytes")
+	case model_starlark_pb.Value_Cyclic_case:
+		return sr.renderCyclic(model_core.Nested(value, value.Message.GetCyclic()))
+	case model_starlark_pb.Value_CyclicReference_case:
+		return starlarkOpaque(fmt.Sprintf("cyclic reference %d", value.Message.GetCyclicReference()))
 	case model_starlark_pb.Value_List_case:
 		return sr.renderListViews(model_core.Nested(value, value.Message.GetList().GetElements()))
 	case model_starlark_pb.Value_Dict_case:
@@ -192,6 +196,19 @@ func (sr *StarlarkRenderer) ValueView(value model_core.Message[model_starlark_pb
 	default:
 		return starlarkErrorf("Unknown value kind")
 	}
+}
+
+func (sr *StarlarkRenderer) renderCyclic(cyclic model_core.Message[model_starlark_pb.CyclicValueView, object.LocalReference]) Doc {
+	definitions := cyclic.Message.GetDefinitions()
+	elements := make([]Doc, 0, definitions.Len())
+	for def := range definitions.Values() {
+		elements = append(elements, sr.ValueView(model_core.Nested(cyclic, def)))
+	}
+	arguments := []Doc{
+		starlarkKeywordArgument("definitions", Sequence(Text("["), Text("]"), elements, true, false)),
+		starlarkKeywordArgument("root", sr.ValueView(model_core.Nested(cyclic, cyclic.Message.GetRoot()))),
+	}
+	return starlarkCall(starlarkCallee("cyclic", ""), arguments)
 }
 
 func starlarkViewReferenceLink(reference model_core.Message[model_core_pb.DecodableReferenceView, object.LocalReference], parentMessageName, field, description string) Doc {
@@ -961,7 +978,9 @@ func (sr *StarlarkRenderer) renderRule(rule model_core.Message[model_starlark_pb
 		if buildSetting := definition.GetBuildSetting(); buildSetting.IsSet() {
 			arguments = append(arguments, starlarkKeywordArgument("build_setting", sr.renderBuildSetting(buildSetting)))
 		}
-		if cfg := definition.GetCfgTransition(); cfg.IsSet() {
+		if definition.GetCfgNone() {
+			arguments = append(arguments, starlarkKeywordArgument("cfg", Text("config.none()")))
+		} else if cfg := definition.GetCfgTransition(); cfg.IsSet() {
 			arguments = append(arguments, starlarkKeywordArgument("cfg", sr.renderUserDefinedTransition(cfg)))
 		}
 		if !definition.GetExecGroups().IsEmpty() {

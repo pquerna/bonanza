@@ -402,6 +402,10 @@ func (c *baseComputer[TReference, TMetadata]) ComputeModuleExtensionReposValue(c
 		if err != nil {
 			return PatchedModuleExtensionReposValue[TMetadata]{}, err
 		}
+		factsDict, err := eval.NewImmutableDict(thread, nil)
+		if err != nil {
+			return PatchedModuleExtensionReposValue[TMetadata]{}, err
+		}
 		moduleCtx := model_starlark.NewStructFromDict[TReference, TMetadata](nil, map[string]any{
 			// Fields shared with repository_ctx.
 			"download":                           eval.NewBuiltin("module_ctx.download", moduleContext.doDownload),
@@ -424,15 +428,38 @@ func (c *baseComputer[TReference, TMetadata]) ComputeModuleExtensionReposValue(c
 			// across executions. Bonanza has no lockfile,
 			// so there are never any facts from a previous
 			// execution.
-			//
-			// TODO: Revisit this if we ever add support for
-			// MODULE.bazel.lock.
-			"facts": eval.NewDict(),
+			"facts": factsDict,
 			"extension_metadata": eval.NewBuiltin(
 				"module_ctx.extension_metadata",
 				func(thread *eval.Thread, b *eval.Builtin, args eval.Args) (eval.Value, error) {
-					// TODO: Properly implement this function.
-					return eval.None, nil
+					if len(args.Positional) > 0 {
+						return nil, fmt.Errorf("%s: got %d positional arguments, want 0", b.Name(), len(args.Positional))
+					}
+					var rootModuleDirectDeps eval.Value = eval.None
+					var rootModuleDirectDevDeps eval.Value = eval.None
+					reproducible := false
+					var facts map[string]eval.Value
+					if err := eval.UnpackArgs(
+						thread, b.Name(), args,
+						"root_module_direct_deps?", unpack.Bind(&rootModuleDirectDeps, unpack.Any),
+						"root_module_direct_dev_deps?", unpack.Bind(&rootModuleDirectDevDeps, unpack.Any),
+						"reproducible?", unpack.Bind(&reproducible, unpack.Bool),
+						"facts??", unpack.Bind(&facts, unpack.Dict(unpack.String, unpack.Any)),
+					); err != nil {
+						return nil, err
+					}
+					hasDirectDeps, err := validateExtensionMetadataDirectDeps(thread, b.Name(), "root_module_direct_deps", rootModuleDirectDeps)
+					if err != nil {
+						return nil, err
+					}
+					hasDirectDevDeps, err := validateExtensionMetadataDirectDeps(thread, b.Name(), "root_module_direct_dev_deps", rootModuleDirectDevDeps)
+					if err != nil {
+						return nil, err
+					}
+					if hasDirectDeps != hasDirectDevDeps {
+						return nil, fmt.Errorf("%s(): if one of root_module_direct_deps and root_module_direct_dev_deps is specified, the other must also be specified", b.Name())
+					}
+					return extensionMetadata{}, nil
 				},
 			),
 			"is_dev_dependency": eval.NewBuiltin(
@@ -451,10 +478,14 @@ func (c *baseComputer[TReference, TMetadata]) ComputeModuleExtensionReposValue(c
 			"modules": eval.NewImmutableList(modules),
 		})
 
-		// TODO: Capture extension_metadata.
-		_, err = eval.Call(thread, model_starlark.DecodeFunction[TReference, TMetadata](model_core.Nested(moduleExtensionDefinitionValue, moduleExtensionDefinition.GetImplementation())), eval.Args{Positional: /* args = */ []eval.Value{moduleCtx}, Named: /* kwargs = */ nil})
+		ret, err := eval.Call(thread, model_starlark.DecodeFunction[TReference, TMetadata](model_core.Nested(moduleExtensionDefinitionValue, moduleExtensionDefinition.GetImplementation())), eval.Args{Positional: /* args = */ []eval.Value{moduleCtx}, Named: /* kwargs = */ nil})
 		if err != nil {
 			return PatchedModuleExtensionReposValue[TMetadata]{}, formatStarlarkError(err)
+		}
+		switch ret.(type) {
+		case eval.NoneType, extensionMetadata:
+		default:
+			return PatchedModuleExtensionReposValue[TMetadata]{}, fmt.Errorf("module extension implementation returned %s, want None or extension_metadata", ret.Type())
 		}
 	}
 
@@ -513,3 +544,37 @@ func (moduleExtensionExistingRulesResolver[TReference]) ForEachExistingRule(yiel
 func (moduleExtensionExistingRulesResolver[TReference]) GetTestSuiteTestReader() model_parser.MessageObjectReader[TReference, list_pb.ListView[model_starlark_pb.TestSuite_TestNodeView]] {
 	return nil
 }
+
+type extensionMetadata struct{}
+
+func (extensionMetadata) Type() string                     { return "extension_metadata" }
+func (extensionMetadata) Truth(*eval.Thread) (bool, error) { return true, nil }
+func (extensionMetadata) Repr(_ *eval.Thread, p *eval.Printer) error {
+	p.WriteString("<extension_metadata>")
+	return nil
+}
+
+func validateExtensionMetadataDirectDeps(thread *eval.Thread, fnName, paramName string, v eval.Value) (bool, error) {
+	if v == eval.None {
+		return false, nil
+	}
+	s, ok, err := eval.AsString(thread, v)
+	if err != nil {
+		return false, err
+	}
+	if ok {
+		if s != "all" {
+			return false, fmt.Errorf("%s(): for parameter %s: got %#v, want \"all\" or list of strings", fnName, paramName, s)
+		}
+		return true, nil
+	}
+	var repos []string
+	if err := unpack.List(unpack.String).UnpackInto(thread, v, &repos); err != nil {
+		return false, fmt.Errorf("%s(): for parameter %s: %w", fnName, paramName, err)
+	}
+	return true, nil
+}
+
+// ModuleExtensionReposEnvironmentForTesting is used to generate mocks
+// for testing ComputeModuleExtensionReposValue().
+type ModuleExtensionReposEnvironmentForTesting ModuleExtensionReposEnvironment[model_core.CreatedObjectTree, model_core.CreatedObjectTree]

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sort"
 	"strings"
 
@@ -74,7 +75,9 @@ type progressReportingReader struct {
 
 func (r progressReportingReader) Read(p []byte) (int, error) {
 	n, err := r.r.Read(p)
-	r.pr.add(uint64(n))
+	if r.pr != nil {
+		r.pr.add(uint64(n))
+	}
 	return n, err
 }
 
@@ -127,6 +130,9 @@ func (d *archiveDirectory[TReference]) resolveNewFile(filePath string) (*archive
 	dChild, name, err := d.resolveFile(filePath)
 	if err != nil {
 		return nil, name, err
+	}
+	if _, ok := dChild.directories[name]; ok {
+		return nil, name, errors.New("path resolves to an already existing directory")
 	}
 	if _, ok := dChild.files[name]; ok {
 		return nil, name, errors.New("path resolves to an already existing file")
@@ -285,6 +291,209 @@ func (capturableArchiveDirectory[TReference, TMetadata]) Close() error {
 	return nil
 }
 
+func archiveDirectoryToChangeTrackingDirectory[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](d *archiveDirectory[TReference]) *changeTrackingDirectory[TReference, TMetadata] {
+	ctd := &changeTrackingDirectory[TReference, TMetadata]{}
+	if len(d.directories) > 0 {
+		ctd.directories = make(map[path.Component]*changeTrackingDirectory[TReference, TMetadata], len(d.directories))
+		for name, child := range d.directories {
+			ctd.directories[name] = archiveDirectoryToChangeTrackingDirectory[TReference, TMetadata](child)
+		}
+	}
+	if len(d.files) > 0 {
+		ctd.files = make(map[path.Component]*changeTrackingFile[TReference, TMetadata], len(d.files))
+		for name, f := range d.files {
+			ctd.files[name] = &changeTrackingFile[TReference, TMetadata]{
+				isExecutable: f.isExecutable,
+				contents: unmodifiedFileContents[TReference, TMetadata]{
+					contents: f.contents,
+				},
+			}
+		}
+	}
+	if len(d.symlinks) > 0 {
+		ctd.symlinks = maps.Clone(d.symlinks)
+	}
+	return ctd
+}
+
+func extractArchiveToDirectory[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	ctx context.Context,
+	format model_analysis_pb.HttpArchiveContents_Key_Format,
+	openRead func() (io.Reader, uint64),
+	openReadAt func() (io.ReaderAt, int64, error),
+	fileCreationParameters *model_filesystem.FileCreationParameters,
+	objectManager model_core.ObjectManager[TReference, TMetadata],
+	reportProgress func(*model_analysis_pb.HttpArchiveContents_ProgressBuilder),
+) (*archiveDirectory[TReference], error) {
+	// Create Merkle trees of files while extracting them. Objects
+	// are captured by the environment, which takes care of writing
+	// them to storage. Convert the resulting messages to ones
+	// containing references, so that no metadata needs to be
+	// tracked until the directory hierarchy is complete.
+	//
+	// Files are extracted sequentially, so a single buffered reader
+	// can be used for all of them. This prevents allocating a large
+	// buffer for every file.
+	fileMerkleTreeCapturer := model_filesystem.NewSimpleFileMerkleTreeCapturer(objectManager)
+	fileBufferedReader := fileCreationParameters.NewChunkingReader(nil)
+	createFileMerkleTree := func(r io.Reader) (model_core.Message[model_filesystem_pb.FileContentsView, TReference], error) {
+		fileBufferedReader.Reset(r)
+		fileContents, err := model_filesystem.CreateFileMerkleTree(ctx, fileCreationParameters, fileBufferedReader, fileMerkleTreeCapturer)
+		if err != nil {
+			return model_core.Message[model_filesystem_pb.FileContentsView, TReference]{}, err
+		}
+		// The file contents are unset for empty files, in
+		// which case the resulting view is unset.
+		return model_core.Unpatch(objectManager, fileContents).Decay(), nil
+	}
+
+	var rootDirectory archiveDirectory[TReference]
+
+	switch format {
+	case model_analysis_pb.HttpArchiveContents_Key_TAR,
+		model_analysis_pb.HttpArchiveContents_Key_TAR_BZ2,
+		model_analysis_pb.HttpArchiveContents_Key_TAR_GZ,
+		model_analysis_pb.HttpArchiveContents_Key_TAR_XZ,
+		model_analysis_pb.HttpArchiveContents_Key_TAR_ZST:
+		compressedReader, totalBytes := openRead()
+		if reportProgress != nil {
+			compressedReader = progressReportingReader{
+				r:  compressedReader,
+				pr: newArchiveProgressReporter(reportProgress, totalBytes),
+			}
+		}
+		var decompressedReader io.Reader
+		var err error
+		switch format {
+		case model_analysis_pb.HttpArchiveContents_Key_TAR:
+			decompressedReader = compressedReader
+		case model_analysis_pb.HttpArchiveContents_Key_TAR_BZ2:
+			decompressedReader = bzip2.NewReader(compressedReader)
+		case model_analysis_pb.HttpArchiveContents_Key_TAR_GZ:
+			gzReader, err := gzip.NewReader(compressedReader)
+			if err != nil {
+				return nil, err
+			}
+			defer gzReader.Close()
+			decompressedReader = gzReader
+		case model_analysis_pb.HttpArchiveContents_Key_TAR_XZ:
+			decompressedReader, err = xz.NewReader(compressedReader)
+			if err != nil {
+				return nil, err
+			}
+		case model_analysis_pb.HttpArchiveContents_Key_TAR_ZST:
+			// LLVM release archives use a 1 GiB long-distance window.
+			// Decode synchronously to keep one bounded history buffer per archive.
+			zstdReader, err := zstd.NewReader(
+				compressedReader,
+				zstd.WithDecoderMaxWindow(1<<30),
+				zstd.WithDecoderConcurrency(1),
+			)
+			if err != nil {
+				return nil, err
+			}
+			defer zstdReader.Close()
+			decompressedReader = zstdReader
+		default:
+			panic("unhandled compression format")
+		}
+		tarReader := tar.NewReader(decompressedReader)
+		for {
+			header, err := tarReader.Next()
+			if err != nil {
+				if err == io.EOF {
+					break
+				}
+				return nil, err
+			}
+
+			switch header.Typeflag {
+			case tar.TypeDir:
+				if err := rootDirectory.resolveNewDirectory(header.Name); err != nil {
+					return nil, fmt.Errorf("invalid path %#v: %w", header.Name, err)
+				}
+			case tar.TypeReg, tar.TypeLink, tar.TypeSymlink:
+				d, name, err := rootDirectory.resolveNewFile(header.Name)
+				if err != nil {
+					return nil, fmt.Errorf("invalid path %#v: %w", header.Name, err)
+				}
+
+				switch header.Typeflag {
+				case tar.TypeReg:
+					contents, err := createFileMerkleTree(tarReader)
+					if err != nil {
+						return nil, fmt.Errorf("failed to extract file %#v: %w", header.Name, err)
+					}
+					d.addFile(name, contents, header.Mode&0o111 != 0)
+				case tar.TypeLink:
+					// Hard links refer to a file that was
+					// extracted previously. As files are
+					// immutable, they can share contents.
+					target, err := rootDirectory.lookupFile(header.Linkname)
+					if err != nil {
+						return nil, fmt.Errorf("invalid hard link target %#v: %w", header.Linkname, err)
+					}
+					d.addFile(name, target.contents, target.isExecutable)
+				case tar.TypeSymlink:
+					if d.symlinks == nil {
+						d.symlinks = map[path.Component]path.Parser{}
+					}
+					d.symlinks[name] = path.UNIXFormat.NewParser(header.Linkname)
+				default:
+					panic("switch statement should have matched one of the cases above")
+				}
+			}
+		}
+	case model_analysis_pb.HttpArchiveContents_Key_ZIP:
+		readerAt, sizeBytes, err := openReadAt()
+		if err != nil {
+			return nil, err
+		}
+		zipReader, err := zip.NewReader(readerAt, sizeBytes)
+		if err != nil {
+			return nil, err
+		}
+		var progressReporter *archiveProgressReporter
+		if reportProgress != nil {
+			var compressedSizeBytes uint64
+			for _, file := range zipReader.File {
+				compressedSizeBytes += file.CompressedSize64
+			}
+			progressReporter = newArchiveProgressReporter(reportProgress, compressedSizeBytes)
+		}
+		for _, file := range zipReader.File {
+			if strings.HasSuffix(file.Name, "/") {
+				if err := rootDirectory.resolveNewDirectory(file.Name); err != nil {
+					return nil, fmt.Errorf("invalid path %#v: %w", file.Name, err)
+				}
+			} else {
+				d, name, err := rootDirectory.resolveNewFile(file.Name)
+				if err != nil {
+					return nil, fmt.Errorf("invalid path %#v: %w", file.Name, err)
+				}
+
+				f, err := file.Open()
+				if err != nil {
+					return nil, err
+				}
+				contents, err := createFileMerkleTree(f)
+				f.Close()
+				if err != nil {
+					return nil, fmt.Errorf("failed to extract file %#v: %w", file.Name, err)
+				}
+				d.addFile(name, contents, true)
+			}
+			if progressReporter != nil {
+				progressReporter.add(file.CompressedSize64)
+			}
+		}
+	default:
+		return nil, errors.New("unknown archive format")
+	}
+
+	return &rootDirectory, nil
+}
+
 func (*baseComputer[TReference, TMetadata]) ComputeHTTPArchiveContentsValue(ctx context.Context, key model_analysis_pb.HttpArchiveContents_KeyView, e HTTPArchiveContentsEnvironment[TReference, TMetadata]) (PatchedHTTPArchiveContentsValue[TMetadata], error) {
 	fileReader, gotFileReader := e.GetFileAccessParametersObject(&model_analysis_pb.FileAccessParameters_KeyBuilder{})
 	directoryCreationParameters, gotDirectoryCreationParameters := e.GetDirectoryCreationParametersObject(&model_analysis_pb.DirectoryCreationParameters_KeyBuilder{})
@@ -306,152 +515,21 @@ func (*baseComputer[TReference, TMetadata]) ComputeHTTPArchiveContentsValue(ctx 
 		return PatchedHTTPArchiveContentsValue[TMetadata]{}, fmt.Errorf("invalid file contents: %w", err)
 	}
 
-	// Create Merkle trees of files while extracting them. Objects
-	// are captured by the environment, which takes care of writing
-	// them to storage. Convert the resulting messages to ones
-	// containing references, so that no metadata needs to be
-	// tracked until the directory hierarchy is complete.
-	//
-	// Files are extracted sequentially, so a single buffered reader
-	// can be used for all of them. This prevents allocating a large
-	// buffer for every file.
-	fileMerkleTreeCapturer := model_filesystem.NewSimpleFileMerkleTreeCapturer(e)
-	fileBufferedReader := fileCreationParameters.NewChunkingReader(nil)
-	createFileMerkleTree := func(r io.Reader) (model_core.Message[model_filesystem_pb.FileContentsView, TReference], error) {
-		fileBufferedReader.Reset(r)
-		fileContents, err := model_filesystem.CreateFileMerkleTree(ctx, fileCreationParameters, fileBufferedReader, fileMerkleTreeCapturer)
-		if err != nil {
-			return model_core.Message[model_filesystem_pb.FileContentsView, TReference]{}, err
-		}
-		// The file contents are unset for empty files, in
-		// which case the resulting view is unset.
-		return model_core.Unpatch(e, fileContents).Decay(), nil
-	}
-
-	var rootDirectory archiveDirectory[TReference]
-
-	switch key.GetFormat() {
-	case model_analysis_pb.HttpArchiveContents_Key_TAR,
-		model_analysis_pb.HttpArchiveContents_Key_TAR_BZ2,
-		model_analysis_pb.HttpArchiveContents_Key_TAR_GZ,
-		model_analysis_pb.HttpArchiveContents_Key_TAR_XZ,
-		model_analysis_pb.HttpArchiveContents_Key_TAR_ZST:
-		compressedReader := progressReportingReader{
-			r: fileReader.FileOpenRead(ctx, httpFileContentsEntry, 0),
-			pr: newArchiveProgressReporter(
-				e.ReportHTTPArchiveContentsProgress,
-				httpFileContentsEntry.GetEndBytes(),
-			),
-		}
-		var decompressedReader io.Reader
-		switch key.GetFormat() {
-		case model_analysis_pb.HttpArchiveContents_Key_TAR:
-			decompressedReader = compressedReader
-		case model_analysis_pb.HttpArchiveContents_Key_TAR_BZ2:
-			decompressedReader = bzip2.NewReader(compressedReader)
-		case model_analysis_pb.HttpArchiveContents_Key_TAR_GZ:
-			decompressedReader, err = gzip.NewReader(compressedReader)
-			if err != nil {
-				return PatchedHTTPArchiveContentsValue[TMetadata]{}, err
-			}
-		case model_analysis_pb.HttpArchiveContents_Key_TAR_XZ:
-			decompressedReader, err = xz.NewReader(compressedReader)
-			if err != nil {
-				return PatchedHTTPArchiveContentsValue[TMetadata]{}, err
-			}
-		case model_analysis_pb.HttpArchiveContents_Key_TAR_ZST:
-			zstdReader, err := zstd.NewReader(compressedReader)
-			if err != nil {
-				return PatchedHTTPArchiveContentsValue[TMetadata]{}, err
-			}
-			defer zstdReader.Close()
-			decompressedReader = zstdReader
-		default:
-			panic("unhandled compression format")
-		}
-		tarReader := tar.NewReader(decompressedReader)
-		for {
-			header, err := tarReader.Next()
-			if err != nil {
-				if err == io.EOF {
-					break
-				}
-				return PatchedHTTPArchiveContentsValue[TMetadata]{}, err
-			}
-
-			switch header.Typeflag {
-			case tar.TypeDir:
-				if err := rootDirectory.resolveNewDirectory(header.Name); err != nil {
-					return PatchedHTTPArchiveContentsValue[TMetadata]{}, fmt.Errorf("invalid path %#v: %w", header.Name, err)
-				}
-			case tar.TypeReg, tar.TypeLink, tar.TypeSymlink:
-				d, name, err := rootDirectory.resolveNewFile(header.Name)
-				if err != nil {
-					return PatchedHTTPArchiveContentsValue[TMetadata]{}, fmt.Errorf("invalid path %#v: %w", header.Name, err)
-				}
-
-				switch header.Typeflag {
-				case tar.TypeReg:
-					contents, err := createFileMerkleTree(tarReader)
-					if err != nil {
-						return PatchedHTTPArchiveContentsValue[TMetadata]{}, fmt.Errorf("failed to extract file %#v: %w", header.Name, err)
-					}
-					d.addFile(name, contents, header.Mode&0o111 != 0)
-				case tar.TypeLink:
-					// Hard links refer to a file that was
-					// extracted previously. As files are
-					// immutable, they can share contents.
-					target, err := rootDirectory.lookupFile(header.Linkname)
-					if err != nil {
-						return PatchedHTTPArchiveContentsValue[TMetadata]{}, fmt.Errorf("invalid hard link target %#v: %w", header.Linkname, err)
-					}
-					d.addFile(name, target.contents, target.isExecutable)
-				case tar.TypeSymlink:
-					if d.symlinks == nil {
-						d.symlinks = map[path.Component]path.Parser{}
-					}
-					d.symlinks[name] = path.UNIXFormat.NewParser(header.Linkname)
-				default:
-					panic("switch statement should have matched one of the cases above")
-				}
-			}
-		}
-	case model_analysis_pb.HttpArchiveContents_Key_ZIP:
-		zipReader, err := zip.NewReader(fileReader.FileOpenReadAt(ctx, httpFileContentsEntry), int64(httpFileContentsEntry.GetEndBytes()))
-		if err != nil {
-			return PatchedHTTPArchiveContentsValue[TMetadata]{}, err
-		}
-		var compressedSizeBytes uint64
-		for _, file := range zipReader.File {
-			compressedSizeBytes += file.CompressedSize64
-		}
-		progressReporter := newArchiveProgressReporter(e.ReportHTTPArchiveContentsProgress, compressedSizeBytes)
-		for _, file := range zipReader.File {
-			if strings.HasSuffix(file.Name, "/") {
-				if err := rootDirectory.resolveNewDirectory(file.Name); err != nil {
-					return PatchedHTTPArchiveContentsValue[TMetadata]{}, fmt.Errorf("invalid path %#v: %w", file.Name, err)
-				}
-			} else {
-				d, name, err := rootDirectory.resolveNewFile(file.Name)
-				if err != nil {
-					return PatchedHTTPArchiveContentsValue[TMetadata]{}, fmt.Errorf("invalid path %#v: %w", file.Name, err)
-				}
-
-				f, err := file.Open()
-				if err != nil {
-					return PatchedHTTPArchiveContentsValue[TMetadata]{}, err
-				}
-				contents, err := createFileMerkleTree(f)
-				f.Close()
-				if err != nil {
-					return PatchedHTTPArchiveContentsValue[TMetadata]{}, fmt.Errorf("failed to extract file %#v: %w", file.Name, err)
-				}
-				d.addFile(name, contents, true)
-			}
-			progressReporter.add(file.CompressedSize64)
-		}
-	default:
-		return PatchedHTTPArchiveContentsValue[TMetadata]{}, errors.New("unknown archive format")
+	rootDirectory, err := extractArchiveToDirectory(
+		ctx,
+		key.GetFormat(),
+		func() (io.Reader, uint64) {
+			return fileReader.FileOpenRead(ctx, httpFileContentsEntry, 0), httpFileContentsEntry.GetEndBytes()
+		},
+		func() (io.ReaderAt, int64, error) {
+			return fileReader.FileOpenReadAt(ctx, httpFileContentsEntry), int64(httpFileContentsEntry.GetEndBytes()), nil
+		},
+		fileCreationParameters,
+		e,
+		e.ReportHTTPArchiveContentsProgress,
+	)
+	if err != nil {
+		return PatchedHTTPArchiveContentsValue[TMetadata]{}, err
 	}
 
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -464,7 +542,7 @@ func (*baseComputer[TReference, TMetadata]) ComputeHTTPArchiveContentsValue(ctx 
 			directoryCreationParameters,
 			&capturableArchiveDirectory[TReference, TMetadata]{
 				objectCapturer: e,
-				directory:      &rootDirectory,
+				directory:      rootDirectory,
 			},
 			model_filesystem.NewSimpleDirectoryMerkleTreeCapturer(e),
 			&createdRootDirectory,

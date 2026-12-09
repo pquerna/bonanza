@@ -369,11 +369,38 @@ func DecodeSelectGroups[TReference object.BasicReference, TMetadata model_core.R
 	return decodeSelectGroups[TReference, TMetadata](thread, groups, encodedConcatenationOperator)
 }
 
+func (s *Select[TReference, TMetadata]) visitCyclicChildren(_ *eval.Thread, visit func(eval.Value, bool) error) error {
+	for _, group := range s.groups {
+		for _, condition := range slices.SortedFunc(
+			maps.Keys(group.conditions),
+			func(a, b pg_label.ResolvedLabel) int { return strings.Compare(a.String(), b.String()) },
+		) {
+			if err := visit(group.conditions[condition], true); err != nil {
+				return err
+			}
+		}
+		if group.defaultValue != nil {
+			if err := visit(group.defaultValue, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func decodeSelect[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, encodedValue model_core.Message[model_starlark_pb.ValueView, TReference], encodedSelect model_starlark_pb.SelectView) (*Select[TReference, TMetadata], error) {
-	return decodeSelectGroups[TReference, TMetadata](thread, model_core.Nested(encodedValue, encodedSelect.GetGroups()), encodedSelect.GetConcatenationOperator())
+	return decodeSelectWithCycleScope[TReference, TMetadata](thread, encodedValue, encodedSelect, nil)
+}
+
+func decodeSelectWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, encodedValue model_core.Message[model_starlark_pb.ValueView, TReference], encodedSelect model_starlark_pb.SelectView, cyclicScope []eval.Value) (*Select[TReference, TMetadata], error) {
+	return decodeSelectGroupsWithCycleScope[TReference, TMetadata](thread, model_core.Nested(encodedValue, encodedSelect.GetGroups()), encodedSelect.GetConcatenationOperator(), cyclicScope)
 }
 
 func decodeSelectGroups[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, encodedValue model_core.Message[protorecord.RepeatedMessage[model_starlark_pb.Select_GroupView], TReference], encodedConcatenationOperator model_starlark_pb.Select_ConcatenationOperator) (*Select[TReference, TMetadata], error) {
+	return decodeSelectGroupsWithCycleScope[TReference, TMetadata](thread, encodedValue, encodedConcatenationOperator, nil)
+}
+
+func decodeSelectGroupsWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, encodedValue model_core.Message[protorecord.RepeatedMessage[model_starlark_pb.Select_GroupView], TReference], encodedConcatenationOperator model_starlark_pb.Select_ConcatenationOperator, cyclicScope []eval.Value) (*Select[TReference, TMetadata], error) {
 	encodedGroups := encodedValue.Message
 	if encodedGroups.Len() < 1 {
 		return nil, errors.New("select does not contain any groups")
@@ -388,7 +415,7 @@ func decodeSelectGroups[TReference object.BasicReference, TMetadata model_core.R
 			if err != nil {
 				return nil, fmt.Errorf("invalid condition identifier %#v in group %d: %w", conditionIdentifierStr, groupIndex, err)
 			}
-			conditionValue, err := DecodeValue[TReference, TMetadata](thread, model_core.Nested(encodedValue, condition.GetValue()), nil)
+			conditionValue, err := decodeValueWithCycleScope[TReference, TMetadata](thread, model_core.Nested(encodedValue, condition.GetValue()), nil, cyclicScope)
 			if err != nil {
 				return nil, fmt.Errorf("condition with identifier %#v in group %d: %w", conditionIdentifierStr, groupIndex, err)
 			}
@@ -399,7 +426,7 @@ func decodeSelectGroups[TReference object.BasicReference, TMetadata model_core.R
 		switch group.WhichNoMatch() {
 		case model_starlark_pb.Select_Group_NoMatchValue_case:
 			var err error
-			defaultValue, err = DecodeValue[TReference, TMetadata](thread, model_core.Nested(encodedValue, group.GetNoMatchValue()), nil)
+			defaultValue, err = decodeValueWithCycleScope[TReference, TMetadata](thread, model_core.Nested(encodedValue, group.GetNoMatchValue()), nil, cyclicScope)
 			if err != nil {
 				return nil, fmt.Errorf("no match value of group %d: %w", groupIndex, err)
 			}

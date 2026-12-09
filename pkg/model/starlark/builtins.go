@@ -1350,6 +1350,7 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 				archDependent := false
 				doc := ""
 				var environ []string
+				factsVersion := 0
 				osDependent := false
 				var tagClasses map[pg_label.StarlarkIdentifier]*TagClass[TReference, TMetadata]
 				if err := eval.UnpackArgs(
@@ -1360,6 +1361,7 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 					"arch_dependent?", unpack.Bind(&archDependent, unpack.Bool),
 					"doc?", unpack.Bind(&doc, unpack.String),
 					"environ?", unpack.Bind(&environ, unpack.List(unpack.String)),
+					"facts_version??", unpack.Bind(&factsVersion, unpack.Int[int]()),
 					"os_dependent?", unpack.Bind(&osDependent, unpack.Bool),
 					"tag_classes?", unpack.Bind(&tagClasses, unpack.Dict(unpack.StarlarkIdentifier, unpack.Type[*TagClass[TReference, TMetadata]]("tag_class"))),
 				); err != nil {

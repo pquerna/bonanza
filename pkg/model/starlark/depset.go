@@ -31,6 +31,22 @@ func deduplicateAndAddDirect(thread *eval.Thread, children *[]any, direct iter.S
 
 func deduplicateAndAddTransitive[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, children *[]any, transitive iter.Seq2[int, *Depset[TReference, TMetadata]], valuesSeen *valueSet, encodedListsSeen map[model_core.Decodable[object.LocalReference]]struct{}, depsetsSeen map[*any]struct{}, order model_starlark_pb.Depset_Order) error {
 	for _, d := range transitive {
+		if d.children != nil && order != d.order && order != model_starlark_pb.Depset_DEFAULT && d.order != model_starlark_pb.Depset_DEFAULT {
+			return errors.New("depsets have incompatible orders")
+		}
+		if len(d.cyclicScope) > 0 {
+			elements, err := d.ToList(thread)
+			if err != nil {
+				return err
+			}
+			if order == model_starlark_pb.Depset_TOPOLOGICAL {
+				slices.Reverse(elements)
+			}
+			if err := deduplicateAndAddDirect(thread, children, slices.All(elements), valuesSeen); err != nil {
+				return err
+			}
+			continue
+		}
 		switch v := d.children.(type) {
 		case nil:
 			// Empty child. Ignore it.
@@ -64,9 +80,6 @@ func deduplicateAndAddTransitive[TReference object.BasicReference, TMetadata mod
 			}
 		case []any:
 			// Multiple children. Reference it.
-			if order != d.order && order != model_starlark_pb.Depset_DEFAULT && d.order != model_starlark_pb.Depset_DEFAULT {
-				return errors.New("depsets have incompatible orders")
-			}
 			if _, ok := depsetsSeen[&v[0]]; !ok {
 				*children = append(*children, v)
 				depsetsSeen[&v[0]] = struct{}{}
@@ -84,8 +97,9 @@ func deduplicateAndAddTransitive[TReference object.BasicReference, TMetadata mod
 // is provided by the Depset type, which embeds DepsetContents and a
 // unique identifier.
 type DepsetContents[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
-	children any
-	order    model_starlark_pb.Depset_Order
+	children    any
+	order       model_starlark_pb.Depset_Order
+	cyclicScope []eval.Value
 }
 
 // NewDepsetContents takes lists of Starlark values and depsets and
@@ -197,6 +211,7 @@ type depsetChildrenEncoder[TReference object.BasicReference, TMetadata model_cor
 	thread       *eval.Thread
 	path         []eval.Value
 	options      *ValueEncodingOptions[TReference, TMetadata]
+	cyclicScope  []eval.Value
 	treeBuilder  btree.Builder[model_starlark_pb.ValueView, model_starlark_pb.ValueListSummaryView, uint64, TMetadata]
 	elementsSeen map[object.LocalReference]struct{}
 	depsetsSeen  map[*any]struct{}
@@ -246,6 +261,34 @@ func (e *depsetChildrenEncoder[TReference, TMetadata]) encode(children any) erro
 			return err
 		}
 	case model_core.Message[model_starlark_pb.ValueListView, TReference]:
+		if len(e.cyclicScope) > 0 {
+			decodingOptions, err := getValueDecodingOptions[TReference](e.thread)
+			if err != nil {
+				return err
+			}
+			var errIter error
+			for encodedElement := range AllListLeafElements(
+				e.thread.Context(),
+				decodingOptions.Readers.ListView,
+				model_core.Nested(v, protorecord.NewRepeatedMessageFromSingle(v.Message)),
+				&errIter,
+			) {
+				decodedElement, err := decodeValueWithCycleScope[TReference, TMetadata](e.thread, encodedElement, nil, e.cyclicScope)
+				if err != nil {
+					return err
+				}
+				encodedValue, err := EncodeValue[TReference, TMetadata](e.thread, decodedElement, e.path, nil, e.options)
+				if err != nil {
+					return err
+				}
+				if err := e.pushUniqueElement(
+					model_core.NewPatchedMessage(NewListElementLeaf(encodedValue.Message), encodedValue.Patcher),
+				); err != nil {
+					return err
+				}
+			}
+			return errIter
+		}
 		element, err := newListElementFromProto(v, e.options)
 		if err != nil {
 			return err
@@ -277,6 +320,7 @@ func (dc *DepsetContents[TReference, TMetadata]) EncodeList(thread *eval.Thread,
 		thread:       thread,
 		path:         path,
 		options:      options,
+		cyclicScope:  dc.cyclicScope,
 		treeBuilder:  NewListBuilder(options),
 		elementsSeen: map[object.LocalReference]struct{}{},
 		depsetsSeen:  map[*any]struct{}{},
@@ -295,6 +339,7 @@ func (dc *DepsetContents[TReference, TMetadata]) EncodeList(thread *eval.Thread,
 func (dc *DepsetContents[TReference, TMetadata]) ToList(thread *eval.Thread) ([]eval.Value, error) {
 	dlc := depsetToListConverter[TReference, TMetadata]{
 		thread:           thread,
+		cyclicScope:      dc.cyclicScope,
 		encodedListsSeen: map[model_core.Decodable[object.LocalReference]]struct{}{},
 		depsetsSeen:      map[*any]struct{}{},
 	}
@@ -424,6 +469,7 @@ type depsetToListConverter[TReference object.BasicReference, TMetadata model_cor
 	thread *eval.Thread
 
 	valueDecodingOptions *ValueDecodingOptions[TReference]
+	cyclicScope          []eval.Value
 
 	list             []eval.Value
 	valuesSeen       valueSet
@@ -456,7 +502,7 @@ func (dlc *depsetToListConverter[TReference, TMetadata]) appendChildren(children
 			dlc.encodedListsSeen,
 			&errIter,
 		) {
-			decodedElement, err := DecodeValue[TReference, TMetadata](dlc.thread, encodedElement, nil)
+			decodedElement, err := decodeValueWithCycleScope[TReference, TMetadata](dlc.thread, encodedElement, nil, dlc.cyclicScope)
 			if err != nil {
 				return err
 			}
@@ -625,18 +671,72 @@ func (listToDepsetUnpackerInto[TReference, TMetadata]) GetConcatenationOperator(
 	return syntax.PLUS
 }
 
+func (*Depset[TReference, TMetadata]) isCycleTrackable() {}
+
+func (d *Depset[TReference, TMetadata]) visitCyclicChildren(thread *eval.Thread, visit func(eval.Value, bool) error) error {
+	var walk func(children any) error
+	seen := map[*any]struct{}{}
+	walk = func(children any) error {
+		switch v := children.(type) {
+		case nil:
+		case eval.Value:
+			return visit(v, true)
+		case model_core.Message[model_starlark_pb.ValueListView, TReference]:
+			if len(d.cyclicScope) > 0 {
+				decodingOptions, err := getValueDecodingOptions[TReference](thread)
+				if err != nil {
+					return err
+				}
+				var errIter error
+				for encodedElement := range AllListLeafElements(
+					thread.Context(),
+					decodingOptions.Readers.ListView,
+					model_core.Nested(v, protorecord.NewRepeatedMessageFromSingle(v.Message)),
+					&errIter,
+				) {
+					decodedElement, err := decodeValueWithCycleScope[TReference, TMetadata](thread, encodedElement, nil, d.cyclicScope)
+					if err != nil {
+						return err
+					}
+					if err := visit(decodedElement, true); err != nil {
+						return err
+					}
+				}
+				return errIter
+			}
+		case []any:
+			if _, ok := seen[&v[0]]; !ok {
+				seen[&v[0]] = struct{}{}
+				for _, child := range v {
+					if err := walk(child); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	}
+	return walk(d.children)
+}
+
 func decodeDepset[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](depset model_core.Message[model_starlark_pb.DepsetView, TReference]) *Depset[TReference, TMetadata] {
+	return decodeDepsetWithCycleScope[TReference, TMetadata](depset, nil)
+}
+
+func decodeDepsetWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](depset model_core.Message[model_starlark_pb.DepsetView, TReference], cyclicScope []eval.Value) *Depset[TReference, TMetadata] {
 	elements := depset.Message.GetElements()
 	children := make([]any, 0, elements.Len())
 	for element := range elements.Values() {
 		children = append(children, model_core.Nested(depset, element))
 	}
 	identifier := depset.Message.GetIdentifier()
+	contents := NewDepsetContentsFromList[TReference, TMetadata](
+		children,
+		depset.Message.GetOrder(),
+	)
+	contents.cyclicScope = cyclicScope
 	return NewDepset(
-		NewDepsetContentsFromList[TReference, TMetadata](
-			children,
-			depset.Message.GetOrder(),
-		),
+		contents,
 		func() []byte { return identifier },
 	)
 }

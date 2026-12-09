@@ -161,6 +161,16 @@ func TestTargetIncomingEdgeTransition(t *testing.T) {
 		requireOutputConfiguration(t, requestedConfiguration, value)
 	})
 
+	t.Run("RuleTargetWithNoneTransition", func(t *testing.T) {
+		e := newEnvironment()
+		expectTarget(e, "@@main+//:foo", ruleTargetDefinition)
+		expectRule(e, (&model_starlark_pb.Rule_DefinitionBuilder{}).SetCfgNone(true))
+
+		value, err := compute(e, "@@main+//:foo")
+		require.NoError(t, err)
+		requireEqualBuilders(t, &model_analysis_pb.TargetIncomingEdgeTransition_ValueBuilder{}, value.Message)
+	})
+
 	t.Run("RuleTargetWithTransition", func(t *testing.T) {
 		// Rules with an incoming edge transition should apply it
 		// through RuleUsageIncomingEdgeTransition, providing the

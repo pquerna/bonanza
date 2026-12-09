@@ -1328,3 +1328,25 @@ func TestRendererArgumentList(t *testing.T) {
 		require.Equal(t, 0, block.Indent)
 	}
 }
+
+func TestRendererStarlarkCyclicValue(t *testing.T) {
+	sr := &render.StarlarkRenderer{}
+	cyclicMsg := (&model_starlark_pb.ValueBuilder{}).
+		SetCyclic((&model_starlark_pb.CyclicValueBuilder{}).
+			SetDefinitions(protorecord.BuildRepeatedMessage(
+				(&model_starlark_pb.ValueBuilder{}).
+					SetList((&list_pb.ListBuilder[model_starlark_pb.ValueListView]{}).
+						SetElements(protorecord.BuildRepeatedMessage(
+							(&model_starlark_pb.ValueListBuilder{}).
+								SetLeaf((&model_starlark_pb.ValueBuilder{}).SetCyclicReference(0).Build()).Build(),
+						)).Build()).Build(),
+			)).
+			SetRoot((&model_starlark_pb.ValueBuilder{}).SetCyclicReference(0).Build()).Build())
+	view := util.Must(protorecord.Parse[model_starlark_pb.ValueView](
+		util.Must(protorecord.Marshal(protorecord.BuildPayload[protorecord.Message](cyclicMsg))),
+		protorecord.UnknownLinkTableSize,
+	))
+	doc := sr.ValueView(model_core.NewSimpleMessage[object.LocalReference](view))
+	out := render.PlainText(render.Layout(doc, render.LayoutOptions{Width: 120, IndentWidth: 4}), "    ")
+	require.Equal(t, "cyclic(definitions = [[<cyclic reference 0>]], root = <cyclic reference 0>)", out)
+}

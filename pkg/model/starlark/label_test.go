@@ -41,3 +41,66 @@ test()
 	)
 	require.NoError(t, err)
 }
+
+func TestLabelWorkspaceName(t *testing.T) {
+	testCases := []struct {
+		name              string
+		rawLabel          string
+		wantWorkspaceName string
+	}{
+		{
+			name:              "ExternalCanonical",
+			rawLabel:          "@@rules+//foo:bar",
+			wantWorkspaceName: "rules+",
+		},
+		{
+			name:              "MainRepo",
+			rawLabel:          "@@main+//foo:bar",
+			wantWorkspaceName: "main+",
+		},
+		{
+			name:              "ModuleExtension",
+			rawLabel:          "@@rules_rust+++crates__foo//:bar",
+			wantWorkspaceName: "rules_rust+++crates__foo",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			l := model_starlark.NewLabel[object.LocalReference, model_core.CreatedObjectTree](util.Must(label.NewResolvedLabel(tc.rawLabel)))
+			_, err := execBzlFile(
+				newTestThread(t),
+				util.Must(label.NewCanonicalLabel("@@main+//:test.bzl")),
+				`
+def check(got, want):
+    if got != want:
+        fail("got %r, want %r" % (got, want))
+
+def test():
+    check(l.workspace_name, want)
+    check(l.workspace_name, l.repo_name)
+    if "workspace_name" not in dir(l):
+        fail("workspace_name not in dir(l)")
+
+test()
+`,
+				map[string]eval.Value{
+					"l":    l,
+					"want": eval.String(tc.wantWorkspaceName),
+				},
+			)
+			require.NoError(t, err)
+		})
+	}
+
+	t.Run("UnresolvedLabelError", func(t *testing.T) {
+		l := model_starlark.NewLabel[object.LocalReference, model_core.CreatedObjectTree](util.Must(label.NewResolvedLabel("@@[repo does not exist]//foo:bar")))
+		_, err := execBzlFile(
+			newTestThread(t),
+			util.Must(label.NewCanonicalLabel("@@main+//:test.bzl")),
+			`l.workspace_name`,
+			map[string]eval.Value{"l": l},
+		)
+		require.ErrorContains(t, err, "repo does not exist")
+	})
+}

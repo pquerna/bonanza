@@ -101,12 +101,78 @@ my_transition = transition(implementation = _transition_impl, inputs = [], outpu
 		Context:                  t.Context(),
 		ObjectEncoder:            model_encoding.NewChainedDeterministicBinaryEncoder(nil),
 		ObjectCapturer:           objectManager,
-		ObjectChunkingParameters: util.Must(chunking.NewParameters(1024, 8*1024, object.SHA256V1ReferenceFormat)),
+		ObjectChunkingParameters: util.Must(chunking.NewParameters(32*1024, 8*32*1024, object.SHA256V1ReferenceFormat)),
 	}))
 	require.NoError(t, err)
 	require.Equal(t, 9, encodedProgram.Message.GetGlobals().GetInline().GetKeys().Len())
 
 	// All metadata should be owned by the resulting message.
 
+	require.Equal(t, 0, objectManager.GetCurrentValidMetadataCount())
+}
+
+func TestEncodeCompiledProgramCyclicNoLeaks(t *testing.T) {
+	type metadata = *model_core.LeakCheckingReferenceMetadata[model_core.NoopReferenceMetadata]
+	filename := util.Must(label.NewCanonicalLabel("@@rules_python+//python/private:flags.bzl"))
+	source := `
+def _enum(**kwargs):
+    members = kwargs.pop("__members__", {})
+    methods = kwargs.pop("methods", {})
+    self = None
+    bound_methods = {}
+    for name, unbound_method in methods.items():
+        bound_methods[name] = lambda *a, _u = unbound_method, **k: _u(self, *a, **k)
+    all_fields = dict(members)
+    all_fields.update(bound_methods)
+    self = struct(__members__ = members, **all_fields)
+    return self
+
+def _FlagEnum_flag_values(self):
+    return sorted([v for v in self.__members__.values()])
+
+def FlagEnum(**kwargs):
+    return _enum(__members__ = kwargs, methods = dict(flag_values = _FlagEnum_flag_values))
+
+AddSrcsToRunfilesFlag = FlagEnum(
+    AUTO = "auto",
+    DISABLED = "disabled",
+    ENABLED = "enabled",
+)
+
+def _make_cyclic():
+    l = []
+    l.append(l)
+    d = {}
+    d["self"] = d
+    return (l, d)
+
+CYCLIC_PAIR = _make_cyclic()
+`
+	bzlFileBuiltins, _ := model_starlark.GetBuiltins[object.LocalReference, metadata]()
+	f, err := syntax.Parse(filename.String(), []byte(source), syntax.Options{})
+	require.NoError(t, err)
+	universe := eval.Universe()
+	m, err := resolve.File(
+		f,
+		&resolve.BzlDialect,
+		func(name string) bool { _, ok := bzlFileBuiltins[name]; return ok },
+		func(name string) bool { _, ok := universe[name]; return ok },
+	)
+	require.NoError(t, err)
+	program := compile.File(f, m)
+	thread := newTestThread(t)
+	module := model_starlark.NewBzlModule(filename, bzlFileBuiltins, nil)
+	require.NoError(t, eval.ExecFile(thread, program, module))
+
+	objectManager := model_core.NewLeakCheckingObjectManager[object.LocalReference, model_core.NoopReferenceMetadata](discardingObjectManager{})
+	encodedProgram, err := compiledProgramView(model_starlark.EncodeCompiledProgram(thread, program, module.Globals(), &model_starlark.ValueEncodingOptions[object.LocalReference, metadata]{
+		CurrentFilename:          &filename,
+		Context:                  t.Context(),
+		ObjectEncoder:            model_encoding.NewChainedDeterministicBinaryEncoder(nil),
+		ObjectCapturer:           objectManager,
+		ObjectChunkingParameters: util.Must(chunking.NewParameters(32*1024, 8*32*1024, object.SHA256V1ReferenceFormat)),
+	}))
+	require.NoError(t, err)
+	require.Equal(t, []string{"AddSrcsToRunfilesFlag", "CYCLIC_PAIR", "FlagEnum", "_FlagEnum_flag_values", "_enum"}, encodedProgram.Message.GetGlobals().GetInline().GetKeys().ToSlice())
 	require.Equal(t, 0, objectManager.GetCurrentValidMetadataCount())
 }

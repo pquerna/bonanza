@@ -275,6 +275,10 @@ func DecodeGlobals[TReference object.BasicReference, TMetadata model_core.Refere
 // DecodeAttrType extracts the type of a rule attribute from a rule
 // attribute's Protobuf message.
 func DecodeAttrType[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](attr model_core.Message[model_starlark_pb.AttrView, TReference]) (AttrType[TReference, TMetadata], error) {
+	return decodeAttrTypeWithCycleScope[TReference, TMetadata](attr, nil)
+}
+
+func decodeAttrTypeWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](attr model_core.Message[model_starlark_pb.AttrView, TReference], cyclicScope []eval.Value) (AttrType[TReference, TMetadata], error) {
 	switch v := attr.Message; v.WhichType() {
 	case model_starlark_pb.Attr_Bool_case:
 		return NewBoolAttrType[TReference, TMetadata](), nil
@@ -284,7 +288,7 @@ func DecodeAttrType[TReference object.BasicReference, TMetadata model_core.Refer
 		return NewIntListAttrType[TReference, TMetadata](v.GetIntList().GetListOptions().GetAllowEmpty()), nil
 	case model_starlark_pb.Attr_Label_case:
 		label := v.GetLabel()
-		valueOptions, err := DecodeLabelOptions[TReference, TMetadata](model_core.Nested(attr, label.GetValueOptions()))
+		valueOptions, err := decodeLabelOptionsWithCycleScope[TReference, TMetadata](model_core.Nested(attr, label.GetValueOptions()), cyclicScope)
 		if err != nil {
 			return nil, fmt.Errorf("value options: %w", err)
 		}
@@ -296,14 +300,14 @@ func DecodeAttrType[TReference object.BasicReference, TMetadata model_core.Refer
 		), nil
 	case model_starlark_pb.Attr_LabelKeyedStringDict_case:
 		labelKeyedStringDict := v.GetLabelKeyedStringDict()
-		dictKeyOptions, err := DecodeLabelOptions[TReference, TMetadata](model_core.Nested(attr, labelKeyedStringDict.GetDictKeyOptions()))
+		dictKeyOptions, err := decodeLabelOptionsWithCycleScope[TReference, TMetadata](model_core.Nested(attr, labelKeyedStringDict.GetDictKeyOptions()), cyclicScope)
 		if err != nil {
 			return nil, fmt.Errorf("dict key options: %w", err)
 		}
 		return NewLabelKeyedStringDictAttrType[TReference, TMetadata](labelKeyedStringDict.GetDictOptions().GetAllowEmpty(), dictKeyOptions), nil
 	case model_starlark_pb.Attr_LabelList_case:
 		labelList := v.GetLabelList()
-		listValueOptions, err := DecodeLabelOptions[TReference, TMetadata](model_core.Nested(attr, labelList.GetListValueOptions()))
+		listValueOptions, err := decodeLabelOptionsWithCycleScope[TReference, TMetadata](model_core.Nested(attr, labelList.GetListValueOptions()), cyclicScope)
 		if err != nil {
 			return nil, fmt.Errorf("list value options: %w", err)
 		}
@@ -318,7 +322,7 @@ func DecodeAttrType[TReference object.BasicReference, TMetadata model_core.Refer
 		return NewStringDictAttrType[TReference, TMetadata](v.GetStringDict().GetDictOptions().GetAllowEmpty()), nil
 	case model_starlark_pb.Attr_StringKeyedLabelDict_case:
 		stringKeyedLabelDict := v.GetStringKeyedLabelDict()
-		dictValueOptions, err := DecodeLabelOptions[TReference, TMetadata](model_core.Nested(attr, stringKeyedLabelDict.GetDictValueOptions()))
+		dictValueOptions, err := decodeLabelOptionsWithCycleScope[TReference, TMetadata](model_core.Nested(attr, stringKeyedLabelDict.GetDictValueOptions()), cyclicScope)
 		if err != nil {
 			return nil, fmt.Errorf("dict value options: %w", err)
 		}

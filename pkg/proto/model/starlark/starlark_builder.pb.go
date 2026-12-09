@@ -336,10 +336,11 @@ func (b *CompiledProgram_FunctionEntryBuilder) Build() protorecord.Built[Compile
 
 // ValueBuilder constructs message bonanza.model.starlark.Value.
 type ValueBuilder struct {
+	state            uint64
 	oneofKindPayload protorecord.Built[[]byte]
 	oneofKindString  string
 	oneofKindBytes   []byte
-	state            uint32
+	oneofKindUint32  uint32
 	bools            uint8
 }
 
@@ -350,7 +351,7 @@ func (b *ValueBuilder) SetAspect(value protorecord.Built[AspectView]) *ValueBuil
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x4
+		b.state = b.state&^0x3ffeffffc | 0x4
 	} else {
 		b.state &^= 0x4
 	}
@@ -362,7 +363,7 @@ func (b *ValueBuilder) SetAttr(value protorecord.Built[AttrView]) *ValueBuilder 
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x8
+		b.state = b.state&^0x3ffeffffc | 0x8
 	} else {
 		b.state &^= 0x8
 	}
@@ -377,7 +378,7 @@ func (b *ValueBuilder) SetBool(value bool) *ValueBuilder {
 	} else {
 		b.bools &^= 0x1
 	}
-	b.state = b.state&^0xffeffffc | 0x10
+	b.state = b.state&^0x3ffeffffc | 0x10
 	return b
 }
 
@@ -385,7 +386,7 @@ func (b *ValueBuilder) SetBool(value bool) *ValueBuilder {
 func (b *ValueBuilder) SetBuiltin(value string) *ValueBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.oneofKindString = value
-	b.state = b.state&^0xffeffffc | 0x20
+	b.state = b.state&^0x3ffeffffc | 0x20
 	return b
 }
 
@@ -394,10 +395,30 @@ func (b *ValueBuilder) SetBytes(value protorecord.Built[filesystem.MaybeInlineFi
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x40
+		b.state = b.state&^0x3ffeffffc | 0x40
 	} else {
 		b.state &^= 0x40
 	}
+	return b
+}
+
+// SetCyclic sets field cyclic. Providing an unset value clears the field.
+func (b *ValueBuilder) SetCyclic(value protorecord.Built[CyclicValueView]) *ValueBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	if value.IsSet() {
+		b.oneofKindPayload = value.Untyped()
+		b.state = b.state&^0x3ffeffffc | 0x100000000
+	} else {
+		b.state &^= 0x100000000
+	}
+	return b
+}
+
+// SetCyclicReference sets field cyclic_reference.
+func (b *ValueBuilder) SetCyclicReference(value uint32) *ValueBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.oneofKindUint32 = value
+	b.state = b.state&^0x3ffeffffc | 0x200000000
 	return b
 }
 
@@ -406,7 +427,7 @@ func (b *ValueBuilder) SetDepset(value protorecord.Built[DepsetView]) *ValueBuil
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x80
+		b.state = b.state&^0x3ffeffffc | 0x80
 	} else {
 		b.state &^= 0x80
 	}
@@ -418,7 +439,7 @@ func (b *ValueBuilder) SetDict(value protorecord.Built[DictView]) *ValueBuilder 
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x100
+		b.state = b.state&^0x3ffeffffc | 0x100
 	} else {
 		b.state &^= 0x100
 	}
@@ -430,7 +451,7 @@ func (b *ValueBuilder) SetExecGroup(value protorecord.Built[ExecGroupView]) *Val
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x200
+		b.state = b.state&^0x3ffeffffc | 0x200
 	} else {
 		b.state &^= 0x200
 	}
@@ -442,7 +463,7 @@ func (b *ValueBuilder) SetFile(value protorecord.Built[FileView]) *ValueBuilder 
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x400
+		b.state = b.state&^0x3ffeffffc | 0x400
 	} else {
 		b.state &^= 0x400
 	}
@@ -454,7 +475,7 @@ func (b *ValueBuilder) SetFunction(value protorecord.Built[FunctionView]) *Value
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x800
+		b.state = b.state&^0x3ffeffffc | 0x800
 	} else {
 		b.state &^= 0x800
 	}
@@ -465,7 +486,7 @@ func (b *ValueBuilder) SetFunction(value protorecord.Built[FunctionView]) *Value
 func (b *ValueBuilder) SetInt(value []byte) *ValueBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.oneofKindBytes = value
-	b.state = b.state&^0xffeffffc | 0x1000
+	b.state = b.state&^0x3ffeffffc | 0x1000
 	return b
 }
 
@@ -473,7 +494,7 @@ func (b *ValueBuilder) SetInt(value []byte) *ValueBuilder {
 func (b *ValueBuilder) SetLabel(value string) *ValueBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.oneofKindString = value
-	b.state = b.state&^0xffeffffc | 0x2000
+	b.state = b.state&^0x3ffeffffc | 0x2000
 	return b
 }
 
@@ -482,7 +503,7 @@ func (b *ValueBuilder) SetList(value protorecord.Built[list.ListView[btree.NodeV
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x4000
+		b.state = b.state&^0x3ffeffffc | 0x4000
 	} else {
 		b.state &^= 0x4000
 	}
@@ -494,7 +515,7 @@ func (b *ValueBuilder) SetMacro(value protorecord.Built[MacroView]) *ValueBuilde
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x80000000
+		b.state = b.state&^0x3ffeffffc | 0x80000000
 	} else {
 		b.state &^= 0x80000000
 	}
@@ -506,7 +527,7 @@ func (b *ValueBuilder) SetModuleExtension(value protorecord.Built[ModuleExtensio
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x8000
+		b.state = b.state&^0x3ffeffffc | 0x8000
 	} else {
 		b.state &^= 0x8000
 	}
@@ -518,7 +539,7 @@ func (b *ValueBuilder) SetNone(value protorecord.Built[wellknown.EmptyView]) *Va
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x10000
+		b.state = b.state&^0x3ffeffffc | 0x10000
 	} else {
 		b.state &^= 0x10000
 	}
@@ -530,7 +551,7 @@ func (b *ValueBuilder) SetProvider(value protorecord.Built[ProviderView]) *Value
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x20000
+		b.state = b.state&^0x3ffeffffc | 0x20000
 	} else {
 		b.state &^= 0x20000
 	}
@@ -542,7 +563,7 @@ func (b *ValueBuilder) SetRepositoryRule(value protorecord.Built[RepositoryRuleV
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x40000
+		b.state = b.state&^0x3ffeffffc | 0x40000
 	} else {
 		b.state &^= 0x40000
 	}
@@ -554,7 +575,7 @@ func (b *ValueBuilder) SetRule(value protorecord.Built[RuleView]) *ValueBuilder 
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x80000
+		b.state = b.state&^0x3ffeffffc | 0x80000
 	} else {
 		b.state &^= 0x80000
 	}
@@ -566,7 +587,7 @@ func (b *ValueBuilder) SetSelect(value protorecord.Built[SelectView]) *ValueBuil
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x200000
+		b.state = b.state&^0x3ffeffffc | 0x200000
 	} else {
 		b.state &^= 0x200000
 	}
@@ -578,7 +599,7 @@ func (b *ValueBuilder) SetSet(value protorecord.Built[list.ListView[btree.NodeVi
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x400000
+		b.state = b.state&^0x3ffeffffc | 0x400000
 	} else {
 		b.state &^= 0x400000
 	}
@@ -590,7 +611,7 @@ func (b *ValueBuilder) SetStr(value protorecord.Built[filesystem.MaybeInlineFile
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x800000
+		b.state = b.state&^0x3ffeffffc | 0x800000
 	} else {
 		b.state &^= 0x800000
 	}
@@ -602,7 +623,7 @@ func (b *ValueBuilder) SetStruct(value protorecord.Built[StructView]) *ValueBuil
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x1000000
+		b.state = b.state&^0x3ffeffffc | 0x1000000
 	} else {
 		b.state &^= 0x1000000
 	}
@@ -614,7 +635,7 @@ func (b *ValueBuilder) SetSubrule(value protorecord.Built[SubruleView]) *ValueBu
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x2000000
+		b.state = b.state&^0x3ffeffffc | 0x2000000
 	} else {
 		b.state &^= 0x2000000
 	}
@@ -626,7 +647,7 @@ func (b *ValueBuilder) SetTagClass(value protorecord.Built[TagClassView]) *Value
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x4000000
+		b.state = b.state&^0x3ffeffffc | 0x4000000
 	} else {
 		b.state &^= 0x4000000
 	}
@@ -638,7 +659,7 @@ func (b *ValueBuilder) SetTargetReference(value protorecord.Built[TargetReferenc
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x8000000
+		b.state = b.state&^0x3ffeffffc | 0x8000000
 	} else {
 		b.state &^= 0x8000000
 	}
@@ -650,7 +671,7 @@ func (b *ValueBuilder) SetToolchainType(value protorecord.Built[ToolchainTypeVie
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x10000000
+		b.state = b.state&^0x3ffeffffc | 0x10000000
 	} else {
 		b.state &^= 0x10000000
 	}
@@ -662,7 +683,7 @@ func (b *ValueBuilder) SetTransition(value protorecord.Built[TransitionView]) *V
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x20000000
+		b.state = b.state&^0x3ffeffffc | 0x20000000
 	} else {
 		b.state &^= 0x20000000
 	}
@@ -674,7 +695,7 @@ func (b *ValueBuilder) SetTuple(value protorecord.Built[list.ListView[btree.Node
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofKindPayload = value.Untyped()
-		b.state = b.state&^0xffeffffc | 0x40000000
+		b.state = b.state&^0x3ffeffffc | 0x40000000
 	} else {
 		b.state &^= 0x40000000
 	}
@@ -712,6 +733,20 @@ func (b *ValueBuilder) GetBuiltin() string {
 // HasBytes returns whether field bytes is set.
 func (b *ValueBuilder) HasBytes() bool {
 	return b.state&0x40 != 0
+}
+
+// HasCyclic returns whether field cyclic is set.
+func (b *ValueBuilder) HasCyclic() bool {
+	return b.state&0x100000000 != 0
+}
+
+// GetCyclicReference returns the value of field cyclic_reference.
+func (b *ValueBuilder) GetCyclicReference() uint32 {
+	if b.state&0x200000000 == 0 {
+		var zero uint32
+		return zero
+	}
+	return b.oneofKindUint32
 }
 
 // HasDepset returns whether field depset is set.
@@ -844,7 +879,7 @@ func (b *ValueBuilder) HasTuple() bool {
 
 // WhichKind returns which member of oneof kind is set.
 func (b *ValueBuilder) WhichKind() case_Value_Kind {
-	if members := uint64(b.state & 0xffeffffc); members != 0 {
+	if members := uint64(b.state & 0x3ffeffffc); members != 0 {
 		return case_Value_Kind(bits.TrailingZeros64(members) - 1)
 	}
 	return 0
@@ -856,7 +891,7 @@ func (b *ValueBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 	var mask uint64
 	var payloadsSize uint64
 	var flags protorecord.PayloadFlags
-	if members := b.state & 0xffefcfcc; members != 0 {
+	if members := b.state & 0x1ffefcfcc; members != 0 {
 		mask |= uint64(members)
 		payloadsSize += uint64(b.oneofKindPayload.SizeBytes())
 		flags |= b.oneofKindPayload.Flags()
@@ -873,6 +908,10 @@ func (b *ValueBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		mask |= 0x1000
 		payloadsSize += uint64(len(b.oneofKindBytes))
 	}
+	if b.state&0x200000000 != 0 {
+		mask |= 0x200000000
+		payloadsSize += uint64(protorecord.SizeUint(uint64(b.oneofKindUint32)))
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
@@ -882,7 +921,7 @@ func (b *ValueBuilder) AppendTo(dst []byte) []byte {
 	var sizes [1]int
 	var layouts [1]protorecord.FieldLayout
 	n := 0
-	if members := b.state & 0xffefcfcc; members != 0 {
+	if members := b.state & 0x1ffefcfcc; members != 0 {
 		mask |= uint64(members)
 		sizes[n] = int(b.oneofKindPayload.SizeBytes())
 		if b.oneofKindPayload.ContainsLinks() {
@@ -905,11 +944,16 @@ func (b *ValueBuilder) AppendTo(dst []byte) []byte {
 		sizes[n] = len(b.oneofKindBytes)
 		n++
 	}
+	if b.state&0x200000000 != 0 {
+		mask |= 0x200000000
+		sizes[n] = protorecord.SizeUint(uint64(b.oneofKindUint32))
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
 	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
-	if mask&0xffefcfcc != 0 {
+	if mask&0x1ffefcfcc != 0 {
 		dst = b.oneofKindPayload.AppendTo(dst)
 	}
 	if mask&0x10 != 0 {
@@ -920,6 +964,9 @@ func (b *ValueBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x1000 != 0 {
 		dst = append(dst, b.oneofKindBytes...)
+	}
+	if mask&0x200000000 != 0 {
+		dst = protorecord.AppendUint(dst, uint64(b.oneofKindUint32))
 	}
 	return dst
 }
@@ -935,6 +982,101 @@ func (b *ValueBuilder) Build() protorecord.Built[ValueView] {
 	}
 	b.state |= 0x1
 	return protorecord.BuildPayload[ValueView](b)
+}
+
+// CyclicValueBuilder constructs message bonanza.model.starlark.CyclicValue.
+type CyclicValueBuilder struct {
+	f1    protorecord.Built[protorecord.RepeatedMessage[ValueView]]
+	f2    protorecord.Built[ValueView]
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*CyclicValueBuilder)(nil)
+
+// SetDefinitions sets repeated field definitions. Providing an
+// unset value clears the field.
+func (b *CyclicValueBuilder) SetDefinitions(value protorecord.Built[protorecord.RepeatedMessage[ValueView]]) *CyclicValueBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// SetRoot sets field root. Providing an unset value clears the field.
+func (b *CyclicValueBuilder) SetRoot(value protorecord.Built[ValueView]) *CyclicValueBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f2 = value
+	return b
+}
+
+// HasRoot returns whether field root is set.
+func (b *CyclicValueBuilder) HasRoot() bool {
+	return b.f2.IsSet()
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *CyclicValueBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if b.f1.IsSet() {
+		mask |= 0x4
+		elementsSize, _ := b.f1.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f1.Flags()
+	}
+	if b.f2.IsSet() {
+		mask |= 0x8
+		payloadsSize += uint64(b.f2.SizeBytes())
+		flags |= b.f2.Flags()
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *CyclicValueBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [2]int
+	var layouts [2]protorecord.FieldLayout
+	n := 0
+	if b.f1.IsSet() {
+		mask |= 0x4
+		size, layout := b.f1.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
+	if b.f2.IsSet() {
+		mask |= 0x8
+		sizes[n] = int(b.f2.SizeBytes())
+		if b.f2.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = b.f1.AppendTo(dst)
+	}
+	if mask&0x8 != 0 {
+		dst = b.f2.AppendTo(dst)
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *CyclicValueBuilder) Build() protorecord.Built[CyclicValueView] {
+	if b == nil {
+		return protorecord.Built[CyclicValueView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[CyclicValueView](b)
 }
 
 // AliasBuilder constructs message bonanza.model.starlark.Alias.
@@ -9209,7 +9351,7 @@ type Rule_DefinitionBuilder struct {
 	f7    protorecord.Built[protorecord.RepeatedString]
 	f9    protorecord.Built[protorecord.RepeatedString]
 	f8    Rule_Definition_Type
-	state uint8
+	state uint16
 }
 
 var _ protorecord.PayloadBuilder = (*Rule_DefinitionBuilder)(nil)
@@ -9281,6 +9423,17 @@ func (b *Rule_DefinitionBuilder) SetSubruleIdentifiers(value protorecord.Built[p
 	return b
 }
 
+// SetCfgNone sets field cfg_none.
+func (b *Rule_DefinitionBuilder) SetCfgNone(value bool) *Rule_DefinitionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	if value {
+		b.state |= 0x800
+	} else {
+		b.state &^= 0x800
+	}
+	return b
+}
+
 // HasBuildSetting returns whether field build_setting is set.
 func (b *Rule_DefinitionBuilder) HasBuildSetting() bool {
 	return b.f2.IsSet()
@@ -9304,6 +9457,11 @@ func (b *Rule_DefinitionBuilder) HasInitializer() bool {
 // GetType returns the value of field type.
 func (b *Rule_DefinitionBuilder) GetType() Rule_Definition_Type {
 	return b.f8
+}
+
+// GetCfgNone returns the value of field cfg_none.
+func (b *Rule_DefinitionBuilder) GetCfgNone() bool {
+	return (b.state&0x800 != 0)
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -9360,14 +9518,18 @@ func (b *Rule_DefinitionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags
 		payloadsSize += uint64(elementsSize)
 		flags |= b.f9.Flags()
 	}
+	if b.state&0x800 != 0 {
+		mask |= 0x800
+		payloadsSize += uint64(protorecord.SizeBool((b.state&0x800 != 0)))
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [9]int
-	var layouts [9]protorecord.FieldLayout
+	var sizes [10]int
+	var layouts [10]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -9430,6 +9592,11 @@ func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 		sizes[n], layouts[n] = int(size), layout
 		n++
 	}
+	if b.state&0x800 != 0 {
+		mask |= 0x800
+		sizes[n] = protorecord.SizeBool((b.state&0x800 != 0))
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -9460,6 +9627,9 @@ func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x400 != 0 {
 		dst = b.f9.AppendTo(dst)
+	}
+	if mask&0x800 != 0 {
+		dst = protorecord.AppendBool(dst, (b.state&0x800 != 0))
 	}
 	return dst
 }

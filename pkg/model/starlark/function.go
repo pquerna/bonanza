@@ -21,6 +21,7 @@ import (
 // encodableFunction is implemented by functions that are backed by
 // storage, which can be encoded by returning their original message.
 type encodableFunction[TReference any, TMetadata model_core.ReferenceMetadata] interface {
+	canZeroCopyEncode() bool
 	encodeFunction(options *ValueEncodingOptions[TReference, TMetadata]) model_core.PatchedMessage[protorecord.Built[model_starlark_pb.FunctionView], TMetadata]
 }
 
@@ -35,16 +36,22 @@ type encodableFunction[TReference any, TMetadata model_core.ReferenceMetadata] i
 // protorecord.Built[model_starlark_pb.FunctionView], so that it can be stored in messages under
 // construction using builders.
 func EncodeFunction[TReference any, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, function eval.Function, path []eval.Value, options *ValueEncodingOptions[TReference, TMetadata]) (model_core.PatchedMessage[protorecord.Built[model_starlark_pb.FunctionView], TMetadata], error) {
-	if encodable, ok := function.(encodableFunction[TReference, TMetadata]); ok {
+	return encodeFunctionInternal(thread, function, path, options, len(path) == 0 && options.cyclic == nil)
+}
+
+func encodeFunctionInternal[TReference any, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, function eval.Function, path []eval.Value, options *ValueEncodingOptions[TReference, TMetadata], wrapCyclicChildren bool) (model_core.PatchedMessage[protorecord.Built[model_starlark_pb.FunctionView], TMetadata], error) {
+	if encodable, ok := function.(encodableFunction[TReference, TMetadata]); ok && encodable.canZeroCopyEncode() {
 		return encodable.encodeFunction(options), nil
 	}
 
-	for _, v := range path {
-		if v == eval.Value(function) {
-			return model_core.PatchedMessage[protorecord.Built[model_starlark_pb.FunctionView], TMetadata]{}, errors.New("value is defined recursively")
+	if options.cyclic == nil {
+		for _, v := range path {
+			if v == eval.Value(function) {
+				return model_core.PatchedMessage[protorecord.Built[model_starlark_pb.FunctionView], TMetadata]{}, errCyclicValue
+			}
 		}
+		path = append(path, function)
 	}
-	path = append(path, function)
 
 	module, err := function.Module(thread)
 	if err != nil {
@@ -82,6 +89,9 @@ func EncodeFunction[TReference any, TMetadata model_core.ReferenceMetadata](thre
 			defaultParameter := &model_starlark_pb.Function_Closure_DefaultParameterBuilder{}
 			if defaultValue != eval.Mandatory {
 				encodedDefaultValue, err := EncodeValue(thread, defaultValue, path, nil, options)
+				if err != nil && wrapCyclicChildren && errors.Is(err, errCyclicValue) {
+					encodedDefaultValue, err = EncodeValue(thread, defaultValue, nil, nil, options)
+				}
 				if err != nil {
 					patcher.Discard()
 					return model_core.PatchedMessage[protorecord.Built[model_starlark_pb.FunctionView], TMetadata]{}, fmt.Errorf("default parameter %d: %w", index, err)
@@ -93,6 +103,9 @@ func EncodeFunction[TReference any, TMetadata model_core.ReferenceMetadata](thre
 		freeVariables := make([]protorecord.Built[model_starlark_pb.ValueView], 0, len(freeVars))
 		for index, freeVar := range freeVars {
 			encodedFreeVar, err := EncodeValue(thread, freeVar.Value(), path, nil, options)
+			if err != nil && wrapCyclicChildren && errors.Is(err, errCyclicValue) {
+				encodedFreeVar, err = EncodeValue(thread, freeVar.Value(), nil, nil, options)
+			}
 			if err != nil {
 				patcher.Discard()
 				return model_core.PatchedMessage[protorecord.Built[model_starlark_pb.FunctionView], TMetadata]{}, fmt.Errorf("free variable %d: %w", index, err)
@@ -110,7 +123,7 @@ func EncodeFunction[TReference any, TMetadata model_core.ReferenceMetadata](thre
 }
 
 func encodeFunctionValue[TReference any, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, function eval.Function, path []eval.Value, options *ValueEncodingOptions[TReference, TMetadata]) (EncodedValue[TMetadata], error) {
-	encodedFunction, err := EncodeFunction(thread, function, path, options)
+	encodedFunction, err := encodeFunctionInternal(thread, function, path, options, false)
 	if err != nil {
 		return EncodedValue[TMetadata]{}, err
 	}
@@ -355,7 +368,8 @@ func DecodeFuncode(m model_starlark_pb.FuncodeView, name string, line int32) (*c
 // code, and the values of its default parameters and free variables
 // are loaded when the function is called.
 type storedFunction[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
-	message model_core.Message[model_starlark_pb.FunctionView, TReference]
+	message     model_core.Message[model_starlark_pb.FunctionView, TReference]
+	cyclicScope []eval.Value
 
 	funcode  *compile.Funcode
 	defaults []eval.Value
@@ -367,8 +381,13 @@ var _ eval.Function = (*storedFunction[object.LocalReference, model_core.NoopRef
 // DecodeFunction decodes a Function message to a Starlark function.
 // The function's code is only loaded from storage when it is called.
 func DecodeFunction[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](message model_core.Message[model_starlark_pb.FunctionView, TReference]) eval.Function {
+	return decodeFunctionWithCycleScope[TReference, TMetadata](message, nil)
+}
+
+func decodeFunctionWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](message model_core.Message[model_starlark_pb.FunctionView, TReference], cyclicScope []eval.Value) *storedFunction[TReference, TMetadata] {
 	return &storedFunction[TReference, TMetadata]{
-		message: message,
+		message:     message,
+		cyclicScope: cyclicScope,
 	}
 }
 
@@ -453,7 +472,7 @@ func (f *storedFunction[TReference, TMetadata]) Defaults(thread *eval.Thread) ([
 			if defaultValue := defaultParameter.GetValue(); !defaultValue.IsSet() {
 				defaults = append(defaults, eval.Mandatory)
 			} else {
-				value, err := DecodeValue[TReference, TMetadata](thread, model_core.Nested(f.message, defaultValue), nil)
+				value, err := decodeValueWithCycleScope[TReference, TMetadata](thread, model_core.Nested(f.message, defaultValue), nil, f.cyclicScope)
 				if err != nil {
 					return nil, fmt.Errorf("default parameter %d: %w", index, err)
 				}
@@ -470,7 +489,7 @@ func (f *storedFunction[TReference, TMetadata]) FreeVars(thread *eval.Thread) ([
 		encodedFreeVars := f.message.Message.GetClosure().GetFreeVariables()
 		freeVars := make([]*eval.Cell, 0, encodedFreeVars.Len())
 		for index, freeVar := range encodedFreeVars.All() {
-			value, err := DecodeValue[TReference, TMetadata](thread, model_core.Nested(f.message, freeVar), nil)
+			value, err := decodeValueWithCycleScope[TReference, TMetadata](thread, model_core.Nested(f.message, freeVar), nil, f.cyclicScope)
 			if err != nil {
 				return nil, fmt.Errorf("free variable %d: %w", index, err)
 			}
@@ -481,12 +500,43 @@ func (f *storedFunction[TReference, TMetadata]) FreeVars(thread *eval.Thread) ([
 	return f.freeVars, nil
 }
 
+func (f *storedFunction[TReference, TMetadata]) canZeroCopyEncode() bool {
+	return len(f.cyclicScope) == 0
+}
+
 func (f *storedFunction[TReference, TMetadata]) encodeFunction(options *ValueEncodingOptions[TReference, TMetadata]) model_core.PatchedMessage[protorecord.Built[model_starlark_pb.FunctionView], TMetadata] {
 	patcher := model_core.NewReferencePatcher[TMetadata]()
 	return model_core.NewPatchedMessage(
 		model_core.EmbedView(patcher, f.message, model_core.NewExistingObjectMetadataCreator(f.message.OutgoingReferences, options.ObjectCapturer)),
 		patcher,
 	)
+}
+
+func (f *storedFunction[TReference, TMetadata]) visitCyclicChildren(thread *eval.Thread, visit func(eval.Value, bool) error) error {
+	if len(f.cyclicScope) == 0 {
+		return nil
+	}
+	defaults, err := f.Defaults(thread)
+	if err != nil {
+		return err
+	}
+	for _, defaultValue := range defaults {
+		if defaultValue != eval.Mandatory {
+			if err := visit(defaultValue, true); err != nil {
+				return err
+			}
+		}
+	}
+	freeVars, err := f.FreeVars(thread)
+	if err != nil {
+		return err
+	}
+	for _, freeVar := range freeVars {
+		if err := visit(freeVar.Value(), true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GlobalResolver is called to obtain the value of a global variable

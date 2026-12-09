@@ -48,6 +48,41 @@ type ValueEncodingOptions[TReference any, TMetadata model_core.ReferenceMetadata
 	// stored in the same way as file contents, using the provided
 	// parameters.
 	FileCreationParameters *model_filesystem.FileCreationParameters
+
+	// Internal state set during the second pass of encoding a cyclic
+	// Starlark value graph.
+	cyclic *cyclicEncodingState
+}
+
+var errCyclicValue = errors.New("value is defined recursively")
+
+type cyclicEncodingState struct {
+	targetIDs     map[eval.Value]uint32
+	expandingRoot bool
+}
+
+// cycleTrackableComposite is implemented by pointer-identity composite
+// value types in this package (Struct, Depset) that may
+// participate in cycles and are comparable with ==.
+type cycleTrackableComposite interface {
+	eval.Value
+	isCycleTrackable()
+}
+
+// cyclicTraversableValue is implemented by composite values in this
+// package whose children can be traversed during cyclic target discovery.
+type cyclicTraversableValue interface {
+	eval.Value
+	visitCyclicChildren(thread *eval.Thread, visit func(child eval.Value, isValueEdge bool) error) error
+}
+
+func isCycleTrackableValue(v eval.Value) bool {
+	switch v.(type) {
+	case eval.List, eval.Dict, eval.Set, eval.Function, cycleTrackableComposite:
+		return true
+	default:
+		return false
+	}
 }
 
 // addListElementCounts adds the number of elements contained in two
@@ -183,18 +218,45 @@ type EncodableValue[TReference any, TMetadata model_core.ReferenceMetadata] inte
 // values that are currently being encoded, and should be nil when
 // called on a value that is not contained in another value.
 func EncodeValue[TReference any, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, value eval.Value, path []eval.Value, currentIdentifier *pg_label.CanonicalStarlarkIdentifier, options *ValueEncodingOptions[TReference, TMetadata]) (EncodedValue[TMetadata], error) {
-	if encodableValue, ok := value.(EncodableValue[TReference, TMetadata]); ok {
-		return encodableValue.EncodeValue(thread, path, currentIdentifier, options)
+	if value == nil {
+		return EncodedValue[TMetadata]{}, errors.New("no value provided")
 	}
 
-	switch value.(type) {
-	case eval.List, eval.Dict, eval.Set:
-		for _, v := range path {
-			if v == value {
-				return EncodedValue[TMetadata]{}, errors.New("value is defined recursively")
+	isRoot := len(path) == 0 && options.cyclic == nil
+	encoded, err := encodeValueInternal(thread, value, path, currentIdentifier, options)
+	if err != nil && isRoot && errors.Is(err, errCyclicValue) {
+		return encodeCyclicValue(thread, value, currentIdentifier, options)
+	}
+	return encoded, err
+}
+
+func encodeValueInternal[TReference any, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, value eval.Value, path []eval.Value, currentIdentifier *pg_label.CanonicalStarlarkIdentifier, options *ValueEncodingOptions[TReference, TMetadata]) (EncodedValue[TMetadata], error) {
+	if ce := options.cyclic; ce != nil {
+		if ce.expandingRoot {
+			childOpts := *options
+			childCyclic := *ce
+			childCyclic.expandingRoot = false
+			childOpts.cyclic = &childCyclic
+			options = &childOpts
+		} else if isCycleTrackableValue(value) {
+			if id, ok := ce.targetIDs[value]; ok {
+				return newSimpleEncodedValue[TMetadata]((&model_starlark_pb.ValueBuilder{}).SetCyclicReference(id)), nil
 			}
 		}
-		path = append(path, value)
+	} else {
+		switch value.(type) {
+		case eval.List, eval.Dict, eval.Set, cycleTrackableComposite:
+			for _, v := range path {
+				if v == value {
+					return EncodedValue[TMetadata]{}, errCyclicValue
+				}
+			}
+			path = append(path, value)
+		}
+	}
+
+	if encodableValue, ok := value.(EncodableValue[TReference, TMetadata]); ok {
+		return encodableValue.EncodeValue(thread, path, currentIdentifier, options)
 	}
 
 	switch typedValue := value.(type) {
@@ -240,11 +302,150 @@ func EncodeValue[TReference any, TMetadata model_core.ReferenceMetadata](thread 
 		return newEncodedValue((&model_starlark_pb.ValueBuilder{}).SetTuple(tuple.Build()), elements.Patcher), nil
 	case eval.Dict:
 		return encodeDict(thread, typedValue, path, options)
-	case nil:
-		return EncodedValue[TMetadata]{}, errors.New("no value provided")
 	default:
 		return EncodedValue[TMetadata]{}, fmt.Errorf("value of type %s cannot be encoded", value.Type())
 	}
+}
+
+func collectCyclicTargets(thread *eval.Thread, root eval.Value) (map[eval.Value]uint32, []eval.Value, error) {
+	visiting := map[eval.Value]struct{}{}
+	visited := map[eval.Value]struct{}{}
+	targetIDs := map[eval.Value]uint32{}
+	var orderedTargets []eval.Value
+
+	var visit func(v eval.Value, isValueEdge bool) error
+	visit = func(v eval.Value, isValueEdge bool) error {
+		if v == nil {
+			return nil
+		}
+		trackable := isCycleTrackableValue(v)
+		if trackable {
+			if isValueEdge {
+				if _, ok := visiting[v]; ok {
+					if _, exists := targetIDs[v]; !exists {
+						targetIDs[v] = uint32(len(orderedTargets))
+						orderedTargets = append(orderedTargets, v)
+					}
+					return nil
+				}
+			}
+			if _, ok := visited[v]; ok {
+				return nil
+			}
+			if isValueEdge {
+				visiting[v] = struct{}{}
+				defer delete(visiting, v)
+			}
+		}
+
+		switch typedValue := v.(type) {
+		case cyclicTraversableValue:
+			if err := typedValue.visitCyclicChildren(thread, visit); err != nil {
+				return err
+			}
+		case eval.Function:
+			defaults, err := typedValue.Defaults(thread)
+			if err != nil {
+				return err
+			}
+			for _, defaultValue := range defaults {
+				if defaultValue != eval.Mandatory {
+					if err := visit(defaultValue, true); err != nil {
+						return err
+					}
+				}
+			}
+			freeVars, err := typedValue.FreeVars(thread)
+			if err != nil {
+				return err
+			}
+			for _, freeVar := range freeVars {
+				if err := visit(freeVar.Value(), true); err != nil {
+					return err
+				}
+			}
+		case eval.List, eval.Set, eval.Tuple:
+			var errIter error
+			for element := range typedValue.(eval.Iterable).Iterate(thread, &errIter) {
+				if err := visit(element, true); err != nil {
+					return err
+				}
+			}
+			if errIter != nil {
+				return errIter
+			}
+		case eval.Dict:
+			var errIter error
+			for key, val := range typedValue.Items(thread, &errIter) {
+				if err := visit(key, true); err != nil {
+					return err
+				}
+				if err := visit(val, true); err != nil {
+					return err
+				}
+			}
+			if errIter != nil {
+				return errIter
+			}
+		}
+
+		if trackable && isValueEdge {
+			visited[v] = struct{}{}
+		}
+		return nil
+	}
+
+	if err := visit(root, true); err != nil {
+		return nil, nil, err
+	}
+	return targetIDs, orderedTargets, nil
+}
+
+func encodeCyclicValue[TReference any, TMetadata model_core.ReferenceMetadata](
+	thread *eval.Thread,
+	root eval.Value,
+	currentIdentifier *pg_label.CanonicalStarlarkIdentifier,
+	options *ValueEncodingOptions[TReference, TMetadata],
+) (EncodedValue[TMetadata], error) {
+	targetIDs, orderedTargets, err := collectCyclicTargets(thread, root)
+	if err != nil {
+		return EncodedValue[TMetadata]{}, err
+	}
+	if len(orderedTargets) == 0 {
+		return EncodedValue[TMetadata]{}, errors.New("internal error: cyclic value has no cycle targets")
+	}
+
+	cyclicOptions := *options
+	cyclicOptions.cyclic = &cyclicEncodingState{
+		targetIDs: targetIDs,
+	}
+
+	patcher := model_core.NewReferencePatcher[TMetadata]()
+	definitions := make([]protorecord.Built[model_starlark_pb.ValueView], 0, len(orderedTargets))
+	for i, target := range orderedTargets {
+		defOptions := cyclicOptions
+		defCyclic := *cyclicOptions.cyclic
+		defCyclic.expandingRoot = true
+		defOptions.cyclic = &defCyclic
+
+		encodedDef, err := EncodeValue(thread, target, nil, nil, &defOptions)
+		if err != nil {
+			patcher.Discard()
+			return EncodedValue[TMetadata]{}, fmt.Errorf("cyclic definition %d: %w", i, err)
+		}
+		definitions = append(definitions, encodedDef.Merge(patcher))
+	}
+
+	encodedRoot, err := EncodeValue(thread, root, nil, currentIdentifier, &cyclicOptions)
+	if err != nil {
+		patcher.Discard()
+		return EncodedValue[TMetadata]{}, fmt.Errorf("cyclic root: %w", err)
+	}
+
+	cyclicValue := (&model_starlark_pb.CyclicValueBuilder{}).
+		SetDefinitions(protorecord.BuildRepeatedMessage(definitions...)).
+		SetRoot(encodedRoot.Merge(patcher))
+	return newEncodedValue((&model_starlark_pb.ValueBuilder{}).SetCyclic(cyclicValue.Build()), patcher), nil
 }
 
 // EncodeStructFields encodes a set of named values to a Struct.Fields

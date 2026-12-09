@@ -3,6 +3,7 @@ package starlark
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -177,20 +178,38 @@ func (p *Provider[TReference, TMetadata]) EncodeValue(thread *eval.Thread, path 
 	return newEncodedValue((&model_starlark_pb.ValueBuilder{}).SetProvider(provider.Build()), patcher), nil
 }
 
+func (p *Provider[TReference, TMetadata]) visitCyclicChildren(_ *eval.Thread, visit func(eval.Value, bool) error) error {
+	for _, name := range slices.Sorted(maps.Keys(p.computedFields)) {
+		if err := visit(p.computedFields[name], false); err != nil {
+			return err
+		}
+	}
+	if p.initFunction != nil {
+		if err := visit(p.initFunction, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DecodeProvider converts a Protobuf message of a provider to a native
 // Starlark provider object.
 func DecodeProvider[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](m model_core.Message[model_starlark_pb.ProviderView, TReference]) (*Provider[TReference, TMetadata], error) {
+	return decodeProviderWithCycleScope[TReference, TMetadata](m, nil)
+}
+
+func decodeProviderWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](m model_core.Message[model_starlark_pb.ProviderView, TReference], cyclicScope []eval.Value) (*Provider[TReference, TMetadata], error) {
 	instanceProperties := m.Message.GetInstanceProperties()
 	if !instanceProperties.IsSet() {
 		return nil, errors.New("provider instance properties are missing")
 	}
-	providerInstanceProperties, err := decodeProviderInstanceProperties[TReference, TMetadata](model_core.Nested(m, instanceProperties))
+	providerInstanceProperties, err := decodeProviderInstancePropertiesWithCycleScope[TReference, TMetadata](model_core.Nested(m, instanceProperties), cyclicScope)
 	if err != nil {
 		return nil, err
 	}
 	var initFunction eval.Function
 	if mInitFunction := m.Message.GetInitFunction(); mInitFunction.IsSet() {
-		initFunction = DecodeFunction[TReference, TMetadata](model_core.Nested(m, mInitFunction))
+		initFunction = decodeFunctionWithCycleScope[TReference, TMetadata](model_core.Nested(m, mInitFunction), cyclicScope)
 	}
 	return NewProvider[TReference](
 		providerInstanceProperties,

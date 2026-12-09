@@ -245,7 +245,7 @@ func (p *path) doReaddir(thread *eval.Thread, b *eval.Builtin, args eval.Args) (
 	var watch string
 	if err := eval.UnpackArgs(
 		thread, b.Name(), args,
-		"watch?", unpack.Bind(&watch, unpack.String),
+		"watch??", unpack.Bind(&watch, unpack.String),
 	); err != nil {
 		return nil, err
 	}
@@ -285,7 +285,7 @@ func (pcp pathComponentParser) ParseFirstComponent(componentWalker bb_path.Compo
 	if err != nil || r == nil {
 		return nil, nil, err
 	}
-	return r, nil, nil
+	return *r, nil, nil
 }
 
 // PathResolver can be used in conjunction with path.Resolve() to

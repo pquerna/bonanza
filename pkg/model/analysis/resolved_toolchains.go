@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"slices"
 	"strings"
 
 	"bonanza.build/pkg/encoding/protorecord"
@@ -171,6 +172,40 @@ func (baseComputer[TReference, TMetadata]) ComputeResolvedToolchainsValue(ctx co
 		return PatchedResolvedToolchainsValue[TMetadata]{}, evaluation.ErrMissingDependency
 	}
 
+	// Lazily load target platform constraints only if at least one
+	// compatible toolchain uses use_target_platform_constraints.
+	needsTargetPlatformConstraints := false
+	for _, toolchainsForType := range compatibleToolchainsByType {
+		for toolchain := range toolchainsForType.Values() {
+			if !toolchain.GetCompatibleWith().IsSet() {
+				needsTargetPlatformConstraints = true
+				break
+			}
+		}
+		if needsTargetPlatformConstraints {
+			break
+		}
+	}
+	var targetPlatformConstraints []*model_analysis_pb.ConstraintBuilder
+	if needsTargetPlatformConstraints {
+		valueReaders, gotValueReaders := getStarlarkValueReaders(e)
+		platformInfoProvider, err := getTargetPlatformInfoProvider(e, model_core.Nested(key, key.Message.GetConfigurationReference()))
+		if err != nil {
+			return PatchedResolvedToolchainsValue[TMetadata]{}, err
+		}
+		if !gotValueReaders {
+			return PatchedResolvedToolchainsValue[TMetadata]{}, evaluation.ErrMissingDependency
+		}
+		constraintsValue, err := model_starlark.GetStructFieldValue(ctx, valueReaders.ListView, platformInfoProvider, "constraints")
+		if err != nil {
+			return PatchedResolvedToolchainsValue[TMetadata]{}, fmt.Errorf("failed to obtain constraints field of PlatformInfo provider of target platform: %w", err)
+		}
+		targetPlatformConstraints, err = extractFromPlatformInfoConstraints(ctx, valueReaders, constraintsValue)
+		if err != nil {
+			return PatchedResolvedToolchainsValue[TMetadata]{}, fmt.Errorf("failed to extract constraints from PlatformInfo provider of target platform: %w", err)
+		}
+	}
+
 	// Pick the first execution platform having at least one
 	// matching toolchain for all mandatory toolchain types.
 	executionPlatforms := compatibleExecutionPlatforms.Message.GetExecutionPlatforms()
@@ -181,12 +216,13 @@ CheckExecutionPlatform:
 	CheckToolchainType:
 		for i, toolchainsForType := range compatibleToolchainsByType {
 			for toolchain := range toolchainsForType.Values() {
-				compatibleWith := toolchain.GetCompatibleWith()
-				if !compatibleWith.IsSet() {
-					// TODO: Add support for this.
-					return PatchedResolvedToolchainsValue[TMetadata]{}, fmt.Errorf("toolchain %#v uses use_target_platform_constraints, which is not yet supported", toolchain.GetToolchain())
+				var execConstraintsCompatible bool
+				if compatibleWith := toolchain.GetCompatibleWith(); compatibleWith.IsSet() {
+					execConstraintsCompatible = constraintsAreCompatible(executionPlatform.GetConstraints().Values(), compatibleWith.GetExec().Values())
+				} else {
+					execConstraintsCompatible = constraintsAreCompatible(executionPlatform.GetConstraints().Values(), slices.Values(targetPlatformConstraints))
 				}
-				if constraintsAreCompatible(executionPlatform.GetConstraints().Values(), compatibleWith.GetExec().Values()) {
+				if execConstraintsCompatible {
 					toolchainTypeHasAtLeastOneMatchingExecutionPlatform[i] = true
 					resolvedToolchains = append(resolvedToolchains, toolchain)
 					continue CheckToolchainType

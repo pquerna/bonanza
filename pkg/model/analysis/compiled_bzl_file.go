@@ -118,7 +118,8 @@ func (c *baseComputer[TReference, TMetadata]) ComputeCompiledBzlFileValue(ctx co
 	if err != nil {
 		return PatchedCompiledBzlFileValue[TMetadata]{}, fmt.Errorf("invalid file contents: %w", err)
 	}
-	bzlFileData, err := fileReader.FileReadAll(ctx, buildFileContentsEntry, 1<<22)
+	// Generated Rust toolchain checksums can exceed 4 MiB.
+	bzlFileData, err := fileReader.FileReadAll(ctx, buildFileContentsEntry, 8<<20)
 	if err != nil {
 		return PatchedCompiledBzlFileValue[TMetadata]{}, err
 	}

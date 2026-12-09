@@ -72,6 +72,10 @@ func NewProviderInstanceProperties[TReference any, TMetadata model_core.Referenc
 }
 
 func decodeProviderInstanceProperties[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](m model_core.Message[model_starlark_pb.Provider_InstancePropertiesView, TReference]) (*ProviderInstanceProperties[TReference, TMetadata], error) {
+	return decodeProviderInstancePropertiesWithCycleScope[TReference, TMetadata](m, nil)
+}
+
+func decodeProviderInstancePropertiesWithCycleScope[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](m model_core.Message[model_starlark_pb.Provider_InstancePropertiesView, TReference], cyclicScope []eval.Value) (*ProviderInstanceProperties[TReference, TMetadata], error) {
 	providerIdentifier, err := pg_label.NewCanonicalStarlarkIdentifier(m.Message.GetProviderIdentifier())
 	if err != nil {
 		return nil, err
@@ -80,7 +84,7 @@ func decodeProviderInstanceProperties[TReference object.BasicReference, TMetadat
 	computedFieldsList := m.Message.GetComputedFields()
 	computedFields := make(map[string]eval.Function, computedFieldsList.Len())
 	for computedField := range computedFieldsList.Values() {
-		computedFields[computedField.GetName()] = DecodeFunction[TReference, TMetadata](model_core.Nested(m, computedField.GetFunction()))
+		computedFields[computedField.GetName()] = decodeFunctionWithCycleScope[TReference, TMetadata](model_core.Nested(m, computedField.GetFunction()), cyclicScope)
 	}
 
 	return NewProviderInstanceProperties[TReference, TMetadata](&providerIdentifier, m.Message.GetDictLike(), computedFields, m.Message.GetTypeName()), nil
