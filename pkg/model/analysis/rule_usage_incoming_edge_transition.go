@@ -29,6 +29,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRuleUsageIncomingEdgeTransi
 
 	configurationReference := model_core.Nested(key, key.Message.GetConfigurationReference())
 	cfgTransition := ruleDefinition.Message.GetCfgTransition()
+	if incoming := ruleDefinition.Message.GetIncomingEdgeTransition(); incoming.IsSet() {
+		cfgTransition = incoming.GetUserDefined()
+		if !cfgTransition.IsSet() {
+			return PatchedRuleUsageIncomingEdgeTransitionValue[TMetadata]{}, errors.New("expected a user-defined incoming edge transition")
+		}
+	}
 	if !cfgTransition.IsSet() {
 		// Rule does not have an incoming edge transition, so
 		// the configuration remains unchanged.

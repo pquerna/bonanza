@@ -1296,8 +1296,8 @@ message Rule {
     // build setting.
     BuildSetting build_setting = 2;
 
-    // If set, the identifier of the user-defined transition to apply to
-    // its own configuration before analysis.
+    // User-defined incoming transition in older rule definitions.
+    // New definitions use incoming_edge_transition.
     Transition.UserDefined cfg_transition = 3;
 
     // Execution groups of the rule, sorted by name.
@@ -1335,6 +1335,11 @@ message Rule {
     // Identifiers of subrules that may be invoked by the implementation
     // function of this rule, sorted alphabetically.
     repeated string subrule_identifiers = 9;
+
+    // Transition applied before analyzing targets of this rule. New
+    // definitions set this even for an identity transition. Older
+    // definitions use cfg_transition, if set.
+    Transition incoming_edge_transition = 10;
   }
 
   oneof kind {

@@ -961,7 +961,16 @@ func (sr *StarlarkRenderer) renderRule(rule model_core.Message[model_starlark_pb
 		if buildSetting := definition.GetBuildSetting(); buildSetting.IsSet() {
 			arguments = append(arguments, starlarkKeywordArgument("build_setting", sr.renderBuildSetting(buildSetting)))
 		}
-		if cfg := definition.GetCfgTransition(); cfg.IsSet() {
+		if cfg := definition.GetIncomingEdgeTransition(); cfg.IsSet() {
+			switch cfg.WhichKind() {
+			case model_starlark_pb.Transition_None_case, model_starlark_pb.Transition_UserDefined_case:
+				arguments = append(arguments, starlarkKeywordArgument("cfg", sr.renderTransition(cfg)))
+			case model_starlark_pb.Transition_Target_case:
+				// The target transition is the default.
+			default:
+				return starlarkErrorf("Unsupported incoming edge transition %s", cfg.WhichKind())
+			}
+		} else if cfg := definition.GetCfgTransition(); cfg.IsSet() {
 			arguments = append(arguments, starlarkKeywordArgument("cfg", sr.renderUserDefinedTransition(cfg)))
 		}
 		if !definition.GetExecGroups().IsEmpty() {
