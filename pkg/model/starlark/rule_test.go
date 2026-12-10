@@ -67,6 +67,34 @@ explicit_test = rule(implementation = _impl, test = True, exec_groups = {"test":
 	require.True(t, explicit.At(1).GetExecGroup().GetToolchains().IsEmpty())
 }
 
+func TestEncodeRuleIncomingEdgeTransition(t *testing.T) {
+	thread := newTestThread(t)
+	filename := util.Must(label.NewCanonicalLabel("@@rules+//:defs.bzl"))
+	globals, err := execBzlFile(thread, filename, `
+def _impl(ctx):
+    pass
+
+my_rule = rule(implementation = _impl, cfg = config.none())
+default_rule = rule(implementation = _impl)
+`, nil)
+	require.NoError(t, err)
+
+	options := &model_starlark.ValueEncodingOptions[object.LocalReference, model_core.CreatedObjectTree]{
+		Context:                  t.Context(),
+		ObjectEncoder:            model_encoding.NewChainedDeterministicBinaryEncoder(nil),
+		ObjectChunkingParameters: util.Must(chunking.NewParameters(32*1024, 8*32*1024, object.SHA256V1ReferenceFormat)),
+	}
+	encodeTransition := func(name string) model_starlark_pb.TransitionView {
+		identifier := util.Must(label.NewCanonicalStarlarkIdentifier(filename.String() + "%" + name))
+		rule := globals[name].(model_starlark.EncodableValue[object.LocalReference, model_core.CreatedObjectTree])
+		encoded, err := encodeValueView(rule.EncodeValue(thread, nil, &identifier, options))
+		require.NoError(t, err)
+		return encoded.Message.GetRule().GetDefinition().GetIncomingEdgeTransition()
+	}
+	require.Equal(t, model_starlark_pb.Transition_None_case, encodeTransition("my_rule").WhichKind())
+	require.Equal(t, model_starlark_pb.Transition_Target_case, encodeTransition("default_rule").WhichKind())
+}
+
 func TestRuleCallTest(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(t.Context(), t)
 	referenceFormat := util.Must(object.NewReferenceFormat(object_pb.ReferenceFormat_SHA256_V1))

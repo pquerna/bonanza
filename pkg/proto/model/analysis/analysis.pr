@@ -1226,9 +1226,10 @@ message RuleUsageIncomingEdgeTransition {
 // Other kinds of targets have built-in incoming edge transitions:
 //
 // - Rule targets use the incoming edge transition of the target's
-//   rule. It is applied through RuleUsageIncomingEdgeTransition if
-//   possible, so that it can be shared with other targets of the same
-//   rule.
+//   rule. Rules declared with cfg = config.none() use the empty
+//   configuration. User-defined transitions are applied through
+//   RuleUsageIncomingEdgeTransition if possible, so that they can be
+//   shared with other targets of the same rule.
 //
 // - Predeclared output file targets use the incoming edge transition
 //   of the rule target that owns the output file, so that they are

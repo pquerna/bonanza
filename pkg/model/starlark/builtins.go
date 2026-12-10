@@ -1955,6 +1955,9 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 				); err != nil {
 					return nil, err
 				}
+				if !cfg.isIncomingEdgeTransition() {
+					return nil, fmt.Errorf("%s: cfg must be \"target\", config.none() or a user-defined transition", b.Name())
+				}
 				if err := checkAttrsConfigurable(attrs); err != nil {
 					return nil, fmt.Errorf("%s: %w", b.Name(), err)
 				}

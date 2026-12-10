@@ -356,7 +356,7 @@ func DecodeLabelOptions[TReference object.BasicReference, TMetadata model_core.R
 }
 
 func (lo *LabelOptions[TReference, TMetadata]) encode(thread *eval.Thread, path []eval.Value, options *ValueEncodingOptions[TReference, TMetadata]) (model_core.PatchedMessage[*model_starlark_pb.Attr_LabelOptionsBuilder, TMetadata], error) {
-	cfg, err := lo.Cfg.Encode(thread, path, options)
+	cfg, err := lo.Cfg.EncodeTransition(thread, path, nil, options)
 	if err != nil {
 		return model_core.PatchedMessage[*model_starlark_pb.Attr_LabelOptionsBuilder, TMetadata]{}, err
 	}

@@ -9208,6 +9208,7 @@ type Rule_DefinitionBuilder struct {
 	f6    protorecord.Built[FunctionView]
 	f7    protorecord.Built[protorecord.RepeatedString]
 	f9    protorecord.Built[protorecord.RepeatedString]
+	f10   protorecord.Built[TransitionView]
 	f8    Rule_Definition_Type
 	state uint8
 }
@@ -9281,6 +9282,13 @@ func (b *Rule_DefinitionBuilder) SetSubruleIdentifiers(value protorecord.Built[p
 	return b
 }
 
+// SetIncomingEdgeTransition sets field incoming_edge_transition. Providing an unset value clears the field.
+func (b *Rule_DefinitionBuilder) SetIncomingEdgeTransition(value protorecord.Built[TransitionView]) *Rule_DefinitionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f10 = value
+	return b
+}
+
 // HasBuildSetting returns whether field build_setting is set.
 func (b *Rule_DefinitionBuilder) HasBuildSetting() bool {
 	return b.f2.IsSet()
@@ -9304,6 +9312,11 @@ func (b *Rule_DefinitionBuilder) HasInitializer() bool {
 // GetType returns the value of field type.
 func (b *Rule_DefinitionBuilder) GetType() Rule_Definition_Type {
 	return b.f8
+}
+
+// HasIncomingEdgeTransition returns whether field incoming_edge_transition is set.
+func (b *Rule_DefinitionBuilder) HasIncomingEdgeTransition() bool {
+	return b.f10.IsSet()
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -9360,14 +9373,19 @@ func (b *Rule_DefinitionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags
 		payloadsSize += uint64(elementsSize)
 		flags |= b.f9.Flags()
 	}
+	if b.f10.IsSet() {
+		mask |= 0x800
+		payloadsSize += uint64(b.f10.SizeBytes())
+		flags |= b.f10.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [9]int
-	var layouts [9]protorecord.FieldLayout
+	var sizes [10]int
+	var layouts [10]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -9430,6 +9448,14 @@ func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 		sizes[n], layouts[n] = int(size), layout
 		n++
 	}
+	if b.f10.IsSet() {
+		mask |= 0x800
+		sizes[n] = int(b.f10.SizeBytes())
+		if b.f10.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -9460,6 +9486,9 @@ func (b *Rule_DefinitionBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x400 != 0 {
 		dst = b.f9.AppendTo(dst)
+	}
+	if mask&0x800 != 0 {
+		dst = b.f10.AppendTo(dst)
 	}
 	return dst
 }
