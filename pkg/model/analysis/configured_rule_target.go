@@ -1893,6 +1893,8 @@ func (rca *targetContextActions[TReference, TMetadata]) Attr(thread *eval.Thread
 		return eval.NewBuiltin("ctx.actions.run", rca.doRun), nil
 	case "symlink":
 		return eval.NewBuiltin("ctx.actions.symlink", rca.doSymlink), nil
+	case "template_dict":
+		return eval.NewBuiltin("ctx.actions.template_dict", newTemplateDict[TReference, TMetadata]), nil
 	case "transform_info_file":
 		return eval.NewBuiltin("ctx.actions.transform_info_file", rca.doTransformInfoFile), nil
 	case "transform_version_file":
@@ -1912,6 +1914,7 @@ var targetContextActionsAttrNames = []string{
 	"expand_template",
 	"run",
 	"symlink",
+	"template_dict",
 	"transform_info_file",
 	"transform_version_file",
 	"write",
@@ -1990,6 +1993,7 @@ func (rca *targetContextActions[TReference, TMetadata]) doExpandTemplate(thread 
 	var template *model_starlark.File[TReference, TMetadata]
 	isExecutable := false
 	var substitutions map[string][]byte
+	var computedSubstitutions *templateDict[TReference, TMetadata]
 	rc := rca.targetContext
 	if err := eval.UnpackArgs(
 		thread, b.Name(), args,
@@ -1997,7 +2001,7 @@ func (rca *targetContextActions[TReference, TMetadata]) doExpandTemplate(thread 
 		"output", unpack.Bind(&output, rc.outputRegistrar),
 		"template", unpack.Bind(&template, unpack.Type[*model_starlark.File[TReference, TMetadata]]("File")),
 		// Optional arguments.
-		// TODO: Add TemplateDict and computed_substitutions.
+		"computed_substitutions?", unpack.Bind(&computedSubstitutions, unpack.IfNotNone(unpack.Type[*templateDict[TReference, TMetadata]]("TemplateDict"))),
 		"is_executable?", unpack.Bind(&isExecutable, unpack.Bool),
 		"substitutions?", unpack.Bind(&substitutions, unpack.Dict(unpack.String, unpack.Bytes)),
 	); err != nil {
@@ -2009,14 +2013,10 @@ func (rca *targetContextActions[TReference, TMetadata]) doExpandTemplate(thread 
 	}
 	patcher := model_core.NewReferencePatcher[TMetadata]()
 	templateDefinition := template.GetDefinition()
-	sortedSubstitutions := make([]protorecord.Built[model_analysis_pb.TargetOutputDefinition_ExpandTemplate_SubstitutionView], 0, len(substitutions))
-	for _, needle := range slices.Sorted(maps.Keys(substitutions)) {
-		sortedSubstitutions = append(
-			sortedSubstitutions,
-			(&model_analysis_pb.TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder{}).
-				SetNeedle([]byte(needle)).
-				SetReplacement(substitutions[needle]).Build(),
-		)
+	sortedSubstitutions, err := computedSubstitutions.encode(thread, rc.valueEncodingOptionsFactory.newValueEncodingOptions(rc.context, nil), patcher, substitutions)
+	if err != nil {
+		patcher.Discard()
+		return nil, err
 	}
 	expandTemplate := (&model_analysis_pb.TargetOutputDefinition_ExpandTemplateBuilder{}).
 		SetTemplate(model_core.EmbedView(patcher, templateDefinition, model_core.NewExistingObjectMetadataCreator(templateDefinition.OutgoingReferences, rc.environment))).
