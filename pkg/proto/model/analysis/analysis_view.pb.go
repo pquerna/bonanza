@@ -5387,6 +5387,10 @@ func (TargetOutputDefinition_ExpandTemplate_SubstitutionView) validate(r protore
 			}); err != nil {
 				return protorecord.FieldError("bonanza.model.analysis.TargetOutputDefinition.ExpandTemplate.Substitution", "replacement", err)
 			}
+		case 3:
+			if err := protorecord.ValidateMessageField[Args_AddView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.analysis.TargetOutputDefinition.ExpandTemplate.Substitution", "joined", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -5395,7 +5399,36 @@ func (TargetOutputDefinition_ExpandTemplate_SubstitutionView) validate(r protore
 			}
 		}
 	}
+	if err := record.CheckOneof(0x18); err != nil {
+		return protorecord.FieldError("bonanza.model.analysis.TargetOutputDefinition.ExpandTemplate.Substitution", "value", err)
+	}
 	return nil
+}
+
+// case_TargetOutputDefinition_ExpandTemplate_Substitution_Value indicates which member of oneof bonanza.model.analysis.TargetOutputDefinition.ExpandTemplate.Substitution.value is set.
+type case_TargetOutputDefinition_ExpandTemplate_Substitution_Value protorecord.FieldNumber
+
+const TargetOutputDefinition_ExpandTemplate_Substitution_Value_not_set_case case_TargetOutputDefinition_ExpandTemplate_Substitution_Value = 0
+const TargetOutputDefinition_ExpandTemplate_Substitution_Replacement_case case_TargetOutputDefinition_ExpandTemplate_Substitution_Value = 2
+const TargetOutputDefinition_ExpandTemplate_Substitution_Joined_case case_TargetOutputDefinition_ExpandTemplate_Substitution_Value = 3
+
+// String returns the name of the member of the oneof.
+func (x case_TargetOutputDefinition_ExpandTemplate_Substitution_Value) String() string {
+	switch x {
+	case TargetOutputDefinition_ExpandTemplate_Substitution_Value_not_set_case:
+		return "not set"
+	case TargetOutputDefinition_ExpandTemplate_Substitution_Replacement_case:
+		return "replacement"
+	case TargetOutputDefinition_ExpandTemplate_Substitution_Joined_case:
+		return "joined"
+	default:
+		return strconv.Itoa(int(x))
+	}
+}
+
+// WhichValue returns which member of oneof value is set.
+func (v TargetOutputDefinition_ExpandTemplate_SubstitutionView) WhichValue() case_TargetOutputDefinition_ExpandTemplate_Substitution_Value {
+	return case_TargetOutputDefinition_ExpandTemplate_Substitution_Value(protorecord.WhichRecordField(v.Region(), 0x18))
 }
 
 // GetNeedle returns the value of field needle.
@@ -5408,6 +5441,11 @@ func (v TargetOutputDefinition_ExpandTemplate_SubstitutionView) GetNeedle() []by
 func (v TargetOutputDefinition_ExpandTemplate_SubstitutionView) GetReplacement() []byte {
 	payload, _ := protorecord.GetRecordSingularField(v.Region(), 2)
 	return payload
+}
+
+// GetJoined returns the value of field joined.
+func (v TargetOutputDefinition_ExpandTemplate_SubstitutionView) GetJoined() Args_AddView {
+	return Args_AddView{Message: protorecord.GetRecordMessage(v.Message, 3)}
 }
 
 // AppendLinkSlots appends the locations of the indices of all links
@@ -5426,7 +5464,13 @@ func (v TargetOutputDefinition_ExpandTemplate_SubstitutionView) ContainsLinks() 
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v TargetOutputDefinition_ExpandTemplate_SubstitutionView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0, nil)
+	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x10, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 3:
+			return Args_AddView{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
 }
 
 // TargetOutputDefinition_SymlinkView is a read-only view of message bonanza.model.analysis.TargetOutputDefinition.Symlink.

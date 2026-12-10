@@ -4372,9 +4372,10 @@ func (b *TargetOutputDefinition_ExpandTemplateBuilder) Build() protorecord.Built
 
 // TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder constructs message bonanza.model.analysis.TargetOutputDefinition.ExpandTemplate.Substitution.
 type TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder struct {
-	f1    []byte
-	f2    []byte
-	state uint8
+	f1                []byte
+	oneofValueBytes   []byte
+	oneofValuePayload protorecord.Built[[]byte]
+	state             uint8
 }
 
 var _ protorecord.PayloadBuilder = (*TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder)(nil)
@@ -4389,7 +4390,20 @@ func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) SetNeedle(va
 // SetReplacement sets field replacement.
 func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) SetReplacement(value []byte) *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
-	b.f2 = value
+	b.oneofValueBytes = value
+	b.state = b.state&^0x18 | 0x8
+	return b
+}
+
+// SetJoined sets field joined. Providing an unset value clears the field.
+func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) SetJoined(value protorecord.Built[Args_AddView]) *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	if value.IsSet() {
+		b.oneofValuePayload = value.Untyped()
+		b.state = b.state&^0x18 | 0x10
+	} else {
+		b.state &^= 0x10
+	}
 	return b
 }
 
@@ -4400,7 +4414,24 @@ func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) GetNeedle() 
 
 // GetReplacement returns the value of field replacement.
 func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) GetReplacement() []byte {
-	return b.f2
+	if b.state&0x8 == 0 {
+		var zero []byte
+		return zero
+	}
+	return b.oneofValueBytes
+}
+
+// HasJoined returns whether field joined is set.
+func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) HasJoined() bool {
+	return b.state&0x10 != 0
+}
+
+// WhichValue returns which member of oneof value is set.
+func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) WhichValue() case_TargetOutputDefinition_ExpandTemplate_Substitution_Value {
+	if members := uint64(b.state & 0x18); members != 0 {
+		return case_TargetOutputDefinition_ExpandTemplate_Substitution_Value(bits.TrailingZeros64(members) - 1)
+	}
+	return 0
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -4413,9 +4444,14 @@ func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) ComputeSize(
 		mask |= 0x4
 		payloadsSize += uint64(len(b.f1))
 	}
-	if !(len(b.f2) == 0) {
+	if b.state&0x8 != 0 {
 		mask |= 0x8
-		payloadsSize += uint64(len(b.f2))
+		payloadsSize += uint64(len(b.oneofValueBytes))
+	}
+	if b.state&0x10 != 0 {
+		mask |= 0x10
+		payloadsSize += uint64(b.oneofValuePayload.SizeBytes())
+		flags |= b.oneofValuePayload.Flags()
 	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
@@ -4431,9 +4467,17 @@ func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) AppendTo(dst
 		sizes[n] = len(b.f1)
 		n++
 	}
-	if !(len(b.f2) == 0) {
+	if b.state&0x8 != 0 {
 		mask |= 0x8
-		sizes[n] = len(b.f2)
+		sizes[n] = len(b.oneofValueBytes)
+		n++
+	}
+	if b.state&0x10 != 0 {
+		mask |= 0x10
+		sizes[n] = int(b.oneofValuePayload.SizeBytes())
+		if b.oneofValuePayload.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
 		n++
 	}
 	if mask == 0 {
@@ -4444,7 +4488,10 @@ func (b *TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder) AppendTo(dst
 		dst = append(dst, b.f1...)
 	}
 	if mask&0x8 != 0 {
-		dst = append(dst, b.f2...)
+		dst = append(dst, b.oneofValueBytes...)
+	}
+	if mask&0x10 != 0 {
+		dst = b.oneofValuePayload.AppendTo(dst)
 	}
 	return dst
 }
