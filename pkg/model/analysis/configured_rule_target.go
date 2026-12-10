@@ -2883,7 +2883,7 @@ type targetContextExecGroupState struct {
 
 // argsAdd records all arguments provided to Args.add(), Args.add_all()
 // and Args.add_joined().
-type argsAdd[TReference any, TMetadata model_core.ReferenceMetadata] struct {
+type argsAdd[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
 	startWith         *string
 	values            eval.Value
 	expandDirectories bool
@@ -2892,6 +2892,37 @@ type argsAdd[TReference any, TMetadata model_core.ReferenceMetadata] struct {
 	omitIfEmpty       bool
 	uniquify          bool
 	setStyle          func(leaf *model_analysis_pb.Args_AddBuilder)
+}
+
+func (add *argsAdd[TReference, TMetadata]) encode(
+	thread *eval.Thread,
+	path []eval.Value,
+	options *model_starlark.ValueEncodingOptions[TReference, TMetadata],
+	patcher *model_core.ReferencePatcher[TMetadata],
+) (*model_analysis_pb.Args_AddBuilder, error) {
+	encodedValues, err := model_starlark.EncodeValue(thread, add.values, nil, nil, options)
+	if err != nil {
+		return nil, err
+	}
+	leaf := (&model_analysis_pb.Args_AddBuilder{}).
+		SetExpandDirectories(add.expandDirectories).
+		SetFormatEach(add.formatEach).
+		SetOmitIfEmpty(add.omitIfEmpty).
+		SetUniquify(add.uniquify).
+		SetValues(encodedValues.Merge(patcher))
+	if add.startWith != nil {
+		leaf.SetStartWith(*add.startWith)
+	}
+	if add.mapEach != nil {
+		mapEach, err := model_starlark.EncodeFunction(thread, add.mapEach, path, options)
+		if err != nil {
+			return nil, err
+		}
+		leaf.SetMapEach(mapEach.Merge(patcher))
+	}
+
+	add.setStyle(leaf)
+	return leaf, nil
 }
 
 // argsUseParamFile records all arguments provided to
@@ -2977,28 +3008,10 @@ func (a *args[TReference, TMetadata]) Encode(thread *eval.Thread, path []eval.Va
 
 	for _, add := range a.adds {
 		node, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (argsAddListNode, error) {
-			encodedValues, err := model_starlark.EncodeValue(thread, add.values, nil, nil, options)
+			leaf, err := add.encode(thread, path, options, patcher)
 			if err != nil {
 				return argsAddListNode{}, err
 			}
-			leaf := (&model_analysis_pb.Args_AddBuilder{}).
-				SetExpandDirectories(add.expandDirectories).
-				SetFormatEach(add.formatEach).
-				SetOmitIfEmpty(add.omitIfEmpty).
-				SetUniquify(add.uniquify).
-				SetValues(encodedValues.Merge(patcher))
-			if add.startWith != nil {
-				leaf.SetStartWith(*add.startWith)
-			}
-			if add.mapEach != nil {
-				mapEach, err := model_starlark.EncodeFunction(thread, add.mapEach, path, options)
-				if err != nil {
-					return argsAddListNode{}, err
-				}
-				leaf.SetMapEach(mapEach.Merge(patcher))
-			}
-
-			add.setStyle(leaf)
 			return btree.NewLeaf[model_analysis_pb.Args_AddView, wellknown.EmptyView](leaf.Build(), struct{}{}), nil
 		})
 		if err != nil {

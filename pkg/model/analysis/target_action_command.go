@@ -226,6 +226,248 @@ func expandFileIfDirectory[TReference object.BasicReference, TMetadata model_cor
 	}
 }
 
+// expandArgsAdd evaluates one stored Args.add*() invocation, emitting
+// each resulting string in order.
+func expandArgsAdd[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	expander *directoryExpander[TReference, TMetadata],
+	thread *eval.Thread,
+	addView model_core.Message[model_analysis_pb.Args_AddView, TReference],
+	emit func(string) error,
+) error {
+	values, err := model_starlark.DecodeValue[TReference, TMetadata](
+		thread, model_core.Nested(addView, addView.Message.GetValues()),
+		/* currentIdentifier = */ nil,
+	)
+	if err != nil {
+		return err
+	}
+	var valuesIter iter.Seq[eval.Value]
+	switch typedValues := values.(type) {
+	case *model_starlark.Depset[TReference, TMetadata]:
+		list, err := typedValues.ToList(thread)
+		if err != nil {
+			return err
+		}
+		valuesIter = slices.Values(list)
+	case eval.List, eval.Tuple:
+		list, err := eval.Elements(thread, typedValues)
+		if err != nil {
+			return err
+		}
+		valuesIter = slices.Values(list)
+	default:
+		return errors.New("args.add*() value is not a depset or list")
+	}
+
+	// Apply the following transformation steps:
+	// https://bazel.build/rules/lib/builtins/Args#add_all
+
+	// Step 1: Each directory File item is replaced by all
+	// Files recursively contained in that directory.
+	if addView.Message.GetExpandDirectories() {
+		if expander == nil {
+			return errors.New("directory expansion is unavailable")
+		}
+		var expandedValues []eval.Value
+		for v := range valuesIter {
+			if f, ok := v.(*model_starlark.File[TReference, TMetadata]); ok {
+				var errIter error
+				for child := range expandFileIfDirectory(expander.context, expander.environment, expander.directoryReaders, f, &errIter) {
+					expandedValues = append(expandedValues, child)
+				}
+				if errIter != nil {
+					return errIter
+				}
+			} else {
+				expandedValues = append(expandedValues, v)
+			}
+		}
+		valuesIter = slices.Values(expandedValues)
+	}
+
+	// Step 2: If map_each is given, it is applied
+	// to each item, and the resulting lists of
+	// strings are concatenated to form the initial
+	// argument list. Otherwise, the initial
+	// argument list is the result of applying the
+	// standard conversion to each item.
+	var stringValues []string
+	if mapEach := addView.Message.GetMapEach(); mapEach.IsSet() {
+		mapEachFunc := model_starlark.DecodeFunction[TReference, TMetadata](model_core.Nested(addView, mapEach))
+
+		// The map_each function is allowed to have
+		// multiple shapes. If it has a single
+		// parameter, it's only called with the File.
+		// If it has two parameters, it is invoked
+		// with a DirectoryExpander that can be used
+		// to selectively perform expansion.
+		mapEachFuncArgs := make([]eval.Value, 1, 2)
+		if expander != nil {
+			mapEachFuncode, err := mapEachFunc.Funcode(thread)
+			if err != nil {
+				return fmt.Errorf("unable to determine number of parameters of map_each function: %w", err)
+			}
+			switch mapEachFuncode.NumParams {
+			case 1:
+			case 2:
+				mapEachFuncArgs = append(mapEachFuncArgs, expander)
+			default:
+				return errors.New("map_each function should have 1 or 2 parameters")
+			}
+		}
+
+		for v := range valuesIter {
+			mapEachFuncArgs[0] = v
+			returnValue, err := eval.Call(thread, mapEachFunc, eval.Args{Positional: mapEachFuncArgs})
+			if err != nil {
+				return formatStarlarkError(err)
+			}
+			var s []string
+			if err := unpack.IfNotNone(unpack.Or([]unpack.UnpackerInto[[]string]{
+				unpack.Singleton(unpack.String),
+				unpack.List(unpack.String),
+			})).UnpackInto(thread, returnValue, &s); err != nil {
+				return fmt.Errorf("failed to unpack map function return value: %w", err)
+			}
+			stringValues = append(stringValues, s...)
+		}
+	} else {
+		// No mapping function provided. Apply
+		// standard conversion rules.
+		for v := range valuesIter {
+			var s string
+			switch typedV := v.(type) {
+			case eval.String, *eval.LargeString:
+				s, _, err = eval.AsString(thread, typedV)
+				if err != nil {
+					return err
+				}
+			case *model_starlark.File[TReference, TMetadata]:
+				s, err = model_starlark.FileGetInputRootPath(typedV.GetDefinition(), typedV.GetTreeRelativePath())
+				if err != nil {
+					return err
+				}
+			case model_starlark.Label[TReference, TMetadata]:
+				s = typedV.GetLabel().String()
+			default:
+				return fmt.Errorf("argument value is of type %#v, while a string, File or Label were expected", typedV.Type())
+			}
+			stringValues = append(stringValues, s)
+		}
+	}
+
+	if len(stringValues) == 0 && addView.Message.GetOmitIfEmpty() {
+		return nil
+	}
+
+	// Step 6 (early): Except in the case that the
+	// list is empty and omit_if_empty is true,
+	// start_with is inserted as the first argument,
+	// if it is given.
+	if addView.Message.HasStartWith() {
+		startWith := addView.Message.GetStartWith()
+		if err := emit(startWith); err != nil {
+			return err
+		}
+	}
+
+	formatEach := addView.Message.GetFormatEach()
+	formatEachPrefix, formatEachSuffix, err := splitArgsTemplate(formatEach)
+	if err != nil {
+		return fmt.Errorf("invalid value for args.add_*(format_each=%#v): %w", formatEach, err)
+	}
+	var seen map[string]struct{}
+	if addView.Message.GetUniquify() {
+		seen = make(map[string]struct{}, len(stringValues))
+	}
+
+	switch addView.Message.WhichStyle() {
+	case model_analysis_pb.Args_Add_Separate_case:
+		separate := addView.Message.GetSeparate()
+		for _, v := range stringValues {
+			// Step 4: If uniquify is true,
+			// duplicate arguments are removed.
+			// The first occurrence is the one
+			// that remains.
+			if seen != nil {
+				if _, ok := seen[v]; ok {
+					continue
+				}
+				seen[v] = struct{}{}
+			}
+
+			// Step 5: If a before_each string
+			// is given, it is inserted as a new
+			// argument before each existing
+			// argument in the list.
+			if separate.HasBeforeEach() {
+				beforeEach := separate.GetBeforeEach()
+				if err := emit(beforeEach); err != nil {
+					return err
+				}
+			}
+
+			// Step 3: Each argument in the list
+			// is formatted with format_each.
+			if err := emit(formatEachPrefix + v + formatEachSuffix); err != nil {
+				return err
+			}
+		}
+
+		// Step 6: Except in the case that the
+		// list is empty and omit_if_empty is
+		// true, terminate_with is inserted as
+		// the last argument, if it is given.
+		if separate.HasTerminateWith() {
+			terminateWith := separate.GetTerminateWith()
+			if err := emit(terminateWith); err != nil {
+				return err
+			}
+		}
+	case model_analysis_pb.Args_Add_Joined_case:
+		joined := addView.Message.GetJoined()
+		formatJoined := joined.GetFormatJoined()
+		formatJoinedPrefix, formatJoinedSuffix, err := splitArgsTemplate(formatJoined)
+		if err != nil {
+			return fmt.Errorf("invalid value for args.add_*(format_joined=%#v): %w", formatJoined, err)
+		}
+		joinWith := joined.GetJoinWith()
+		var joinedValues strings.Builder
+		joinedValues.WriteString(formatJoinedPrefix)
+
+		for i, v := range stringValues {
+			// Step 4: If uniquify is true,
+			// duplicate arguments are removed.
+			// The first occurrence is the one
+			// that remains.
+			if seen != nil {
+				if _, ok := seen[v]; ok {
+					continue
+				}
+				seen[v] = struct{}{}
+			}
+
+			if i > 0 {
+				joinedValues.WriteString(joinWith)
+			}
+
+			// Step 3: Each argument in the list
+			// is formatted with format_each.
+			joinedValues.WriteString(formatEachPrefix)
+			joinedValues.WriteString(v)
+			joinedValues.WriteString(formatEachSuffix)
+		}
+
+		joinedValues.WriteString(formatJoinedSuffix)
+		if err := emit(joinedValues.String()); err != nil {
+			return err
+		}
+	default:
+		return errors.New("unknown args.add*() style")
+	}
+	return nil
+}
+
 func (c *baseComputer[TReference, TMetadata]) ComputeTargetActionCommandValue(ctx context.Context, key model_core.Message[model_analysis_pb.TargetActionCommand_KeyView, TReference], e TargetActionCommandEnvironment[TReference, TMetadata]) (PatchedTargetActionCommandValue[TMetadata], error) {
 	analysisReaders, gotAnalysisReaders := getAnalysisReaders(e)
 	starlarkValueEncoders, gotStarlarkValueEncoders := getStarlarkValueEncoders(e)
@@ -282,261 +524,19 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTargetActionCommandValue(ct
 	if err != nil {
 		return PatchedTargetActionCommandValue[TMetadata]{}, fmt.Errorf("failed to get arguments: %w", err)
 	}
+	expander := &directoryExpander[TReference, TMetadata]{
+		context:          ctx,
+		environment:      e,
+		directoryReaders: directoryReaders,
+	}
 	var errIterArgs error
 	for argsView := range btree.AllLeaves(ctx, analysisReaders.Args, actionArguments, &errIterArgs) {
 		var errIterAdd error
 		for addView := range btree.AllLeaves(ctx, analysisReaders.ArgsAdd, model_core.Nested(argsView, argsView.Message.GetAdds()), &errIterAdd) {
-			values, err := model_starlark.DecodeValue[TReference, TMetadata](
-				thread, model_core.Nested(addView, addView.Message.GetValues()),
-				/* currentIdentifier = */ nil,
-			)
-			if err != nil {
+			if err := expandArgsAdd(expander, thread, addView, func(argument string) error {
+				return argumentsBuilder.PushChild(model_core.NewSimplePatchedMessage[TMetadata](newArgumentListLeaf(argument)))
+			}); err != nil {
 				return PatchedTargetActionCommandValue[TMetadata]{}, err
-			}
-			var valuesIter iter.Seq[eval.Value]
-			switch typedValues := values.(type) {
-			case *model_starlark.Depset[TReference, TMetadata]:
-				list, err := typedValues.ToList(thread)
-				if err != nil {
-					return PatchedTargetActionCommandValue[TMetadata]{}, err
-				}
-				valuesIter = slices.Values(list)
-			case eval.List, eval.Tuple:
-				list, err := eval.Elements(thread, typedValues)
-				if err != nil {
-					return PatchedTargetActionCommandValue[TMetadata]{}, err
-				}
-				valuesIter = slices.Values(list)
-			default:
-				return PatchedTargetActionCommandValue[TMetadata]{}, errors.New("args.add*() value is not a depset or list")
-			}
-
-			// Apply the following transformation steps:
-			// https://bazel.build/rules/lib/builtins/Args#add_all
-
-			// Step 1: Each directory File item is replaced by all
-			// Files recursively contained in that directory.
-			if addView.Message.GetExpandDirectories() {
-				var expandedValues []eval.Value
-				for v := range valuesIter {
-					if f, ok := v.(*model_starlark.File[TReference, TMetadata]); ok {
-						var errIter error
-						for child := range expandFileIfDirectory(ctx, e, directoryReaders, f, &errIter) {
-							expandedValues = append(expandedValues, child)
-						}
-						if errIter != nil {
-							return PatchedTargetActionCommandValue[TMetadata]{}, errIter
-						}
-					} else {
-						expandedValues = append(expandedValues, v)
-					}
-				}
-				valuesIter = slices.Values(expandedValues)
-			}
-
-			// Step 2: If map_each is given, it is applied
-			// to each item, and the resulting lists of
-			// strings are concatenated to form the initial
-			// argument list. Otherwise, the initial
-			// argument list is the result of applying the
-			// standard conversion to each item.
-			var stringValues []string
-			if mapEach := addView.Message.GetMapEach(); mapEach.IsSet() {
-				mapEachFunc := model_starlark.DecodeFunction[TReference, TMetadata](model_core.Nested(addView, mapEach))
-
-				// The map_each function is allowed to have
-				// multiple shapes. If it has a single
-				// parameter, it's only called with the File.
-				// If it has two parameters, it is invoked
-				// with a DirectoryExpander that can be used
-				// to selectively perform expansion.
-				mapEachFuncode, err := mapEachFunc.Funcode(thread)
-				if err != nil {
-					return PatchedTargetActionCommandValue[TMetadata]{}, fmt.Errorf("unable to determine number of parameters of map_each function: %w", err)
-				}
-				var mapEachFuncArgs []eval.Value
-				switch mapEachFuncode.NumParams {
-				case 1:
-					mapEachFuncArgs = make([]eval.Value, 1)
-				case 2:
-					mapEachFuncArgs = make([]eval.Value, 2)
-					mapEachFuncArgs[1] = &directoryExpander[TReference, TMetadata]{
-						context:          ctx,
-						environment:      e,
-						directoryReaders: directoryReaders,
-					}
-				default:
-					return PatchedTargetActionCommandValue[TMetadata]{}, errors.New("map_each function should have 1 or 2 parameters")
-				}
-
-				for v := range valuesIter {
-					mapEachFuncArgs[0] = v
-					returnValue, err := eval.Call(thread, mapEachFunc, eval.Args{Positional: mapEachFuncArgs})
-					if err != nil {
-						return PatchedTargetActionCommandValue[TMetadata]{}, formatStarlarkError(err)
-					}
-					var s []string
-					if err := unpack.IfNotNone(unpack.Or([]unpack.UnpackerInto[[]string]{
-						unpack.Singleton(unpack.String),
-						unpack.List(unpack.String),
-					})).UnpackInto(thread, returnValue, &s); err != nil {
-						return PatchedTargetActionCommandValue[TMetadata]{}, fmt.Errorf("failed to unpack map function return value: %w", err)
-					}
-					stringValues = append(stringValues, s...)
-				}
-			} else {
-				// No mapping function provided. Apply
-				// standard conversion rules.
-				for v := range valuesIter {
-					var s string
-					switch typedV := v.(type) {
-					case eval.String, *eval.LargeString:
-						s, _, err = eval.AsString(thread, typedV)
-						if err != nil {
-							return PatchedTargetActionCommandValue[TMetadata]{}, err
-						}
-					case *model_starlark.File[TReference, TMetadata]:
-						s, err = model_starlark.FileGetInputRootPath(typedV.GetDefinition(), typedV.GetTreeRelativePath())
-						if err != nil {
-							return PatchedTargetActionCommandValue[TMetadata]{}, err
-						}
-					case model_starlark.Label[TReference, TMetadata]:
-						s = typedV.GetLabel().String()
-					default:
-						return PatchedTargetActionCommandValue[TMetadata]{}, fmt.Errorf("argument value is of type %#v, while a string, File or Label were expected", typedV.Type())
-					}
-					stringValues = append(stringValues, s)
-				}
-			}
-
-			if len(stringValues) == 0 && addView.Message.GetOmitIfEmpty() {
-				continue
-			}
-
-			// Step 6 (early): Except in the case that the
-			// list is empty and omit_if_empty is true,
-			// start_with is inserted as the first argument,
-			// if it is given.
-			if addView.Message.HasStartWith() {
-				startWith := addView.Message.GetStartWith()
-				if err := argumentsBuilder.PushChild(
-					model_core.NewSimplePatchedMessage[TMetadata](
-						newArgumentListLeaf(startWith),
-					),
-				); err != nil {
-					return PatchedTargetActionCommandValue[TMetadata]{}, err
-				}
-			}
-
-			formatEach := addView.Message.GetFormatEach()
-			formatEachPrefix, formatEachSuffix, err := splitArgsTemplate(formatEach)
-			if err != nil {
-				return PatchedTargetActionCommandValue[TMetadata]{}, fmt.Errorf("invalid value for args.add_*(format_each=%#v): %w", formatEach, err)
-			}
-			var seen map[string]struct{}
-			if addView.Message.GetUniquify() {
-				seen = make(map[string]struct{}, len(stringValues))
-			}
-
-			switch addView.Message.WhichStyle() {
-			case model_analysis_pb.Args_Add_Separate_case:
-				separate := addView.Message.GetSeparate()
-				for _, v := range stringValues {
-					// Step 4: If uniquify is true,
-					// duplicate arguments are removed.
-					// The first occurrence is the one
-					// that remains.
-					if seen != nil {
-						if _, ok := seen[v]; ok {
-							continue
-						}
-						seen[v] = struct{}{}
-					}
-
-					// Step 5: If a before_each string
-					// is given, it is inserted as a new
-					// argument before each existing
-					// argument in the list.
-					if separate.HasBeforeEach() {
-						beforeEach := separate.GetBeforeEach()
-						if err := argumentsBuilder.PushChild(
-							model_core.NewSimplePatchedMessage[TMetadata](
-								newArgumentListLeaf(beforeEach),
-							),
-						); err != nil {
-							return PatchedTargetActionCommandValue[TMetadata]{}, err
-						}
-					}
-
-					// Step 3: Each argument in the list
-					// is formatted with format_each.
-					if err := argumentsBuilder.PushChild(
-						model_core.NewSimplePatchedMessage[TMetadata](
-							newArgumentListLeaf(formatEachPrefix + v + formatEachSuffix),
-						),
-					); err != nil {
-						return PatchedTargetActionCommandValue[TMetadata]{}, err
-					}
-				}
-
-				// Step 6: Except in the case that the
-				// list is empty and omit_if_empty is
-				// true, terminate_with is inserted as
-				// the last argument, if it is given.
-				if separate.HasTerminateWith() {
-					terminateWith := separate.GetTerminateWith()
-					if err := argumentsBuilder.PushChild(
-						model_core.NewSimplePatchedMessage[TMetadata](
-							newArgumentListLeaf(terminateWith),
-						),
-					); err != nil {
-						return PatchedTargetActionCommandValue[TMetadata]{}, err
-					}
-				}
-			case model_analysis_pb.Args_Add_Joined_case:
-				joined := addView.Message.GetJoined()
-				formatJoined := joined.GetFormatJoined()
-				formatJoinedPrefix, formatJoinedSuffix, err := splitArgsTemplate(formatJoined)
-				if err != nil {
-					return PatchedTargetActionCommandValue[TMetadata]{}, fmt.Errorf("invalid value for args.add_*(format_joined=%#v): %w", formatJoined, err)
-				}
-				joinWith := joined.GetJoinWith()
-				var joinedValues strings.Builder
-				joinedValues.WriteString(formatJoinedPrefix)
-
-				for i, v := range stringValues {
-					// Step 4: If uniquify is true,
-					// duplicate arguments are removed.
-					// The first occurrence is the one
-					// that remains.
-					if seen != nil {
-						if _, ok := seen[v]; ok {
-							continue
-						}
-						seen[v] = struct{}{}
-					}
-
-					if i > 0 {
-						joinedValues.WriteString(joinWith)
-					}
-
-					// Step 3: Each argument in the list
-					// is formatted with format_each.
-					joinedValues.WriteString(formatEachPrefix)
-					joinedValues.WriteString(v)
-					joinedValues.WriteString(formatEachSuffix)
-				}
-
-				joinedValues.WriteString(formatJoinedSuffix)
-				if err := argumentsBuilder.PushChild(
-					model_core.NewSimplePatchedMessage[TMetadata](
-						newArgumentListLeaf(joinedValues.String()),
-					),
-				); err != nil {
-					return PatchedTargetActionCommandValue[TMetadata]{}, err
-				}
-			default:
-				return PatchedTargetActionCommandValue[TMetadata]{}, errors.New("unknown args.add*() style")
 			}
 		}
 		if errIterAdd != nil {
