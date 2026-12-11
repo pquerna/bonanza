@@ -74,11 +74,9 @@ func TestStoreLeaseRenewal(t *testing.T) {
 		4,
 		"test",
 	)
-	// The renewal cutoff lies halfway between the watermark and
-	// the current time, so one hour ago.
 	now := time.Now()
-	watermark := now.Add(-2 * time.Hour)
-	store := tag_local.NewStore(tagsMap, clock.SystemClock, func() time.Time { return watermark }, 0.5)
+	cutoff := now.Add(-time.Hour)
+	store := tag_local.NewStore(tagsMap, clock.SystemClock, func() time.Time { return cutoff })
 	oldLease := object_flatbacked.NewLeaseFromTime(now.Add(-90 * time.Minute))
 	newLease := object_flatbacked.NewLeaseFromTime(now.Add(-time.Minute))
 
