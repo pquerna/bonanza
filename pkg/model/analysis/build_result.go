@@ -191,6 +191,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 					model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_analysis_pb.TestResult_KeyBuilder {
 						return (&model_analysis_pb.TestResult_KeyBuilder{}).
 							SetLabel(canonicalTestLabel.String()).
+							SetTestArgs(protorecord.BuildRepeatedString(key.GetTestArgs().ToSlice()...)).
 							SetConfigurationReference(model_core.Patch(e, configurationReference).Merge(patcher))
 					}),
 				)

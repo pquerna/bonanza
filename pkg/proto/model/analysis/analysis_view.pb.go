@@ -3004,6 +3004,15 @@ func (BuildResult_KeyView) validate(r protorecord.Region, maximumDepth, linkTabl
 			if err := protorecord.ValidateBoolField(payload, field.Layout); err != nil {
 				return protorecord.FieldError("bonanza.model.analysis.BuildResult.Key", "run_tests", err)
 			}
+		case 8:
+			if err := protorecord.ValidateFieldElements(field.Region, field.Layout, func(_ int, element protorecord.Region, flagged bool) error {
+				if flagged {
+					return protorecord.ErrLinkFlagMismatch
+				}
+				return protorecord.ValidateUTF8(element.Raw())
+			}); err != nil {
+				return protorecord.FieldError("bonanza.model.analysis.BuildResult.Key", "test_args", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -3052,6 +3061,11 @@ func (v BuildResult_KeyView) GetRunTests() bool {
 	return protorecord.DecodeLastBool(payload)
 }
 
+// GetTestArgs returns the value of field test_args.
+func (v BuildResult_KeyView) GetTestArgs() protorecord.RepeatedString {
+	return protorecord.NewRepeatedStringFromValidatedField(v.Message, 8)
+}
+
 // AppendLinkSlots appends the locations of the indices of all links
 // contained in the message.
 func (v BuildResult_KeyView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
@@ -3068,7 +3082,7 @@ func (v BuildResult_KeyView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v BuildResult_KeyView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0x1fc, 0x64, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x3fc, 0x64, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return BuildResult_Key_ConfigurationView{Message: element}.HasUnknownFields()
@@ -30260,6 +30274,15 @@ func (TestResult_KeyView) validate(r protorecord.Region, maximumDepth, linkTable
 			}); err != nil {
 				return protorecord.FieldError("bonanza.model.analysis.TestResult.Key", "label", err)
 			}
+		case 3:
+			if err := protorecord.ValidateFieldElements(field.Region, field.Layout, func(_ int, element protorecord.Region, flagged bool) error {
+				if flagged {
+					return protorecord.ErrLinkFlagMismatch
+				}
+				return protorecord.ValidateUTF8(element.Raw())
+			}); err != nil {
+				return protorecord.FieldError("bonanza.model.analysis.TestResult.Key", "test_args", err)
+			}
 		case 2:
 			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.analysis.TestResult.Key", "configuration_reference", err)
@@ -30279,6 +30302,11 @@ func (TestResult_KeyView) validate(r protorecord.Region, maximumDepth, linkTable
 func (v TestResult_KeyView) GetLabel() string {
 	payload, _ := protorecord.GetRecordSingularField(v.Region(), 1)
 	return protorecord.StringFromBytes(payload)
+}
+
+// GetTestArgs returns the value of field test_args.
+func (v TestResult_KeyView) GetTestArgs() protorecord.RepeatedString {
+	return protorecord.NewRepeatedStringFromValidatedField(v.Message, 3)
 }
 
 // GetConfigurationReference returns the value of field configuration_reference.
@@ -30302,7 +30330,7 @@ func (v TestResult_KeyView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v TestResult_KeyView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0x8, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x8, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 2:
 			return core.DecodableReferenceView{Message: element}.HasUnknownFields()

@@ -403,6 +403,7 @@ message BuildResult {
     // after building, and their results are returned. This is used to
     // implement "bazel test".
     bool run_tests = 7;
+    repeated string test_args = 8;
   }
 
   message Value {
@@ -3197,6 +3198,7 @@ message TestResult {
     };
     // The canonical label of the test rule target.
     string label = 1;
+    repeated string test_args = 3;
 
     // The configuration in which the test is executed, prior to
     // applying the target's incoming edge transition.

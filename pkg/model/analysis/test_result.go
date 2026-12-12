@@ -311,7 +311,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 			SetWorkingDirectory(workingDirectoryPath),
 		model_core.Nested(directoryCreationParametersValue, directoryCreationParametersValue.Message.GetDirectoryCreationParameters()),
 		model_core.Nested(fileCreationParametersValue, fileCreationParametersValue.Message.GetFileCreationParameters()),
-		newPlainArgumentList[TMetadata]("./"+testBinary),
+		newPlainArgumentList[TMetadata](append([]string{"./" + testBinary}, key.Message.GetTestArgs().ToSlice()...)...),
 		environmentVariableList,
 		model_core.PatchedMessage[protorecord.Built[model_command_pb.PathPatternView], TMetadata]{},
 	)

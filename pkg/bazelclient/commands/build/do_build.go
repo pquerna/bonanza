@@ -294,7 +294,7 @@ func DoBuild(args *arguments.BuildCommand, workspacePath path.Parser) {
 	logger := logging.NewLoggerFromFlags(&args.CommonFlags)
 	commands.ValidateInsideWorkspace(logger, "build", workspacePath)
 
-	evaluation := EvaluateBuildResult(logger, "build", &args.CommonFlags, &args.BuildFlags, args.Arguments, args.BuildSettingOverrides, workspacePath, false)
+	evaluation := EvaluateBuildResult(logger, "build", &args.CommonFlags, &args.BuildFlags, args.Arguments, args.BuildSettingOverrides, workspacePath, nil)
 	if dir := args.BuildFlags.ExperimentalDownloadDir; dir != "" {
 		if err := evaluation.downloadOutputs(context.Background(), dir); err != nil {
 			logger.Fatal(formatted.Textf("Failed to download outputs: %s", err))
@@ -306,11 +306,11 @@ func DoBuild(args *arguments.BuildCommand, workspacePath path.Parser) {
 }
 
 // EvaluateBuildResult builds the targets matching the provided target
-// patterns remotely. If runTests is set, the tests matching the target
+// patterns remotely. If testFlags is set, the tests matching the target
 // patterns are executed as well. This function provides the logic
 // that is shared by "bazel build" and "bazel test".
-func EvaluateBuildResult(logger logging.Logger, commandName string, commonFlags *arguments.CommonFlags, buildFlags *arguments.BuildFlags, targetPatterns []string, buildSettingOverrides []arguments.BuildSettingOverride, workspacePath path.Parser, runTests bool) *Evaluation {
-	return Evaluate(logger, commonFlags, workspacePath, commandName, buildFlags.ExperimentalOmitBuildOutcomes && !runTests && buildFlags.ExperimentalDownloadDir == "", func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView {
+func EvaluateBuildResult(logger logging.Logger, commandName string, commonFlags *arguments.CommonFlags, buildFlags *arguments.BuildFlags, targetPatterns []string, buildSettingOverrides []arguments.BuildSettingOverride, workspacePath path.Parser, testFlags *arguments.TestFlags) *Evaluation {
+	return Evaluate(logger, commonFlags, workspacePath, commandName, buildFlags.ExperimentalOmitBuildOutcomes && testFlags == nil && buildFlags.ExperimentalDownloadDir == "", func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView {
 		// Convert the target patterns and tag filters to a
 		// query. This allows target patterns prefixed with "-"
 		// to exclude targets (e.g., "bazel build -- //...
@@ -349,8 +349,10 @@ func EvaluateBuildResult(logger logging.Logger, commandName string, commonFlags 
 		}
 
 		key := (&model_analysis_pb.BuildResult_KeyBuilder{}).
-			SetQuery(label.QueryToString(query)).
-			SetRunTests(runTests)
+			SetQuery(label.QueryToString(query))
+		if testFlags != nil {
+			key.SetRunTests(true).SetTestArgs(protorecord.BuildRepeatedString(testFlags.TestArg...))
+		}
 		configurations := make([]protorecord.Built[model_analysis_pb.BuildResult_Key_ConfigurationView], 0, len(targetPlatforms))
 		for _, targetPlatform := range targetPlatforms {
 			buildSettingOverrides := make([]protorecord.Built[model_analysis_pb.BuildResult_Key_BuildSettingOverrideView], 0, 1+len(commonBuildSettingOverrides))

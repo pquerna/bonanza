@@ -35,7 +35,7 @@ func DoTest(args *arguments.TestCommand, workspacePath path.Parser) {
 	logger := logging.NewLoggerFromFlags(&args.CommonFlags)
 	commands.ValidateInsideWorkspace(logger, "test", workspacePath)
 
-	evaluation := build.EvaluateBuildResult(logger, "test", &args.CommonFlags, &args.BuildFlags, args.Arguments, args.BuildSettingOverrides, workspacePath, true)
+	evaluation := build.EvaluateBuildResult(logger, "test", &args.CommonFlags, &args.BuildFlags, args.Arguments, args.BuildSettingOverrides, workspacePath, &args.TestFlags)
 	if outcomesLink, ok := evaluation.GetOutcomesLink(); ok {
 		logger.Info(formatted.Join(formatted.Text("Got build results "), outcomesLink))
 	}

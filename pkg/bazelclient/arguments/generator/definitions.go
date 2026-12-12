@@ -372,6 +372,10 @@ var commands = map[string]command{
 		ancestor: "build",
 		flags: []flag{
 			{
+				longName:    "test_arg",
+				description: "Pass an argument to each test executable. May be repeated.",
+				flagType:    stringListFlagType{},
+			}, {
 				longName:    "test_output",
 				description: "Specifies desired output mode. Valid values are 'summary' to output only test status summary, 'errors' to also print test logs for failed tests, 'all' to print logs for all tests and 'streamed' to output logs for all tests in real time.",
 				flagType: enumFlagType{
