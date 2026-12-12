@@ -1044,6 +1044,7 @@ func TestFileRoot(t *testing.T) {
 			//         substitutions = {
 			//             "{{first_name}}": "Albert",
 			//             "{{last_name}}": "Einstein",
+			//             "{{suffix}}": "",
 			//         },
 			//         is_executable = True,
 			//     )
@@ -1073,7 +1074,9 @@ func TestFileRoot(t *testing.T) {
 									SetNeedle([]byte("{{first_name}}")).
 									SetReplacement([]byte("Albert")).Build(), (&model_analysis_pb.TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder{}).
 									SetNeedle([]byte("{{last_name}}")).
-									SetReplacement([]byte("Einstein")).Build())).Build()).Build())
+									SetReplacement([]byte("Einstein")).Build(), (&model_analysis_pb.TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder{}).
+									SetNeedle([]byte("{{suffix}}")).
+									SetReplacement([]byte{}).Build())).Build()).Build())
 				})))
 				// The template is a source file, which is
 				// obtained through SourceTree.
@@ -1090,8 +1093,8 @@ func TestFileRoot(t *testing.T) {
 										Name: "template",
 										Properties: (&model_filesystem_pb.FilePropertiesBuilder{}).
 											SetContents((&model_filesystem_pb.FileContentsBuilder{}).SetLeaf((&model_filesystem_pb.FilePartBuilder{}).SetChunkReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
-												return (&wellknown.BytesValueBuilder{}).SetValue([]byte("{{first_name}} {{last_name}}"))
-											})).Build()).SetStats((&model_filesystem_pb.FileContentsStatsBuilder{}).SetTotalSizeBytes(28).SetUtf8Stat(1).Build()).Build()).Build()),
+												return (&wellknown.BytesValueBuilder{}).SetValue([]byte("{{first_name}} {{last_name}}{{suffix}}"))
+											})).Build()).SetStats((&model_filesystem_pb.FileContentsStatsBuilder{}).SetTotalSizeBytes(38).SetUtf8Stat(1).Build()).Build()).Build()),
 									},
 								},
 							}),
