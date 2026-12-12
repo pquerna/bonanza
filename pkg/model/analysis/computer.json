@@ -269,12 +269,18 @@
       },
       "FileRoot": {
          "dependsOn": [
+            "BuiltinsModuleNames",
+            "CanonicalRepoName",
+            "CompiledBzlFile",
+            "CompiledBzlFileGlobal",
             "DirectoryAccessParameters",
             "DirectoryCreationParameters",
             "FileAccessParameters",
             "FileCreationParameters",
             "FileRoot",
+            "RootModule",
             "SourceTree",
+            "StarlarkValueEncoders",
             "TargetActionInputRoot",
             "TargetActionResult",
             "TargetOutput"
@@ -746,7 +752,9 @@
       },
       "SuccessfulActionResult": {
          "dependsOn": [
-            "ActionResult"
+            "ActionResult",
+            "DirectoryAccessParameters",
+            "FileAccessParameters"
          ],
          "keyContainsReferences": true
       },

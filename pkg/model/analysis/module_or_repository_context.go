@@ -1795,8 +1795,15 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) Readdir(p *model_st
 		return nil, fmt.Errorf("cannot resolve %#v: %w", p.GetUNIXString(), err)
 	}
 	if r.gotScope {
-		// TODO: Implement.
-		return nil, fmt.Errorf("path.readdir(%#v) for paths in the input root has not been implemented yet", p.GetUNIXString())
+		infos, err := r.stack.Peek().readDir(r.loadOptions)
+		if err != nil {
+			return nil, err
+		}
+		names := make([]path.Component, len(infos))
+		for i, info := range infos {
+			names[i] = info.Name()
+		}
+		return names, nil
 	}
 
 	// Path resolves to a location that is not part of the input

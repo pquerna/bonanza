@@ -284,6 +284,13 @@ func (r *rule[TReference, TMetadata]) CallInternal(thread *eval.Thread, args eva
 	ruleTarget := &model_starlark_pb.RuleTargetBuilder{}
 	publicAttrValues := make([]protorecord.Built[model_starlark_pb.RuleTarget_PublicAttrValueView], 0, len(attrNames))
 	patcher := model_core.NewReferencePatcher[TMetadata]()
+	// Resolving a later attribute may require retrying the rule.
+	transferred := false
+	defer func() {
+		if !transferred {
+			patcher.Discard()
+		}
+	}()
 	valueEncodingOptions := thread.Local(ValueEncodingOptionsKey).(*ValueEncodingOptions[TReference, TMetadata])
 	for i, attrName := range attrNames {
 		attr := attrs[attrName]
@@ -494,6 +501,7 @@ func (r *rule[TReference, TMetadata]) CallInternal(thread *eval.Thread, args eva
 			SetPackageMetadata(protorecord.BuildRepeatedString(packageMetadata...)).
 			SetTestonly(testOnly).
 			SetVisibility(visibilityPackageGroup.Message).Build())
+	transferred = true
 	return eval.None, targetRegistrar.registerExplicitTarget(
 		name,
 		model_core.NewPatchedMessage(

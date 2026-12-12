@@ -5,6 +5,7 @@ import (
 
 	"bonanza.build/pkg/encoding/protorecord"
 	model_core "bonanza.build/pkg/model/core"
+	model_analysis_pb "bonanza.build/pkg/proto/model/analysis"
 	model_starlark_pb "bonanza.build/pkg/proto/model/starlark"
 	"bonanza.build/pkg/starlark/eval"
 	"bonanza.build/pkg/storage/object"
@@ -104,4 +105,38 @@ func TestRuleTargetAnalysisCheckAttrsNonEmpty(t *testing.T) {
 		// missing dependencies should be ignored.
 		require.NoError(t, newAnalysis(map[string]any{}).checkAttrsNonEmpty())
 	})
+}
+
+func TestRepeatedSymlink(t *testing.T) {
+	var output targetOutput[model_core.ReferenceMetadata]
+	declare := func(target string, executable bool) error {
+		link := (&model_analysis_pb.TargetOutputDefinition_SymlinkBuilder{}).
+			SetTarget((&model_starlark_pb.FileBuilder{}).SetLabel(target).Build()).
+			SetIsExecutable(executable)
+		return output.setDefinition(model_core.NewSimplePatchedMessage[model_core.ReferenceMetadata](
+			(&model_analysis_pb.TargetOutputDefinitionBuilder{}).SetSymlink(link.Build()),
+		))
+	}
+	require.NoError(t, declare("@@repo+//:a", false))
+	require.NoError(t, declare("@@repo+//:a", false))
+	require.ErrorContains(t, declare("@@repo+//:b", false), "multiple actions")
+	require.ErrorContains(t, declare("@@repo+//:a", true), "multiple actions")
+}
+
+func TestArgsMapEachNone(t *testing.T) {
+	thread := eval.NewThread(t.Context(), eval.Universe())
+	var a args[object.LocalReference, model_core.ReferenceMetadata]
+	for _, method := range []string{"add_all", "add_joined"} {
+		fn, err := a.Attr(thread, method)
+		require.NoError(t, err)
+		call := eval.Args{
+			Positional: []eval.Value{eval.NewList([]eval.Value{eval.String("arg")})},
+			Named:      []eval.NamedArg{{Name: "map_each", Value: eval.None}},
+		}
+		if method == "add_joined" {
+			call.Named = append(call.Named, eval.NamedArg{Name: "join_with", Value: eval.String(",")})
+		}
+		_, err = eval.Call(thread, fn, call)
+		require.NoError(t, err)
+	}
 }

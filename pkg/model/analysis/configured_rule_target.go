@@ -569,9 +569,11 @@ func (a *ruleTargetAnalysis[TReference, TMetadata]) configureLabelAttr(
 				usedDefaultValue = true
 			} else {
 				var err error
+				// Resolve select() on the owning target before applying
+				// the outgoing transition to the selected labels.
 				valueParts, usedDefaultValue, err = getAttrValueParts(
 					a.environment,
-					entry.outputConfigurationReference,
+					a.configurationReference,
 					targetPackage,
 					model_core.Nested(a.ruleDefinition, namedAttr),
 					publicAttrValue,
@@ -1498,6 +1500,11 @@ type targetOutput[TMetadata model_core.ReferenceMetadata] struct {
 
 func (o *targetOutput[TMetadata]) setDefinition(definition model_core.PatchedMessage[*model_analysis_pb.TargetOutputDefinitionBuilder, TMetadata]) error {
 	if o.definition.IsSet() {
+		// Overlapping file groups may request the same symlink twice.
+		defer definition.Discard()
+		if definition.Message.HasSymlink() && o.definition.Message.HasSymlink() && model_core.PatchedMessagesEqual(o.definition, definition) {
+			return nil
+		}
 		return fmt.Errorf("file %#v is an output of multiple actions", o.packageRelativePath.String())
 	}
 	o.definition = definition
@@ -1893,6 +1900,8 @@ func (rca *targetContextActions[TReference, TMetadata]) Attr(thread *eval.Thread
 		return eval.NewBuiltin("ctx.actions.run", rca.doRun), nil
 	case "symlink":
 		return eval.NewBuiltin("ctx.actions.symlink", rca.doSymlink), nil
+	case "template_dict":
+		return eval.NewBuiltin("ctx.actions.template_dict", newTemplateDict[TReference, TMetadata]), nil
 	case "transform_info_file":
 		return eval.NewBuiltin("ctx.actions.transform_info_file", rca.doTransformInfoFile), nil
 	case "transform_version_file":
@@ -1912,6 +1921,7 @@ var targetContextActionsAttrNames = []string{
 	"expand_template",
 	"run",
 	"symlink",
+	"template_dict",
 	"transform_info_file",
 	"transform_version_file",
 	"write",
@@ -1990,6 +2000,7 @@ func (rca *targetContextActions[TReference, TMetadata]) doExpandTemplate(thread 
 	var template *model_starlark.File[TReference, TMetadata]
 	isExecutable := false
 	var substitutions map[string][]byte
+	var computedSubstitutions *templateDict[TReference, TMetadata]
 	rc := rca.targetContext
 	if err := eval.UnpackArgs(
 		thread, b.Name(), args,
@@ -1997,7 +2008,7 @@ func (rca *targetContextActions[TReference, TMetadata]) doExpandTemplate(thread 
 		"output", unpack.Bind(&output, rc.outputRegistrar),
 		"template", unpack.Bind(&template, unpack.Type[*model_starlark.File[TReference, TMetadata]]("File")),
 		// Optional arguments.
-		// TODO: Add TemplateDict and computed_substitutions.
+		"computed_substitutions?", unpack.Bind(&computedSubstitutions, unpack.IfNotNone(unpack.Type[*templateDict[TReference, TMetadata]]("TemplateDict"))),
 		"is_executable?", unpack.Bind(&isExecutable, unpack.Bool),
 		"substitutions?", unpack.Bind(&substitutions, unpack.Dict(unpack.String, unpack.Bytes)),
 	); err != nil {
@@ -2009,14 +2020,10 @@ func (rca *targetContextActions[TReference, TMetadata]) doExpandTemplate(thread 
 	}
 	patcher := model_core.NewReferencePatcher[TMetadata]()
 	templateDefinition := template.GetDefinition()
-	sortedSubstitutions := make([]protorecord.Built[model_analysis_pb.TargetOutputDefinition_ExpandTemplate_SubstitutionView], 0, len(substitutions))
-	for _, needle := range slices.Sorted(maps.Keys(substitutions)) {
-		sortedSubstitutions = append(
-			sortedSubstitutions,
-			(&model_analysis_pb.TargetOutputDefinition_ExpandTemplate_SubstitutionBuilder{}).
-				SetNeedle([]byte(needle)).
-				SetReplacement(substitutions[needle]).Build(),
-		)
+	sortedSubstitutions, err := computedSubstitutions.encode(thread, rc.valueEncodingOptionsFactory.newValueEncodingOptions(rc.context, nil), patcher, substitutions)
+	if err != nil {
+		patcher.Discard()
+		return nil, err
 	}
 	expandTemplate := (&model_analysis_pb.TargetOutputDefinition_ExpandTemplateBuilder{}).
 		SetTemplate(model_core.EmbedView(patcher, templateDefinition, model_core.NewExistingObjectMetadataCreator(templateDefinition.OutgoingReferences, rc.environment))).
@@ -2883,7 +2890,7 @@ type targetContextExecGroupState struct {
 
 // argsAdd records all arguments provided to Args.add(), Args.add_all()
 // and Args.add_joined().
-type argsAdd[TReference any, TMetadata model_core.ReferenceMetadata] struct {
+type argsAdd[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
 	startWith         *string
 	values            eval.Value
 	expandDirectories bool
@@ -2892,6 +2899,37 @@ type argsAdd[TReference any, TMetadata model_core.ReferenceMetadata] struct {
 	omitIfEmpty       bool
 	uniquify          bool
 	setStyle          func(leaf *model_analysis_pb.Args_AddBuilder)
+}
+
+func (add *argsAdd[TReference, TMetadata]) encode(
+	thread *eval.Thread,
+	path []eval.Value,
+	options *model_starlark.ValueEncodingOptions[TReference, TMetadata],
+	patcher *model_core.ReferencePatcher[TMetadata],
+) (*model_analysis_pb.Args_AddBuilder, error) {
+	encodedValues, err := model_starlark.EncodeValue(thread, add.values, nil, nil, options)
+	if err != nil {
+		return nil, err
+	}
+	leaf := (&model_analysis_pb.Args_AddBuilder{}).
+		SetExpandDirectories(add.expandDirectories).
+		SetFormatEach(add.formatEach).
+		SetOmitIfEmpty(add.omitIfEmpty).
+		SetUniquify(add.uniquify).
+		SetValues(encodedValues.Merge(patcher))
+	if add.startWith != nil {
+		leaf.SetStartWith(*add.startWith)
+	}
+	if add.mapEach != nil {
+		mapEach, err := model_starlark.EncodeFunction(thread, add.mapEach, path, options)
+		if err != nil {
+			return nil, err
+		}
+		leaf.SetMapEach(mapEach.Merge(patcher))
+	}
+
+	add.setStyle(leaf)
+	return leaf, nil
 }
 
 // argsUseParamFile records all arguments provided to
@@ -2977,28 +3015,10 @@ func (a *args[TReference, TMetadata]) Encode(thread *eval.Thread, path []eval.Va
 
 	for _, add := range a.adds {
 		node, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (argsAddListNode, error) {
-			encodedValues, err := model_starlark.EncodeValue(thread, add.values, nil, nil, options)
+			leaf, err := add.encode(thread, path, options, patcher)
 			if err != nil {
 				return argsAddListNode{}, err
 			}
-			leaf := (&model_analysis_pb.Args_AddBuilder{}).
-				SetExpandDirectories(add.expandDirectories).
-				SetFormatEach(add.formatEach).
-				SetOmitIfEmpty(add.omitIfEmpty).
-				SetUniquify(add.uniquify).
-				SetValues(encodedValues.Merge(patcher))
-			if add.startWith != nil {
-				leaf.SetStartWith(*add.startWith)
-			}
-			if add.mapEach != nil {
-				mapEach, err := model_starlark.EncodeFunction(thread, add.mapEach, path, options)
-				if err != nil {
-					return argsAddListNode{}, err
-				}
-				leaf.SetMapEach(mapEach.Merge(patcher))
-			}
-
-			add.setStyle(leaf)
 			return btree.NewLeaf[model_analysis_pb.Args_AddView, wellknown.EmptyView](leaf.Build(), struct{}{}), nil
 		})
 		if err != nil {
@@ -3108,7 +3128,7 @@ func (a *args[TReference, TMetadata]) doAddAll(thread *eval.Thread, b *eval.Buil
 	allowClosure := false
 	if err := eval.UnpackArgs(
 		thread, b.Name(), eval.Args{Named: args.Named},
-		"map_each?", unpack.Bind(&mapEach, unpack.Type[eval.Function]("function")),
+		"map_each?", unpack.Bind(&mapEach, unpack.IfNotNone(unpack.Type[eval.Function]("function"))),
 		"format_each?", unpack.Bind(&formatEach, unpack.IfNotNone(unpack.String)),
 		"before_each?", unpack.Bind(&beforeEachStr, unpack.IfNotNone(unpack.Pointer(unpack.String))),
 		"omit_if_empty?", unpack.Bind(&omitIfEmpty, unpack.Bool),
@@ -3160,7 +3180,7 @@ func (a *args[TReference, TMetadata]) doAddJoined(thread *eval.Thread, b *eval.B
 	if err := eval.UnpackArgs(
 		thread, b.Name(), eval.Args{Named: args.Named},
 		"join_with?", unpack.Bind(&joinWith, unpack.String),
-		"map_each?", unpack.Bind(&mapEach, unpack.Type[eval.Function]("function")),
+		"map_each?", unpack.Bind(&mapEach, unpack.IfNotNone(unpack.Type[eval.Function]("function"))),
 		"format_each?", unpack.Bind(&formatEach, unpack.IfNotNone(unpack.String)),
 		"format_joined?", unpack.Bind(&formatJoined, unpack.IfNotNone(unpack.String)),
 		"omit_if_empty?", unpack.Bind(&omitIfEmpty, unpack.Bool),
