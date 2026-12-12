@@ -600,11 +600,14 @@ func (cd *capturableChangeTrackingDirectory[TReference, TMetadata]) OpenForFileM
 }
 
 func (cd *capturableChangeTrackingDirectory[TReference, TMetadata]) ReadDir() ([]filesystem.FileInfo, error) {
-	d := cd.directory
-	if err := d.maybeLoadContents(&changeTrackingDirectoryLoadOptions[TReference]{
+	return cd.directory.readDir(&changeTrackingDirectoryLoadOptions[TReference]{
 		context:                cd.options.context,
 		directoryEntriesReader: cd.options.directoryEntriesReader,
-	}); err != nil {
+	})
+}
+
+func (d *changeTrackingDirectory[TReference, TMetadata]) readDir(options *changeTrackingDirectoryLoadOptions[TReference]) ([]filesystem.FileInfo, error) {
+	if err := d.maybeLoadContents(options); err != nil {
 		return nil, err
 	}
 
