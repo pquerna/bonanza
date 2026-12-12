@@ -3,12 +3,15 @@ package starlark_test
 import (
 	"testing"
 
+	"bonanza.build/pkg/model/chunking"
 	model_core "bonanza.build/pkg/model/core"
+	model_encoding "bonanza.build/pkg/model/encoding"
 	model_starlark "bonanza.build/pkg/model/starlark"
 	model_starlark_pb "bonanza.build/pkg/proto/model/starlark"
 	"bonanza.build/pkg/starlark/eval"
 	"bonanza.build/pkg/storage/object"
 
+	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/stretchr/testify/require"
 )
 
@@ -46,6 +49,62 @@ func TestNewDepsetContents(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, list, 3)
 	})
+}
+
+func TestDepsetTransitiveOrder(t *testing.T) {
+	thread := newTestThread(t)
+	options := &model_starlark.ValueEncodingOptions[object.LocalReference, model_core.NoopReferenceMetadata]{
+		Context:                  t.Context(),
+		ObjectEncoder:            model_encoding.NewChainedDeterministicBinaryEncoder(nil),
+		ObjectChunkingParameters: util.Must(chunking.NewParameters(1024, 8*1024, object.SHA256V1ReferenceFormat)),
+	}
+
+	const (
+		defaultOrder = model_starlark_pb.Depset_DEFAULT
+		preorder     = model_starlark_pb.Depset_PREORDER
+		postorder    = model_starlark_pb.Depset_POSTORDER
+	)
+	one := []eval.Value{eval.String("a")}
+	two := []eval.Value{eval.String("a"), eval.String("b")}
+	for _, tc := range []struct {
+		name         string
+		elements     []eval.Value
+		parentOrder  model_starlark_pb.Depset_Order
+		childOrder   model_starlark_pb.Depset_Order
+		incompatible bool
+	}{
+		{"EmptyChild", nil, postorder, preorder, false},
+		{"DefaultChild", one, postorder, defaultOrder, false},
+		{"DefaultParent", one, defaultOrder, preorder, false},
+		{"SameOrder", one, preorder, preorder, false},
+		{"IncompatibleSingleton", one, postorder, preorder, true},
+		{"IncompatibleMultiple", two, postorder, preorder, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			contents, err := model_starlark.NewDepsetContents[object.LocalReference, model_core.NoopReferenceMetadata](thread, tc.elements, nil, tc.childOrder)
+			require.NoError(t, err)
+			child := model_starlark.NewDepset(contents, func() []byte { return []byte{1} })
+
+			check := func(t *testing.T, transitive *model_starlark.Depset[object.LocalReference, model_core.NoopReferenceMetadata]) {
+				_, err := model_starlark.NewDepsetContents(thread, nil, []*model_starlark.Depset[object.LocalReference, model_core.NoopReferenceMetadata]{transitive}, tc.parentOrder)
+				if tc.incompatible {
+					require.EqualError(t, err, "depsets have incompatible orders")
+				} else {
+					require.NoError(t, err)
+				}
+			}
+			t.Run("New", func(t *testing.T) {
+				check(t, child)
+			})
+			t.Run("Restored", func(t *testing.T) {
+				encoded, err := encodeValueView(child.EncodeValue(thread, nil, nil, options))
+				require.NoError(t, err)
+				restored, err := model_starlark.DecodeValue[object.LocalReference, model_core.NoopReferenceMetadata](thread, encoded.Decay(), nil)
+				require.NoError(t, err)
+				check(t, restored.(*model_starlark.Depset[object.LocalReference, model_core.NoopReferenceMetadata]))
+			})
+		})
+	}
 }
 
 func TestStructPartialHash(t *testing.T) {

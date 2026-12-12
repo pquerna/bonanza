@@ -31,9 +31,13 @@ func deduplicateAndAddDirect(thread *eval.Thread, children *[]any, direct iter.S
 
 func deduplicateAndAddTransitive[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](thread *eval.Thread, children *[]any, transitive iter.Seq2[int, *Depset[TReference, TMetadata]], valuesSeen *valueSet, encodedListsSeen map[model_core.Decodable[object.LocalReference]]struct{}, depsetsSeen map[*any]struct{}, order model_starlark_pb.Depset_Order) error {
 	for _, d := range transitive {
+		if d.children == nil {
+			continue
+		}
+		if order != d.order && order != model_starlark_pb.Depset_DEFAULT && d.order != model_starlark_pb.Depset_DEFAULT {
+			return errors.New("depsets have incompatible orders")
+		}
 		switch v := d.children.(type) {
-		case nil:
-			// Empty child. Ignore it.
 		case eval.Value:
 			// Single child that is decoded. Add it directly.
 			if alreadySeen, err := valuesSeen.testAndAdd(thread, v); err != nil {
@@ -64,9 +68,6 @@ func deduplicateAndAddTransitive[TReference object.BasicReference, TMetadata mod
 			}
 		case []any:
 			// Multiple children. Reference it.
-			if order != d.order && order != model_starlark_pb.Depset_DEFAULT && d.order != model_starlark_pb.Depset_DEFAULT {
-				return errors.New("depsets have incompatible orders")
-			}
 			if _, ok := depsetsSeen[&v[0]]; !ok {
 				*children = append(*children, v)
 				depsetsSeen[&v[0]] = struct{}{}
@@ -161,21 +162,10 @@ func newDepsetContentsFromChildren[TReference object.BasicReference, TMetadata m
 	// Get rid of singleton lists.
 	for len(children) == 1 {
 		switch v := children[0].(type) {
-		case eval.Value:
+		case eval.Value, model_core.Message[model_starlark_pb.ValueListView, TReference]:
 			return &DepsetContents[TReference, TMetadata]{
 				children: v,
-			}
-		case model_core.Message[model_starlark_pb.ValueListView, TReference]:
-			// Only track the order if the depset contains
-			// multiple elements.
-			if level := v.Message.GetParent(); level.IsSet() && level.GetSummary().GetCount() > 1 {
-				return &DepsetContents[TReference, TMetadata]{
-					children: v,
-					order:    order,
-				}
-			}
-			return &DepsetContents[TReference, TMetadata]{
-				children: v,
+				order:    order,
 			}
 		case []any:
 			children = v
