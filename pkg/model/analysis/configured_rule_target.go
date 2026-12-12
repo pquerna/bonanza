@@ -1498,6 +1498,11 @@ type targetOutput[TMetadata model_core.ReferenceMetadata] struct {
 
 func (o *targetOutput[TMetadata]) setDefinition(definition model_core.PatchedMessage[*model_analysis_pb.TargetOutputDefinitionBuilder, TMetadata]) error {
 	if o.definition.IsSet() {
+		// Overlapping file groups may request the same symlink twice.
+		defer definition.Discard()
+		if definition.Message.HasSymlink() && o.definition.Message.HasSymlink() && model_core.PatchedMessagesEqual(o.definition, definition) {
+			return nil
+		}
 		return fmt.Errorf("file %#v is an output of multiple actions", o.packageRelativePath.String())
 	}
 	o.definition = definition

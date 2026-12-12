@@ -5,6 +5,7 @@ import (
 
 	"bonanza.build/pkg/encoding/protorecord"
 	model_core "bonanza.build/pkg/model/core"
+	model_analysis_pb "bonanza.build/pkg/proto/model/analysis"
 	model_starlark_pb "bonanza.build/pkg/proto/model/starlark"
 	"bonanza.build/pkg/starlark/eval"
 	"bonanza.build/pkg/storage/object"
@@ -104,4 +105,20 @@ func TestRuleTargetAnalysisCheckAttrsNonEmpty(t *testing.T) {
 		// missing dependencies should be ignored.
 		require.NoError(t, newAnalysis(map[string]any{}).checkAttrsNonEmpty())
 	})
+}
+
+func TestRepeatedSymlink(t *testing.T) {
+	var output targetOutput[model_core.ReferenceMetadata]
+	declare := func(target string, executable bool) error {
+		link := (&model_analysis_pb.TargetOutputDefinition_SymlinkBuilder{}).
+			SetTarget((&model_starlark_pb.FileBuilder{}).SetLabel(target).Build()).
+			SetIsExecutable(executable)
+		return output.setDefinition(model_core.NewSimplePatchedMessage[model_core.ReferenceMetadata](
+			(&model_analysis_pb.TargetOutputDefinitionBuilder{}).SetSymlink(link.Build()),
+		))
+	}
+	require.NoError(t, declare("@@repo+//:a", false))
+	require.NoError(t, declare("@@repo+//:a", false))
+	require.ErrorContains(t, declare("@@repo+//:b", false), "multiple actions")
+	require.ErrorContains(t, declare("@@repo+//:a", true), "multiple actions")
 }
