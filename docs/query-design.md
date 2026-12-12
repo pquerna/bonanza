@@ -154,7 +154,7 @@ placed between `loading` and `analysis`. The stop set equals that of the `analys
 - **Same tree, same builder.** D8's memo is keyed by the build identity, which two queries on one tree share. With it, a second query on a builder that has seen the tree needs no resolve for the lower tiers (E; gate in step 3). This is soft state. Whether the stateless case needs more is open question 3.
 - **Cost of the tier.** Per target with dependencies: a cut list and a deep entry, in addition to the initial entry and the graphlet. That is about 2 more tag writes per unit, and a cut list as long as the packages in its closure. The `analysis` tier pays the same per configured target today. Step 3's gate bounds it.
 - **The frontier hash changes**, because it is part of `ActionTagKeyData` (C: comment in `frontier.go`). Every tag key changes once, so the first build after the rollout is cold. The fan-out follow-up changes the frontier as well (D4). Both should land together (open question 1).
-- **Builds are not affected otherwise.** No key of a build depends on a closure key, unless the build's own target expression uses `deps()`. The build gate requires equal counts (§7).
+- **Builds are not affected otherwise.** No key of a build depends on a closure key, unless the build's own target expression uses `deps()`. The build gate requires equal counts (§9).
 
 ### 4.4 `rdeps`
 
