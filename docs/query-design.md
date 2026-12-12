@@ -298,11 +298,14 @@ The coordinator evaluates `QueryExpansion` and `QueryTargets` itself. For a resu
 
 **The change.** `QueryTargets.Key` joins the `closure` tier. A chunk can then be delegated, and the coordinator keeps a stub for it where it kept the chunk's `Target` key states. The price is a cut list and a deep entry per chunk and detail level.
 
-**Workload.** No generator for large trees exists on this branch or its base (searched for "hyperscale" in the tree and in the branch names; nothing found). If one exists elsewhere, use it with the parameters below. Otherwise step 10 writes one:
+**Workload.** The coordinating session reports a generator of synthetic key graphs that is not pushed, so I have not read it. As reported: it is calibrated on nine projects (bb-storage and Bonanza's own build recorded; Bazel, ic, Selenium, Envoy and LLVM translated), keeps each template's real target graph, and scales by replicating a template's project tier in strata over a shared infrastructure tier, with optional coupling between strata. It emits key graphs for a simulator, not `BUILD` and `.bzl` files, so it cannot drive a query on the cluster. Step 10 therefore writes a workspace generator, with these requirements:
 
-- N targets in N / 20 packages, for N = 10^5 and N = 10^6.
-- A Starlark rule without actions; 5 dependencies per target on average, chosen so that the graph has 200 levels; one source file per target.
-- Queries: S1 `kind("rule", //...)` with `--output=label_kind`; S2 `deps(//top:all)` with `--output=build`. Both cold, repeated, and after an edit to one `BUILD` file.
+- **Shape from the templates.** It takes the target graph from that generator's templates: the out-degree of each target, the depth, the package sizes, and the `select()` branches where a template has them. It scales the same way, by strata over a shared tier, with the coupling as a parameter. It does not draw a new graph from distributions: the coordinating session reports that redrawing the target graph by type, degree and height missed its validation on `BUILD` edits by +127% to +170%.
+- **Rules.** Every rule is replaced by a Starlark rule without actions that keeps the attributes holding labels. A query never analyses, so this does not change what is measured.
+- **Sizes.** N targets for N = 10^5 and N = 10^6, reached by the number of strata. At least two templates, bb-storage among them, since the gates of §9 use it.
+- **Check of the generator itself.** With one stratum of the bb-storage template, Q1's N, N', E and D are within 10% of M2 on the real tree. Without this the scale numbers are not used.
+- **Fallback.** If the templates are not available: a uniform graph of N targets in N / 20 packages, 5 dependencies per target on average, 200 levels, one source file per target. Results on it are marked as such, and are not enough to decide against variant B, because a uniform graph has none of the wide packages and deep chains that drive the coordinator's memory.
+- Queries: S1 `kind("rule", //...)` with `--output=label_kind`; S2 `deps(x)` with `--output=build`, where x is the top-level targets of every stratum. Both cold, repeated, and after an edit to one `BUILD` file.
 - Modes: off, collapsed, and `force` with 3 builders, 2 evaluators and batches of up to 64.
 - Variant A is the design as it is. Variant B has the chunks as units.
 
@@ -450,7 +453,7 @@ Bazel 9.3.3 only, with the distdir of `claude/refgraph-tools`. `bazel test //...
 | 7 | **Streaming of per-package expansion for `--order_output=no`** (optional). | Built only if M7 shows more than half of cold Q3's wall time before the expansion is done. Then: first line within 5 s of the first finished package; other gates as step 6. |
 | 8 | **`--order_output=deps`/`full`; proto outputs.** | Order equal over 10 runs and under `force`, and equal to Bazel 9.3.3's `--order_output=full` on bb-storage for Q1 and on a test graph with a cycle. `streamed_proto` parses with Bazel's `build.proto`. |
 | 9 | **Fan-out run.** Q1 and Q2 under `force` (3 builders, 2 evaluators, batches of up to 64). | Completes. 0 mismatches against a single builder on the keys two single runs agree on. Duplication at most 1.05. Stored tags identical between off, collapsed and `force` (P1, P2). |
-| 10 | **Scale.** The generator of §5.4, if none exists; variant A measured at N = 10^5 and 10^6. Variant B only if §5.4's condition holds. | §5.4. |
+| 10 | **Scale.** The workspace generator of §5.4, shaped by the templates of the key-graph generator; variant A measured at N = 10^5 and 10^6. Variant B only if §5.4's condition holds. | §5.4. |
 
 ## 10. cquery and aquery (notes only)
 
@@ -478,4 +481,4 @@ Still open (numbers as in the first version):
 6. **Very large results.** The walk holds its result in memory, as today. At 10^7 targets that is about a gigabyte in one builder. Should `deps` over very large sets be split by label range into separate keys, at the cost of walking once per range?
 8. **The guard of 64** is chosen so that closure entries stay under D6's 192 on bb-storage. It is global once stored. Should it be fixed after step 1's measurement of depth on a second, deeper repository?
 10. **Snapshots are objects without tags**, written only when the client asks. They hold nothing that the final result does not. Is writing objects that no entry refers to acceptable, or should snapshots be sent inline in events (bounded size, no storage, but lost if the event is dropped)?
-11. **A scale generator.** None was found on this branch. Is there one elsewhere that step 10 should use?
+11. **The scale generator** is not pushed. Step 10 needs its templates (§5.4). Will it be pushed, or should step 10 start with the fallback graph?
