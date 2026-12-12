@@ -154,6 +154,13 @@ type RecursiveComputer[TReference object.BasicReference, TMetadata model_core.Re
 	waitingKeys  keyStateList[TReference, TMetadata]
 	stalled      bool
 	stalledWait  chan struct{}
+
+	// PROTOTYPE: the number of deep entries of units that deep
+	// entries written by this RecursiveComputer do not refer to, as
+	// they are too tall, and the largest height of a deep entry
+	// written (fanout-design-review.md, D6).
+	uncoveredDeepEntryReferences uint64
+	maximumDeepEntryHeight       int
 }
 
 // depthFirstAdmission is the default value of
@@ -690,42 +697,62 @@ func (rc *RecursiveComputer[TReference, TMetadata]) WaitForEvaluation(ctx contex
 // list of keys that are currently being evaluated. This message can be
 // returned to clients to display progress.
 func (rc *RecursiveComputer[TReference, TMetadata]) GetProgress(ctx context.Context) (model_core.PatchedMessage[*model_evaluation_pb.ProgressBuilder, TMetadata], error) {
-	rc.lock.Lock()
-	evaluatingKeys := make([]*KeyState[TReference, TMetadata], 0, rc.evaluatingKeys.count)
-	evaluatingKeysProgress := make([][]byte, 0, rc.evaluatingKeys.count)
-	for ks := rc.evaluatingKeys.head.nextKey; ks != &rc.evaluatingKeys.head; ks = ks.nextKey {
-		evaluatingKeys = append(evaluatingKeys, ks)
-		evaluatingKeysProgress = append(evaluatingKeysProgress, ks.progress)
+	// Copy the fields of the keys being evaluated and the counters
+	// while holding the lock, as the evaluation state of keys is
+	// dropped once they have been uploaded, and the counters are
+	// updated by other goroutines.
+	type evaluatingKey struct {
+		keyState               *KeyState[TReference, TMetadata]
+		firstEvaluationStart   time.Time
+		currentEvaluationStart time.Time
+		restarts               uint32
+		progress               []byte
 	}
-	rc.lock.Unlock()
+	rc.lock.RLock()
+	evaluatingKeys := make([]evaluatingKey, 0, rc.evaluatingKeys.count)
+	for ks := rc.evaluatingKeys.head.nextKey; ks != &rc.evaluatingKeys.head; ks = ks.nextKey {
+		evaluatingKeys = append(evaluatingKeys, evaluatingKey{
+			keyState:               ks,
+			firstEvaluationStart:   ks.firstEvaluationStart,
+			currentEvaluationStart: ks.currentEvaluationStart,
+			restarts:               ks.restarts,
+			progress:               ks.progress,
+		})
+	}
+	blockedKeysCount := rc.blockedKeys.count
+	evaluatableKeysCount := rc.evaluatableKeysCount
+	evaluatedKeysCount := rc.evaluatedKeys.count
+	uploadingKeysCount := rc.uploadingKeys.count
+	completedKeysCount := rc.completedKeysCount
+	rc.lock.RUnlock()
 
 	return model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_evaluation_pb.ProgressBuilder, error) {
 		// TODO: Set additional_evaluating_keys_count if we have
 		// too many keys to fit in a message.
 		oldestEvaluatingKeys := make([]protorecord.Built[model_evaluation_pb.Progress_EvaluatingKeyView], 0, len(evaluatingKeys))
-		for i, ks := range evaluatingKeys {
-			key, err := ks.keyMessage.get()
+		for _, ek := range evaluatingKeys {
+			key, err := ek.keyState.keyMessage.get()
 			if err != nil {
 				return nil, err
 			}
 
 			evaluatingKey := (&model_evaluation_pb.Progress_EvaluatingKeyBuilder{}).
 				SetKey(model_core.EmbedTopLevelAny(patcher, rc.objectManager, key).Build()).
-				SetFirstEvaluationStart(wellknown.NewTimestampBuilderFromTime(ks.firstEvaluationStart).Build()).
-				SetCurrentEvaluationStart(wellknown.NewTimestampBuilderFromTime(ks.currentEvaluationStart).Build()).
-				SetRestarts(ks.restarts)
-			if progress := evaluatingKeysProgress[i]; progress != nil {
-				evaluatingKey.SetProgress(progress)
+				SetFirstEvaluationStart(wellknown.NewTimestampBuilderFromTime(ek.firstEvaluationStart).Build()).
+				SetCurrentEvaluationStart(wellknown.NewTimestampBuilderFromTime(ek.currentEvaluationStart).Build()).
+				SetRestarts(ek.restarts)
+			if ek.progress != nil {
+				evaluatingKey.SetProgress(ek.progress)
 			}
 			oldestEvaluatingKeys = append(oldestEvaluatingKeys, evaluatingKey.Build())
 		}
 		return (&model_evaluation_pb.ProgressBuilder{}).
 			SetOldestEvaluatingKeys(protorecord.BuildRepeatedMessage(oldestEvaluatingKeys...)).
-			SetBlockedKeysCount(rc.blockedKeys.count).
-			SetEvaluatableKeysCount(rc.evaluatableKeysCount).
-			SetEvaluatedKeysCount(rc.evaluatedKeys.count).
-			SetUploadingKeysCount(rc.uploadingKeys.count).
-			SetCompletedKeysCount(rc.completedKeysCount), nil
+			SetBlockedKeysCount(blockedKeysCount).
+			SetEvaluatableKeysCount(evaluatableKeysCount).
+			SetEvaluatedKeysCount(evaluatedKeysCount).
+			SetUploadingKeysCount(uploadingKeysCount).
+			SetCompletedKeysCount(completedKeysCount), nil
 	})
 }
 
@@ -860,8 +887,9 @@ func (rc *RecursiveComputer[TReference, TMetadata]) getKeysForSortedList(ctx con
 // PROTOTYPE: if stopAtUnits is set, dependencies of keys that are
 // units of fan-out are not gathered, unless the unit failed. The
 // outcomes of a build then do not depend on whether a unit was
-// evaluated by this builder, obtained through its whole-input entry,
-// or evaluated by another builder (fanout-design.md §3.2, item 4).
+// evaluated by this builder, obtained through a deep entry, or
+// evaluated by another builder (fanout-design.md §3.2, item 4). This
+// is the case whenever a frontier is set.
 // Errors are never stored, so the keys leading up to a failure are
 // always available.
 func gatherTopLevelKeyStates[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](out, expanded map[*KeyState[TReference, TMetadata]]struct{}, ks *KeyState[TReference, TMetadata], stopAtUnits bool) {
@@ -886,7 +914,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetEvaluations(ctx context.C
 	rc.lock.RLock()
 	topLevelKeyStates := map[*KeyState[TReference, TMetadata]]struct{}{}
 	expandedKeyStates := map[*KeyState[TReference, TMetadata]]struct{}{}
-	stopAtUnits := rc.frontier.hasWholeInputEntries()
+	stopAtUnits := rc.frontier != nil
 	for _, ks := range keyStates {
 		// Include requested keys even if their values are
 		// constant, as the caller needs to be able to obtain
@@ -2422,17 +2450,12 @@ func evaluateInitialLookup[TReference object.BasicReference, TMetadata model_cor
 				initialServedFromTagCache:   initialServedFromTagCache,
 			}).fallBackToValueLookup(ctx, rc, ks)
 		}
-		var leaseReferences []model_core.Decodable[TReference]
-		if rc.keepsLeaseReferences() {
-			leaseReferences = []model_core.Decodable[TReference]{rootLookupResultReference}
-		}
 		return (&lookingUpValueState[TReference, TMetadata]{
 			scope:                       model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_GRAPHLET,
 			dependencies:                dependencies,
 			valueVariableDependencyKeys: valueVariableDependencyKeys,
 			graphletHits:                getGraphletHits(initial),
 			initialServedFromTagCache:   initialServedFromTagCache,
-			leaseReferences:             leaseReferences,
 		}).evaluate(ctx, rc, ks)
 	case model_evaluation_cache_pb.LookupResult_HitValue_case:
 		// It turns out the current key does not have any
@@ -2508,15 +2531,11 @@ type lookingUpValueState[TReference object.BasicReference, TMetadata model_core.
 	// meaning that a miss needs to be confirmed by repeating the
 	// lookup against storage.
 	initialServedFromTagCache bool
-	// PROTOTYPE: references of the lookup results that were
-	// traversed, if deep entries are written.
-	leaseReferences []model_core.Decodable[TReference]
 }
 
 func (vs *lookingUpValueState[TReference, TMetadata]) evaluate(ctx context.Context, rc *RecursiveComputer[TReference, TMetadata], ks *KeyState[TReference, TMetadata]) (valueState[TReference, TMetadata], []*KeyState[TReference, TMetadata]) {
 	dependencies := vs.dependencies
 	graphletHits := vs.graphletHits
-	leaseReferences := vs.leaseReferences
 	for {
 		// Wait for all dependencies gathered up to this point
 		// to be evaluated, and compute the hash of their keys
@@ -2549,7 +2568,6 @@ func (vs *lookingUpValueState[TReference, TMetadata]) evaluate(ctx context.Conte
 				valueVariableDependencyKeys: vs.valueVariableDependencyKeys,
 				graphletHits:                graphletHits,
 				initialServedFromTagCache:   vs.initialServedFromTagCache,
-				leaseReferences:             leaseReferences,
 			}, unevaluatedDependencies
 		}
 
@@ -2620,7 +2638,6 @@ func (vs *lookingUpValueState[TReference, TMetadata]) evaluate(ctx context.Conte
 				hitGraphletLookupResultReference: lookupResultReference,
 				hoistedVariableDependencies:      dependencies,
 				settledVariableDependencies:      settledVariableDependencies,
-				leaseReferences:                  leaseReferences,
 			}, nil
 		case model_evaluation_cache_pb.LookupResult_HitValue_case:
 			if vs.scope != model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_VALUE {
@@ -2657,9 +2674,6 @@ func (vs *lookingUpValueState[TReference, TMetadata]) evaluate(ctx context.Conte
 				// Additional dependencies overlap with
 				// the ones gathered previously.
 				return vs.fallBackToValueLookup(ctx, rc, ks)
-			}
-			if leaseReferences != nil {
-				leaseReferences = append(slices.Clip(leaseReferences), lookupResultReference)
 			}
 		default:
 			// Malformed cache entry.
@@ -2823,6 +2837,7 @@ func (vs *noDependenciesComputedValueState[TReference, TMetadata]) upload(ctx co
 	// value in memory.
 	return &noDependenciesUploadedValueState[TReference, TMetadata]{
 		hitValueLookupResultReference: model_core.CopyDecodable(rootTagKeyHash, rootLookupResultReference),
+		computed:                      true,
 	}, nil
 }
 
@@ -2886,7 +2901,7 @@ func (vs *variableDependenciesMarshaledValueState[TReference, TMetadata]) upload
 		}
 	}
 
-	hitGraphletLookupResultReference, leaseReferences, err := rc.uploadVariableDependenciesLookupResults(
+	hitGraphletLookupResultReference, err := rc.uploadVariableDependenciesLookupResults(
 		ctx,
 		ks,
 		vs.hoistedVariableDependencies,
@@ -2905,7 +2920,7 @@ func (vs *variableDependenciesMarshaledValueState[TReference, TMetadata]) upload
 		hitGraphletLookupResultReference: hitGraphletLookupResultReference,
 		hoistedVariableDependencies:      vs.hoistedVariableDependencies,
 		settledVariableDependencies:      vs.settledVariableDependencies,
-		leaseReferences:                  leaseReferences,
+		computed:                         !vs.valueIsCached,
 	}, nil
 }
 
@@ -2933,15 +2948,15 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 	valueVariableDependencies []*KeyState[TReference, TMetadata],
 	buildHitGraphlet lookupResultBuilder[TMetadata],
 	buildHitValue lookupResultBuilder[TMetadata],
-) (model_core.Decodable[TReference], []model_core.Decodable[TReference], error) {
+) (model_core.Decodable[TReference], error) {
 	var badReference model_core.Decodable[TReference]
 	rootTagKeyHash, err := rc.getCacheLookupTagKeyHash(ks, nil)
 	if err != nil {
-		return badReference, nil, err
+		return badReference, err
 	}
 	rootLookupResult, rootLookupResultReference, found, err := rc.readLookupResultForUpdate(ctx, rootTagKeyHash)
 	if err != nil {
-		return badReference, nil, err
+		return badReference, err
 	}
 
 	// If an initial lookup result already exists, reduce its sets
@@ -2960,11 +2975,11 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 			if sinceTime, valid := since.Time(); !since.IsSet() || (valid && rc.clock.Now().Sub(sinceTime) < rc.cacheLookupResultIndirectionMaximumAge) {
 				graphletVariableDependencyKeys, err := spill.GetList(ctx, rc.lookupResultInitialReader, initial, model_evaluation_cache_pb.LookupResult_InitialView.GetGraphletVariableDependencyKeys)
 				if err != nil {
-					return badReference, nil, err
+					return badReference, err
 				}
 				valueVariableDependencyKeys, err := spill.GetList(ctx, rc.lookupResultInitialReader, initial, model_evaluation_cache_pb.LookupResult_InitialView.GetValueVariableDependencyKeys)
 				if err != nil {
-					return badReference, nil, err
+					return badReference, err
 				}
 				var graphletChanged, valueChanged bool
 				graphletInitialDependencies, graphletChanged, err = rc.intersectCachedKeys(
@@ -2973,7 +2988,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 					graphletVariableDependencies,
 				)
 				if err != nil {
-					return badReference, nil, err
+					return badReference, err
 				}
 				valueInitialDependencies, valueChanged, err = rc.intersectCachedKeys(
 					ctx,
@@ -2981,7 +2996,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 					valueVariableDependencies,
 				)
 				if err != nil {
-					return badReference, nil, err
+					return badReference, err
 				}
 				containsIndirectionSince = model_core.Patch(rc.objectManager, model_core.Nested(initial, since))
 				rootNeedsUpdate = graphletChanged || valueChanged
@@ -3000,13 +3015,6 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 	group, groupCtx := errgroup.WithContext(ctx)
 	var hitGraphletLookupResultReference model_core.Decodable[TReference]
 	var graphletContainsIndirection, valueContainsIndirection bool
-	// PROTOTYPE: gather the references of the lookup results that
-	// lead to the graphlet, so that deep entries of parents can
-	// keep them alive (f6-design.md §4.4).
-	var leaseReferences *[]model_core.Decodable[TReference]
-	if rc.keepsLeaseReferences() {
-		leaseReferences = &[]model_core.Decodable[TReference]{}
-	}
 	group.Go(func() error {
 		var err error
 		hitGraphletLookupResultReference, graphletContainsIndirection, err = rc.uploadLookupResultChain(
@@ -3016,7 +3024,6 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 			graphletInitialDependencies,
 			graphletVariableDependencies,
 			buildHitGraphlet,
-			leaseReferences,
 		)
 		return err
 	})
@@ -3030,13 +3037,12 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 				valueInitialDependencies,
 				valueVariableDependencies,
 				buildHitValue,
-				nil,
 			)
 			return err
 		})
 	}
 	if err := group.Wait(); err != nil {
-		return badReference, nil, err
+		return badReference, err
 	}
 
 	// If the graphlet hit is stored directly under the initial
@@ -3051,7 +3057,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 		rc.lock.RUnlock()
 		hitTagKeyHash, err := rc.getCacheLookupTagKeyHash(ks, (&model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookupBuilder{}).SetScope(model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_GRAPHLET).SetDependenciesHash(dependenciesHash[:]))
 		if err != nil {
-			return badReference, nil, err
+			return badReference, err
 		}
 		graphletHits, graphletHitsChanged = addGraphletHit(graphletHits, graphletHit[TReference]{
 			tagKeyHash:            hitTagKeyHash.Value,
@@ -3085,27 +3091,23 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadVariableDependenciesLo
 			rootTagKeyHash,
 		)
 		if err != nil && status.Code(err) != codes.NotFound {
-			return badReference, nil, err
+			return badReference, err
 		}
 		rootNeedsUpdate = err == nil && currentRootLookupResultReference.Value.GetLocalReference() == rootLookupResultReference.Value.GetLocalReference()
 	}
 	if rootNeedsUpdate {
-		rootLookupResultReference, err = rc.storeInitialLookupResult(
+		if err := rc.storeInitialLookupResult(
 			ctx,
 			rootTagKeyHash,
 			graphletInitialDependencies,
 			valueInitialDependencies,
 			containsIndirectionSince,
 			graphletHits,
-		)
-		if err != nil {
-			return badReference, nil, err
+		); err != nil {
+			return badReference, err
 		}
 	}
-	if leaseReferences == nil {
-		return hitGraphletLookupResultReference, nil, nil
-	}
-	return hitGraphletLookupResultReference, append(*leaseReferences, rootLookupResultReference), nil
+	return hitGraphletLookupResultReference, nil
 }
 
 // intersectCachedKeys computes the intersection of a list of keys that
@@ -3160,7 +3162,6 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadLookupResultChain(
 	initialDependencies []*KeyState[TReference, TMetadata],
 	allDependencies []*KeyState[TReference, TMetadata],
 	buildHit lookupResultBuilder[TMetadata],
-	chainReferences *[]model_core.Decodable[TReference],
 ) (model_core.Decodable[TReference], bool, error) {
 	var badReference model_core.Decodable[TReference]
 	gatheredDependencies := make(map[*KeyState[TReference, TMetadata]]struct{}, len(allDependencies))
@@ -3214,7 +3215,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadLookupResultChain(
 		// the overlapping ones. If there is no overlap or the
 		// lookup result is of a different kind, overwrite it.
 		additionalDependencies, needsUpdate := remainingDependencies, true
-		existingLookupResult, existingLookupResultReference, found, err := rc.readLookupResultForUpdate(ctx, tagKeyHash)
+		existingLookupResult, _, found, err := rc.readLookupResultForUpdate(ctx, tagKeyHash)
 		if err != nil {
 			return badReference, false, err
 		}
@@ -3236,14 +3237,9 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadLookupResultChain(
 			}
 		}
 		if needsUpdate {
-			storedLookupResultReference, err := rc.storeMissingDependenciesLookupResult(ctx, tagKeyHash, additionalDependencies)
-			if err != nil {
+			if err := rc.storeMissingDependenciesLookupResult(ctx, tagKeyHash, additionalDependencies); err != nil {
 				return badReference, false, err
 			}
-			existingLookupResultReference = storedLookupResultReference
-		}
-		if chainReferences != nil {
-			*chainReferences = append(*chainReferences, existingLookupResultReference)
 		}
 
 		containsIndirection = true
@@ -3262,16 +3258,15 @@ func (rc *RecursiveComputer[TReference, TMetadata]) storeInitialLookupResult(
 	valueVariableDependencies []*KeyState[TReference, TMetadata],
 	containsIndirectionSince model_core.PatchedMessage[protorecord.Built[wellknown.TimestampView], TMetadata],
 	graphletHits []graphletHit[TReference],
-) (model_core.Decodable[TReference], error) {
-	var badReference model_core.Decodable[TReference]
+) error {
 	graphletVariableDependencyKeys, err := rc.getKeysForSortedList(ctx, graphletVariableDependencies)
 	if err != nil {
-		return badReference, err
+		return err
 	}
 	valueVariableDependencyKeys, err := rc.getKeysForSortedList(ctx, valueVariableDependencies)
 	if err != nil {
 		graphletVariableDependencyKeys.Discard()
-		return badReference, err
+		return err
 	}
 	// The index of graphlet hits refers to objects that already
 	// exist in storage. By adding these as outgoing references,
@@ -3307,10 +3302,10 @@ func (rc *RecursiveComputer[TReference, TMetadata]) storeInitialLookupResult(
 		),
 	)
 	if err != nil {
-		return badReference, err
+		return err
 	}
 
-	lookupResultReference, err := rc.storeLookupResult(
+	_, err = rc.storeLookupResult(
 		ctx,
 		tagKeyHash,
 		model_core.NewPatchedMessage(
@@ -3318,10 +3313,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) storeInitialLookupResult(
 			lookupResultInitial.Patcher,
 		),
 	)
-	if err != nil {
-		return badReference, err
-	}
-	return model_core.CopyDecodable(tagKeyHash, lookupResultReference), nil
+	return err
 }
 
 // storeMissingDependenciesLookupResult stores a LookupResult message
@@ -3335,12 +3327,12 @@ func (rc *RecursiveComputer[TReference, TMetadata]) storeMissingDependenciesLook
 	ctx context.Context,
 	tagKeyHash model_tag.DecodableKeyHash,
 	additionalVariableDependencies []*KeyState[TReference, TMetadata],
-) (model_core.Decodable[TReference], error) {
+) error {
 	keys, err := rc.getKeysForSortedList(ctx, additionalVariableDependencies)
 	if err != nil {
-		return model_core.Decodable[TReference]{}, err
+		return err
 	}
-	lookupResultReference, err := rc.storeLookupResult(
+	_, err = rc.storeLookupResult(
 		ctx,
 		tagKeyHash,
 		model_core.NewPatchedMessage(
@@ -3353,10 +3345,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) storeMissingDependenciesLook
 			keys.Patcher,
 		),
 	)
-	if err != nil {
-		return model_core.Decodable[TReference]{}, err
-	}
-	return model_core.CopyDecodable(tagKeyHash, lookupResultReference), nil
+	return err
 }
 
 func (vs *variableDependenciesMarshaledValueState[TReference, TMetadata]) getGraphlet(ctx context.Context, rc *RecursiveComputer[TReference, TMetadata], ks *KeyState[TReference, TMetadata]) (valueState[TReference, TMetadata], model_core.Message[model_evaluation_pb.GraphletView, TReference], error) {
@@ -3379,6 +3368,10 @@ type noDependenciesUploadedValueState[TReference object.BasicReference, TMetadat
 	noDependenciesValueState[TReference, TMetadata]
 
 	hitValueLookupResultReference model_core.Decodable[TReference]
+
+	// PROTOTYPE: whether the value was computed by this
+	// RecursiveComputer, as opposed to obtained from the cache.
+	computed bool
 }
 
 func (vs *noDependenciesUploadedValueState[TReference, TMetadata]) upload(ctx context.Context, rc *RecursiveComputer[TReference, TMetadata], ks *KeyState[TReference, TMetadata]) (valueState[TReference, TMetadata], error) {
@@ -3419,14 +3412,9 @@ type variableDependenciesUploadedValueState[TReference object.BasicReference, TM
 	// under which the graphlet was stored.
 	deepStopSet *StopSet
 
-	// PROTOTYPE: references of the lookup results other than the
-	// graphlet's that a lookup of the key needs: the initial
-	// lookup result, and lookup results returning missing
-	// dependencies. Deep entries of parents refer to them, so that
-	// they remain alive while lookups of the key are skipped
-	// (f6-design.md §4.4). Only gathered if deep entries are
-	// written.
-	leaseReferences []model_core.Decodable[TReference]
+	// PROTOTYPE: whether the value was computed by this
+	// RecursiveComputer, as opposed to obtained from the cache.
+	computed bool
 }
 
 func (vs *variableDependenciesUploadedValueState[TReference, TMetadata]) upload(ctx context.Context, rc *RecursiveComputer[TReference, TMetadata], ks *KeyState[TReference, TMetadata]) (valueState[TReference, TMetadata], error) {

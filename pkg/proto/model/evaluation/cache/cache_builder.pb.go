@@ -957,6 +957,8 @@ func (b *LookupResult_Initial_GraphletHitBuilder) Build() protorecord.Built[Look
 // LookupResult_HitDeepBuilder constructs message bonanza.model.evaluation.cache.LookupResult.HitDeep.
 type LookupResult_HitDeepBuilder struct {
 	f1    protorecord.Built[core.DecodableReferenceView]
+	f4    protorecord.Built[core.DecodableReferenceView]
+	f5    protorecord.Built[core.DecodableReferenceView]
 	f2    protorecord.Built[list.ListView[btree.NodeView[core.DecodableReferenceView, wellknown.EmptyView]]]
 	state uint8
 }
@@ -970,8 +972,22 @@ func (b *LookupResult_HitDeepBuilder) SetGraphletLookupResultReference(value pro
 	return b
 }
 
-// SetCoveredLookupResults sets field covered_lookup_results. Providing an unset value clears the field.
-func (b *LookupResult_HitDeepBuilder) SetCoveredLookupResults(value protorecord.Built[list.ListView[btree.NodeView[core.DecodableReferenceView, wellknown.EmptyView]]]) *LookupResult_HitDeepBuilder {
+// SetCutKeysLookupResultReference sets field cut_keys_lookup_result_reference. Providing an unset value clears the field.
+func (b *LookupResult_HitDeepBuilder) SetCutKeysLookupResultReference(value protorecord.Built[core.DecodableReferenceView]) *LookupResult_HitDeepBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f4 = value
+	return b
+}
+
+// SetFinerDeepEntryReference sets field finer_deep_entry_reference. Providing an unset value clears the field.
+func (b *LookupResult_HitDeepBuilder) SetFinerDeepEntryReference(value protorecord.Built[core.DecodableReferenceView]) *LookupResult_HitDeepBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f5 = value
+	return b
+}
+
+// SetCoveredDeepEntries sets field covered_deep_entries. Providing an unset value clears the field.
+func (b *LookupResult_HitDeepBuilder) SetCoveredDeepEntries(value protorecord.Built[list.ListView[btree.NodeView[core.DecodableReferenceView, wellknown.EmptyView]]]) *LookupResult_HitDeepBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.f2 = value
 	return b
@@ -982,8 +998,18 @@ func (b *LookupResult_HitDeepBuilder) HasGraphletLookupResultReference() bool {
 	return b.f1.IsSet()
 }
 
-// HasCoveredLookupResults returns whether field covered_lookup_results is set.
-func (b *LookupResult_HitDeepBuilder) HasCoveredLookupResults() bool {
+// HasCutKeysLookupResultReference returns whether field cut_keys_lookup_result_reference is set.
+func (b *LookupResult_HitDeepBuilder) HasCutKeysLookupResultReference() bool {
+	return b.f4.IsSet()
+}
+
+// HasFinerDeepEntryReference returns whether field finer_deep_entry_reference is set.
+func (b *LookupResult_HitDeepBuilder) HasFinerDeepEntryReference() bool {
+	return b.f5.IsSet()
+}
+
+// HasCoveredDeepEntries returns whether field covered_deep_entries is set.
+func (b *LookupResult_HitDeepBuilder) HasCoveredDeepEntries() bool {
 	return b.f2.IsSet()
 }
 
@@ -1003,14 +1029,24 @@ func (b *LookupResult_HitDeepBuilder) ComputeSize() (uint32, protorecord.Payload
 		payloadsSize += uint64(b.f2.SizeBytes())
 		flags |= b.f2.Flags()
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		payloadsSize += uint64(b.f4.SizeBytes())
+		flags |= b.f4.Flags()
+	}
+	if b.f5.IsSet() {
+		mask |= 0x40
+		payloadsSize += uint64(b.f5.SizeBytes())
+		flags |= b.f5.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *LookupResult_HitDeepBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [2]int
-	var layouts [2]protorecord.FieldLayout
+	var sizes [4]int
+	var layouts [4]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -1028,6 +1064,22 @@ func (b *LookupResult_HitDeepBuilder) AppendTo(dst []byte) []byte {
 		}
 		n++
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		sizes[n] = int(b.f4.SizeBytes())
+		if b.f4.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if b.f5.IsSet() {
+		mask |= 0x40
+		sizes[n] = int(b.f5.SizeBytes())
+		if b.f5.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -1037,6 +1089,12 @@ func (b *LookupResult_HitDeepBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x8 != 0 {
 		dst = b.f2.AppendTo(dst)
+	}
+	if mask&0x20 != 0 {
+		dst = b.f4.AppendTo(dst)
+	}
+	if mask&0x40 != 0 {
+		dst = b.f5.AppendTo(dst)
 	}
 	return dst
 }

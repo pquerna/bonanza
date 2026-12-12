@@ -1016,9 +1016,17 @@ func (LookupResult_HitDeepView) validate(r protorecord.Region, maximumDepth, lin
 			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.cache.LookupResult.HitDeep", "graphlet_lookup_result_reference", err)
 			}
+		case 4:
+			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.cache.LookupResult.HitDeep", "cut_keys_lookup_result_reference", err)
+			}
+		case 5:
+			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.cache.LookupResult.HitDeep", "finer_deep_entry_reference", err)
+			}
 		case 2:
 			if err := protorecord.ValidateMessageField[list.ListView[btree.NodeView[core.DecodableReferenceView, wellknown.EmptyView]]](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
-				return protorecord.FieldError("bonanza.model.evaluation.cache.LookupResult.HitDeep", "covered_lookup_results", err)
+				return protorecord.FieldError("bonanza.model.evaluation.cache.LookupResult.HitDeep", "covered_deep_entries", err)
 			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
@@ -1036,8 +1044,18 @@ func (v LookupResult_HitDeepView) GetGraphletLookupResultReference() core.Decoda
 	return core.DecodableReferenceView{Message: protorecord.GetRecordMessage(v.Message, 1)}
 }
 
-// GetCoveredLookupResults returns the value of field covered_lookup_results.
-func (v LookupResult_HitDeepView) GetCoveredLookupResults() list.ListView[btree.NodeView[core.DecodableReferenceView, wellknown.EmptyView]] {
+// GetCutKeysLookupResultReference returns the value of field cut_keys_lookup_result_reference.
+func (v LookupResult_HitDeepView) GetCutKeysLookupResultReference() core.DecodableReferenceView {
+	return core.DecodableReferenceView{Message: protorecord.GetRecordMessage(v.Message, 4)}
+}
+
+// GetFinerDeepEntryReference returns the value of field finer_deep_entry_reference.
+func (v LookupResult_HitDeepView) GetFinerDeepEntryReference() core.DecodableReferenceView {
+	return core.DecodableReferenceView{Message: protorecord.GetRecordMessage(v.Message, 5)}
+}
+
+// GetCoveredDeepEntries returns the value of field covered_deep_entries.
+func (v LookupResult_HitDeepView) GetCoveredDeepEntries() list.ListView[btree.NodeView[core.DecodableReferenceView, wellknown.EmptyView]] {
 	return list.ListView[btree.NodeView[core.DecodableReferenceView, wellknown.EmptyView]]{Message: protorecord.GetRecordMessage(v.Message, 2)}
 }
 
@@ -1057,9 +1075,13 @@ func (v LookupResult_HitDeepView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v LookupResult_HitDeepView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0xc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x6c, 0x6c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
+			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
+		case 4:
+			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
+		case 5:
 			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
 		case 2:
 			return list.ListView[btree.NodeView[core.DecodableReferenceView, wellknown.EmptyView]]{Message: element}.HasUnknownFields()

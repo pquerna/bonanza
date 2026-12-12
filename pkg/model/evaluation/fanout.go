@@ -1,8 +1,11 @@
 package evaluation
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"os"
 
 	model_core "bonanza.build/pkg/model/core"
 	model_evaluation_pb "bonanza.build/pkg/proto/model/evaluation"
@@ -10,21 +13,27 @@ import (
 )
 
 // PROTOTYPE: fan-out of the evaluation of a build across builders
-// (fanout-design.md §3.2 item 3, and §4).
+// (fanout-design.md §3.2 item 3, and §4, as amended by
+// fanout-design-review.md).
 //
-// Keys in the frontier are units of fan-out, provided that they have
-// whole-input entries (Frontier.WithWholeInputEntries). A
-// RecursiveComputer may be given a FanOutRouter, which decides which
-// units are evaluated elsewhere. Such units are only looked up through
-// their whole-input entry. If that yields a miss, the key is placed in
-// the waiting state instead of being evaluated. Keys depending on it
-// are blocked until the key is resumed or failed.
+// Keys in the frontier are units of fan-out. A RecursiveComputer may be
+// given a FanOutRouter, which decides which units are evaluated
+// elsewhere. Only units of tiers having deep entries are delegated.
+// They are looked up through the deep entries of their tier, like any
+// other key: the keys in the cut of each entry are evaluated (and may
+// themselves be delegated), and the entry is resolved. If no entry
+// yields a hit, the key is placed in the waiting state instead of being
+// evaluated. Keys depending on it are blocked until the key is resumed
+// or failed.
 //
 // When no key can make progress, and at least one key is waiting, the
 // RecursiveComputer is stalled. WaitForEvaluation() then returns
 // ErrStalled for keys that have not been evaluated. The cycle detector
 // does not consider keys that are blocked on waiting keys to be part
 // of a cycle.
+//
+// Nothing in this file affects what is stored: the router only
+// decides which builder evaluates a unit.
 
 // ErrStalled is returned by WaitForEvaluation() if a key cannot be
 // evaluated, because evaluation depends on keys that are waiting to be
@@ -38,25 +47,24 @@ type FanOutRouter interface {
 }
 
 // SetFanOutRouter sets the router that decides which units of fan-out
-// are evaluated elsewhere. Units are only delegated if the frontier
-// has whole-input entries. The router may change its decisions over
-// time (e.g., when escalating from collapsed mode).
+// are evaluated elsewhere. The router may change its decisions over
+// time (e.g., when escalating from collapsed mode). Whether a unit is
+// delegated is decided once, when its lookup starts.
 func (rc *RecursiveComputer[TReference, TMetadata]) SetFanOutRouter(router FanOutRouter) {
 	rc.lock.Lock()
 	rc.fanOutRouter = router
 	rc.lock.Unlock()
 }
 
-// shouldDelegate returns whether a key that needs to be looked up
-// should only be looked up through its whole-input entry, and be
-// placed in the waiting state if that yields a miss.
+// shouldDelegate returns whether a key that needs to be looked up is
+// evaluated by another builder, meaning that it is placed in the
+// waiting state if none of its deep entries yield a hit.
 func (rc *RecursiveComputer[TReference, TMetadata]) shouldDelegate(ks *KeyState[TReference, TMetadata]) bool {
 	rc.lock.RLock()
 	router := rc.fanOutRouter
 	eligible := router != nil &&
-		rc.frontier.hasWholeInputEntries() &&
-		ks.isNeverNested() &&
-		!ks.isRequested &&
+		rc.isDelegatableUnit(ks) &&
+		ks.keyStateEvaluation != nil &&
 		!ks.evaluateLocally
 	rc.lock.RUnlock()
 	if !eligible {
@@ -67,6 +75,29 @@ func (rc *RecursiveComputer[TReference, TMetadata]) shouldDelegate(ks *KeyState[
 		return false
 	}
 	return router.ShouldDelegate(ks.keyReference, internKeyTypeName(key.Message.GetType()))
+}
+
+// isDelegatableUnit returns whether a key is a unit of fan-out that may
+// be evaluated by another builder. Every key whose type is part of the
+// frontier is a unit. Units may only be delegated if their tier has
+// deep entries, as those are how the result of a unit evaluated
+// elsewhere is found (fanout-design-review.md, D5). Units of tiers
+// without deep entries, such as the source tier, are looked up, and
+// evaluated on a miss, by whichever RecursiveComputer needs them.
+func (rc *RecursiveComputer[TReference, TMetadata]) isDelegatableUnit(ks *KeyState[TReference, TMetadata]) bool {
+	return ks.isNeverNested() && len(rc.getDeepStopSets(ks)) > 0
+}
+
+// EvaluateLocally marks a key as being evaluated by this
+// RecursiveComputer, even if it is a unit of fan-out that the
+// FanOutRouter would delegate. This is used for the keys that an action
+// requests. It only affects scheduling, not what is stored.
+func (rc *RecursiveComputer[TReference, TMetadata]) EvaluateLocally(ks *KeyState[TReference, TMetadata]) {
+	rc.lock.Lock()
+	if ks.keyStateEvaluation != nil {
+		ks.evaluateLocally = true
+	}
+	rc.lock.Unlock()
 }
 
 // waitingValueState is the value state of a unit of fan-out that is
@@ -134,8 +165,9 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetWaitingKeys() []*KeyState
 
 // ResumeWaitingKey causes a waiting key to be looked up again. This
 // should be called after another builder has evaluated the key, so
-// that the lookup of its whole-input entry yields a hit. If the lookup
-// yields a miss, the key is evaluated by this RecursiveComputer.
+// that a lookup of one of its deep entries yields a hit. The key is
+// then looked up like any other key, and evaluated by this
+// RecursiveComputer on a miss.
 func (rc *RecursiveComputer[TReference, TMetadata]) ResumeWaitingKey(ks *KeyState[TReference, TMetadata]) {
 	rc.lock.Lock()
 	defer rc.lock.Unlock()
@@ -173,6 +205,13 @@ type StoredResult struct {
 	// The LookupResult containing the key's graphlet, or for keys
 	// whose values are constant, its value.
 	LookupResultReference object.LocalReference
+	// Whether the value was computed by the RecursiveComputer, as
+	// opposed to obtained from the cache. This is not part of what
+	// is stored.
+	Computed bool
+	// The name of the key's type, if known. This is not part of
+	// what is stored.
+	KeyType string
 }
 
 // GetStoredResults returns what was stored for every key that has
@@ -184,17 +223,62 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetStoredResults() map[objec
 	defer rc.lock.RUnlock()
 	results := map[object.LocalReference]StoredResult{}
 	for keyReference, ks := range rc.keys {
+		var result StoredResult
 		switch vs := ks.valueState.(type) {
 		case *variableDependenciesUploadedValueState[TReference, TMetadata]:
-			results[keyReference] = StoredResult{
+			result = StoredResult{
 				ValueFingerprint:      vs.dependenciesHashRecordReference,
 				LookupResultReference: vs.hitGraphletLookupResultReference.Value.GetLocalReference(),
+				Computed:              vs.computed,
 			}
 		case *noDependenciesUploadedValueState[TReference, TMetadata]:
-			results[keyReference] = StoredResult{
+			result = StoredResult{
 				LookupResultReference: vs.hitValueLookupResultReference.Value.GetLocalReference(),
+				Computed:              vs.computed,
+			}
+		default:
+			continue
+		}
+		if ks.keyMessage.isSet() {
+			if key, err := ks.keyMessage.get(); err == nil {
+				result.KeyType = internKeyTypeName(key.Message.GetType())
 			}
 		}
+		results[keyReference] = result
 	}
 	return results
+}
+
+// WriteStoredResults writes what was stored for every key to a file,
+// one key per line: the key reference, the value fingerprint (or "-"
+// for keys whose values are constant), the reference of the
+// LookupResult, and "computed" or "cached". PROTOTYPE: this is used to
+// compare builds whose evaluation was fanned out across builders
+// against builds evaluated by a single builder.
+func (rc *RecursiveComputer[TReference, TMetadata]) WriteStoredResults(path string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(f)
+	for keyReference, result := range rc.GetStoredResults() {
+		fingerprint := "-"
+		if result.ValueFingerprint != (object.LocalReference{}) {
+			fingerprint = result.ValueFingerprint.String()
+		}
+		origin := "cached"
+		if result.Computed {
+			origin = "computed"
+		}
+		keyType := result.KeyType
+		if keyType == "" {
+			keyType = "-"
+		}
+		fmt.Fprintf(w, "%s %s %s %s %s\n", keyReference, fingerprint, result.LookupResultReference, origin, keyType)
+	}
+	if err := w.Flush(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

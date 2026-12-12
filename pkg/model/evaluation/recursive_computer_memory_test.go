@@ -174,3 +174,35 @@ func TestRecursiveComputerDepthFirstAdmission(t *testing.T) {
 	require.Greater(t, peakBlockedKeys[false], uint64(middleCount/2))
 	require.Less(t, peakBlockedKeys[true], peakBlockedKeys[false]/4)
 }
+
+// TestRecursiveComputerProgressWhileUploading calls GetProgress()
+// continuously while keys are evaluated and uploaded. Keys drop their
+// evaluation state once uploaded, which GetProgress() must not read
+// after releasing the lock.
+func TestRecursiveComputerProgressWhileUploading(t *testing.T) {
+	ctx := context.Background()
+	h := newCacheTestHarness(t)
+	h.frontier = cacheTestFrontier
+	functions, overrides, root := memoryTestGraph()
+	b := h.startBuild(t, functions, overrides, root)
+
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			progress, err := b.recursiveComputer.GetProgress(ctx)
+			require.NoError(t, err)
+			progress.Discard()
+		}
+	}()
+	require.NoError(t, b.evaluate(ctx))
+	b.finish(ctx, t)
+	close(done)
+	<-stopped
+}

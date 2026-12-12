@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"bonanza.build/pkg/encoding/protorecord"
 	"bonanza.build/pkg/encoding/protorecord/wellknown"
 	model_core "bonanza.build/pkg/model/core"
 	"bonanza.build/pkg/model/core/btree"
@@ -53,24 +54,24 @@ var (
 		},
 		[]string{"key", "stop_set", "outcome"},
 	)
-	frontierDeepEntryCoveredLookupResults = prometheus.NewHistogramVec(
-		prometheus.HistogramOpts{
-			Namespace: "bonanza",
-			Subsystem: "evaluation",
-			Name:      "frontier_deep_entry_covered_lookup_results",
-			Help:      "Number of references to lookup results that deep entries keep alive, by kind of key and stop set.",
-			Buckets:   prometheus.ExponentialBuckets(1, 4, 10),
-		},
-		[]string{"key", "stop_set"},
-	)
 	frontierDeepEntriesWrittenTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Namespace: "bonanza",
 			Subsystem: "evaluation",
 			Name:      "frontier_deep_entries_written_total",
-			Help:      "Number of deep entries and lists of keys in cuts written, by kind of key, stop set and what was written.",
+			Help:      "Number of deep entries and lists of keys in cuts written, by kind of key, stop set and what was written. \"Uncovered\" counts deep entries of units that a written entry does not refer to, as they are too tall.",
 		},
 		[]string{"key", "stop_set", "written"},
+	)
+	frontierDeepEntryHeight = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Namespace: "bonanza",
+			Subsystem: "evaluation",
+			Name:      "frontier_deep_entry_height",
+			Help:      "Height of the objects of deep entries written, by kind of key and stop set.",
+			Buckets:   prometheus.ExponentialBuckets(1, 2, 9),
+		},
+		[]string{"key", "stop_set"},
 	)
 )
 
@@ -78,24 +79,12 @@ func registerFrontierMetrics() {
 	frontierPrometheusMetrics.Do(func() {
 		prometheus.MustRegister(frontierDeepLookupsTotal)
 		prometheus.MustRegister(frontierDeepEntriesWrittenTotal)
-		prometheus.MustRegister(frontierDeepEntryCoveredLookupResults)
+		prometheus.MustRegister(frontierDeepEntryHeight)
 	})
 }
 
-func (fks *frontierKeyState[TReference, TMetadata]) getMetricsKeyLabel() string {
-	if fks.isRequested {
-		return "Requested"
-	}
-	return "Frontier"
-}
-
-// MarkRequestedKey marks a key as being requested, meaning that it
-// gets the deep entries of requested keys. This must be called before
-// evaluation starts.
-func (rc *RecursiveComputer[TReference, TMetadata]) MarkRequestedKey(ks *KeyState[TReference, TMetadata]) {
-	rc.lock.Lock()
-	ks.isRequested = true
-	rc.lock.Unlock()
+func (rc *RecursiveComputer[TReference, TMetadata]) getMetricsKeyLabel(ks *KeyState[TReference, TMetadata]) string {
+	return rc.frontier.tiers[ks.tier].Name
 }
 
 // getDeepStopSets returns the stop sets for which a key has deep
@@ -104,9 +93,6 @@ func (rc *RecursiveComputer[TReference, TMetadata]) getDeepStopSets(ks *KeyState
 	f := rc.frontier
 	if f == nil {
 		return nil
-	}
-	if ks.isRequested {
-		return f.requestedKeyStopSets
 	}
 	if ks.tier >= 0 {
 		return f.tierStopSets[ks.tier]
@@ -141,28 +127,30 @@ type deepLookingUpValueState[TReference object.BasicReference, TMetadata model_c
 	// If set, the keys in the cut for the current stop set,
 	// sorted by key reference.
 	cut []*KeyState[TReference, TMetadata]
-	// If set, the LookupResult containing the list of keys in the
-	// cut.
-	cutListReference *model_core.Decodable[TReference]
+	// Whether the lookup has started, meaning that it has been
+	// decided whether the key is delegated.
+	started bool
+	// PROTOTYPE: whether the key is a unit of fan-out that is
+	// evaluated by another builder. If none of its deep entries
+	// yield a hit, it waits instead of being evaluated.
+	delegated bool
 }
 
 func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.Context, rc *RecursiveComputer[TReference, TMetadata], ks *KeyState[TReference, TMetadata]) (valueState[TReference, TMetadata], []*KeyState[TReference, TMetadata]) {
 	stopSets := rc.getDeepStopSets(ks)
-	stopSetIndex, cut, cutListReference := vs.stopSetIndex, vs.cut, vs.cutListReference
-	keyLabel := ks.getMetricsKeyLabel()
+	stopSetIndex, cut := vs.stopSetIndex, vs.cut
+	keyLabel := rc.getMetricsKeyLabel(ks)
 
-	// PROTOTYPE: units of fan-out that are evaluated by another
-	// builder are only looked up through their whole-input entry,
-	// which is the first stop set. On a miss, the key waits.
-	delegate := false
-	if stopSetIndex == 0 && cut == nil {
-		if rc.shouldDelegate(ks) {
-			delegate = true
-			stopSets = stopSets[:1]
-		}
+	// PROTOTYPE: units of fan-out that the router delegates are
+	// looked up through the deep entries of their tier, like any
+	// other key. Whether a key is delegated is decided once, when
+	// its lookup starts.
+	delegated := vs.delegated
+	if !vs.started {
+		delegated = rc.shouldDelegate(ks)
 	}
 
-	for ; stopSetIndex < len(stopSets); stopSetIndex, cut, cutListReference = stopSetIndex+1, nil, (*model_core.Decodable[TReference])(nil) {
+	for ; stopSetIndex < len(stopSets); stopSetIndex, cut = stopSetIndex+1, nil {
 		stopSet := stopSets[stopSetIndex]
 		if cut == nil {
 			if stopSet.isEmpty() {
@@ -177,8 +165,7 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 				if err != nil {
 					return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
 				}
-				cutLookupResult, readCutListReference, found, err := rc.readLookupResult(ctx, cutTagKeyHash)
-				cutListReference = &readCutListReference
+				cutLookupResult, cutListReference, found, err := rc.readLookupResult(ctx, cutTagKeyHash)
 				if err != nil {
 					return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
 				}
@@ -242,9 +229,10 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 		}
 		if len(unevaluatedDependencies) > 0 {
 			return &deepLookingUpValueState[TReference, TMetadata]{
-				stopSetIndex:     stopSetIndex,
-				cut:              cut,
-				cutListReference: cutListReference,
+				stopSetIndex: stopSetIndex,
+				cut:          cut,
+				started:      true,
+				delegated:    delegated,
 			}, unevaluatedDependencies
 		}
 
@@ -298,9 +286,13 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 		frontierDeepLookupsTotal.WithLabelValues(keyLabel, stopSet.name, "Hit").Inc()
 
 		// Remember the entry, so that deep entries of parents
-		// can refer to it to keep the keys between this key and
-		// the cut alive, and can continue from the cut.
+		// can refer to it, and continue their walks from its
+		// cut (fanout-design-review.md, D6).
 		rc.lock.Lock()
+		var cutListReference *model_core.Decodable[TReference]
+		if cr, ok := ks.cutsRead[stopSet]; ok && !stopSet.isEmpty() {
+			cutListReference = &cr.reference
+		}
 		ks.setDeepEntry(stopSet, cut, deepEntryReference, cutListReference)
 		rc.lock.Unlock()
 
@@ -317,10 +309,14 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 		}, nil
 	}
 
-	if delegate {
-		// Keys without variable dependencies have no deep
-		// entries. Their value is stored in the initial lookup
-		// result.
+	if delegated {
+		// PROTOTYPE: no deep entry yielded a hit, and the key
+		// is evaluated by another builder. Keys without variable
+		// dependencies have no deep entries, but their value is
+		// stored in the initial lookup result. Otherwise, the key
+		// waits. It is neither looked up any further nor
+		// evaluated, as either would duplicate the work of the
+		// other builder.
 		rootTagKeyHash, err := rc.getCacheLookupTagKeyHash(ks, nil)
 		if err != nil {
 			return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
@@ -367,6 +363,24 @@ func (deepLookingUpValueState[TReference, TMetadata]) getSettledDependencies() [
 	return nil
 }
 
+// maximumCoveredDeepEntryHeight is the largest height of a deep entry
+// that the deep entries of parents refer to (fanout-design-review.md,
+// D6). A deep entry refers to the deep entries of units below it, which
+// refer to entries further below. Without a bound, the height of
+// entries would grow with the depth of the graph, until it exceeds what
+// the object store accepts. Entries taller than this are not referred
+// to, meaning that a hit on a parent does not keep them alive.
+//
+// As this shapes the objects that are stored, it is global, and the
+// decision to refer to an entry only depends on the height of that
+// entry, which is a function of its contents.
+const maximumCoveredDeepEntryHeight = 192
+
+// coverDeepEntriesOfUnits controls whether deep entries refer to the
+// deep entries of units below them (fanout-design-review.md, D6, item
+// 4). It is only disabled by tests, as a negative control.
+var coverDeepEntriesOfUnits = true
+
 // deepEntry describes a deep entry of a key that was either written or
 // obtained through a hit during this build.
 type deepEntry[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
@@ -375,17 +389,8 @@ type deepEntry[TReference object.BasicReference, TMetadata model_core.ReferenceM
 	// The LookupResult of the deep entry.
 	reference model_core.Decodable[TReference]
 	// The LookupResult containing the list of keys in the cut, if
-	// any. Whole-input entries don't have one.
+	// known. Entries for the empty stop set don't have one.
 	cutListReference *model_core.Decodable[TReference]
-}
-
-// references returns the references of the LookupResults of the deep
-// entry and its list of keys in the cut.
-func (e *deepEntry[TReference, TMetadata]) references() []model_core.Decodable[TReference] {
-	if e.cutListReference == nil {
-		return []model_core.Decodable[TReference]{e.reference}
-	}
-	return []model_core.Decodable[TReference]{e.reference, *e.cutListReference}
 }
 
 // cutRead contains the list of keys in the cut of a key that was read
@@ -393,7 +398,7 @@ func (e *deepEntry[TReference, TMetadata]) references() []model_core.Decodable[T
 // contained it.
 type cutRead[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
 	cut       []*KeyState[TReference, TMetadata]
-	reference *model_core.Decodable[TReference]
+	reference model_core.Decodable[TReference]
 }
 
 // setDeepEntry records that a key has a deep entry for a given stop
@@ -410,43 +415,6 @@ func (fks *frontierKeyState[TReference, TMetadata]) setDeepEntry(stopSet *StopSe
 	}
 }
 
-// findDeepEntry returns a deep entry of the key whose stop set contains
-// a given stop set. Every path from the key to a key in its cut for the
-// given stop set then passes through a key in the cut of that entry.
-// Of the eligible entries, the one with the coarsest stop set is
-// returned, so that the choice does not depend on the order in which
-// entries were recorded. This method must be called with the
-// RecursiveComputer's lock held.
-func (fks *frontierKeyState[TReference, TMetadata]) findDeepEntry(stopSet *StopSet) (deepEntry[TReference, TMetadata], bool) {
-	var best deepEntry[TReference, TMetadata]
-	var bestStopSet *StopSet
-	for entryStopSet, entry := range fks.deepEntries {
-		if stopSet.isSubsetOf(entryStopSet) && (bestStopSet == nil || entryStopSet.tiers < bestStopSet.tiers) {
-			best, bestStopSet = entry, entryStopSet
-		}
-	}
-	return best, bestStopSet != nil
-}
-
-// keepsLeaseReferences returns whether the references of the lookup
-// results that lookups of a key need are gathered, so that deep
-// entries of parents can refer to them (f6-design.md §4.4).
-func (rc *RecursiveComputer[TReference, TMetadata]) keepsLeaseReferences() bool {
-	f := rc.frontier
-	if f == nil {
-		return false
-	}
-	if len(f.requestedKeyStopSets) > 0 {
-		return true
-	}
-	for _, stopSets := range f.tierStopSets {
-		if len(stopSets) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // cutOutcome is the outcome of computeCutLocked().
 type cutOutcome int
 
@@ -456,88 +424,43 @@ const (
 	// cutUnavailable indicates that the cut cannot be computed.
 	cutUnavailable
 	// cutPending indicates that the cut cannot be computed yet,
-	// as some of the keys between the key and its cut have not
-	// been uploaded.
+	// as the deep entries of some of the units between the key
+	// and its cut have not been written yet.
 	cutPending
 )
 
-// computeCutLocked computes the cut of an evaluated key for a given
-// stop set: the nearest keys below it that are overridden or whose
-// tier is part of the stop set. In addition to that, it returns the
-// references of the lookup results that need to be kept alive while
-// lookups of the keys between the key and its cut are skipped
-// (f6-design.md §4.4).
+// computeCutLocked computes the cut of a key for a given stop set: the
+// nearest keys below it that are overridden or at which the walk stops
+// (see Frontier.stopsAt()). It also returns the references of the deep
+// entries that a deep entry of the key for the stop set refers to, so
+// that they remain alive while hits on the entry skip them
+// (fanout-design-review.md, D6, item 4), and the number of entries that
+// are not referred to, because they are too tall.
 //
-// Where a key between the key and its cut has a deep entry whose stop
-// set contains the requested one, the walk continues from the cut of
-// that entry, and the entry is referenced instead of the lookup
-// results of the keys it covers. For the empty stop set, the walk
-// stops at the whole-input entries of keys in the frontier.
+// The walk starts at the provided keys: the cut of the key's next finer
+// deep entry, if any, or its hoisted dependencies otherwise. Where it
+// meets a unit having deep entries, it refers to that unit's coarsest
+// deep entry whose stop set contains the given one. If that entry's
+// stop set is equal to the given one, the walk stops at the unit, and
+// the entry's cut becomes part of the cut. Otherwise, it continues from
+// the entry's cut. The keys below a unit are thus never visited, and
+// the walk does not depend on whether the unit was evaluated or
+// obtained through a deep entry. As the stop sets of the tiers of
+// units that the walk passes contain the given one, this yields the
+// same cut as walking through every key.
 //
 // The cut cannot be computed if some of the keys below the key failed,
-// or were obtained through a deep entry having a stop set that the
-// requested one is not a subset of, and no such deep entry is known.
+// or if a unit has no deep entry for a stop set containing the given
+// one. If a unit has not completed writing its deep entries,
+// cutPending is returned.
 //
 // This method must be called with the RecursiveComputer's lock held.
-func (rc *RecursiveComputer[TReference, TMetadata]) computeCutLocked(ks *KeyState[TReference, TMetadata], vs valueState[TReference, TMetadata], stopSet *StopSet) ([]*KeyState[TReference, TMetadata], []model_core.Decodable[TReference], cutOutcome) {
-	keepsLeaseReferences := rc.keepsLeaseReferences()
+func (rc *RecursiveComputer[TReference, TMetadata]) computeCutLocked(ks *KeyState[TReference, TMetadata], stopSet *StopSet, start []*KeyState[TReference, TMetadata]) ([]*KeyState[TReference, TMetadata], []model_core.Decodable[TReference], int, cutOutcome) {
 	cut := map[*KeyState[TReference, TMetadata]]struct{}{}
 	visited := map[*KeyState[TReference, TMetadata]]struct{}{ks: {}}
 	var covered []model_core.Decodable[TReference]
-
-	// expand returns the keys through which the walk continues
-	// below a key between the key and its cut.
-	expand := func(ksExpand *KeyState[TReference, TMetadata], vsExpand valueState[TReference, TMetadata]) ([]*KeyState[TReference, TMetadata], cutOutcome) {
-		if !vsExpand.isEvaluated() {
-			return nil, cutUnavailable
-		}
-		if vsExpand.getError() != nil {
-			return nil, cutUnavailable
-		}
-		uvs, ok := vsExpand.(*variableDependenciesUploadedValueState[TReference, TMetadata])
-		if !ok {
-			if keepsLeaseReferences {
-				// The key has been evaluated, but not
-				// uploaded yet.
-				return nil, cutPending
-			}
-			return vsExpand.getHoistedDependencies(), cutComputed
-		}
-		if uvs.deepStopSet != nil {
-			// The keys between this key and the cut of
-			// the entry that yielded the hit have not
-			// been evaluated.
-			if !stopSet.isSubsetOf(uvs.deepStopSet) {
-				return nil, cutUnavailable
-			}
-			if entry, ok := ksExpand.deepEntries[uvs.deepStopSet]; ok {
-				covered = append(covered, entry.references()...)
-			}
-		}
-		covered = append(covered, uvs.hitGraphletLookupResultReference)
-		covered = append(covered, uvs.leaseReferences...)
-		return uvs.hoistedVariableDependencies, cutComputed
-	}
-
-	pending, outcome := expand(ks, vs)
-	if outcome != cutComputed {
-		return nil, nil, outcome
-	}
-	// The key's own graphlet is referenced by the entry itself.
-	// Refer to the lookup results needed to look up the key
-	// itself, so that they remain alive while hits on its deep
-	// entries skip them. Finer deep entries of the key are
-	// referenced by uploadDeepEntries().
-	covered = covered[:0]
-	if uvs, ok := vs.(*variableDependenciesUploadedValueState[TReference, TMetadata]); ok {
-		if uvs.deepStopSet != nil {
-			if entry, ok := ks.deepEntries[uvs.deepStopSet]; ok {
-				covered = append(covered, entry.references()...)
-			}
-		}
-		covered = append(covered, uvs.leaseReferences...)
-	}
-	pending = slices.Clone(pending)
+	uncovered := 0
+	pending := slices.Clone(start)
 	for len(pending) > 0 {
 		ksDep := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
@@ -545,42 +468,267 @@ func (rc *RecursiveComputer[TReference, TMetadata]) computeCutLocked(ks *KeyStat
 			continue
 		}
 		visited[ksDep] = struct{}{}
-		if ksDep.valueState.isOverridden() || stopSet.containsTier(ksDep.tier) {
+		if ksDep.valueState.isOverridden() || rc.frontier.stopsAt(stopSet, ksDep.tier) {
 			cut[ksDep] = struct{}{}
 			continue
 		}
-		if entry, ok := ksDep.findDeepEntry(stopSet); ok {
-			if keepsLeaseReferences {
-				covered = append(covered, entry.references()...)
-			}
-			pending = append(pending, entry.cut...)
+		vsDep := ksDep.valueState
+		if !vsDep.isEvaluated() || vsDep.getError() != nil {
+			return nil, nil, 0, cutUnavailable
+		}
+
+		tierStopSets := rc.getDeepStopSets(ksDep)
+		if len(tierStopSets) == 0 {
+			// Not a unit having deep entries. Continue the
+			// walk below it.
+			pending = append(pending, vsDep.getHoistedDependencies()...)
 			continue
 		}
-		hoisted, outcome := expand(ksDep, ksDep.valueState)
-		if outcome != cutComputed {
-			return nil, nil, outcome
+
+		// A unit between the key and its cut. Its deep entries
+		// are written before its upload completes.
+		if ksDep.keyStateEvaluation != nil {
+			return nil, nil, 0, cutPending
 		}
-		pending = append(pending, hoisted...)
+		var entryStopSet *StopSet
+		for _, candidate := range tierStopSets {
+			if stopSet.isSubsetOf(candidate) {
+				entryStopSet = candidate
+				break
+			}
+		}
+		entry, ok := ksDep.deepEntries[entryStopSet]
+		if entryStopSet == nil || !ok {
+			return nil, nil, 0, cutUnavailable
+		}
+		if entry.reference.Value.GetHeight() > maximumCoveredDeepEntryHeight {
+			uncovered++
+		} else if coverDeepEntriesOfUnits {
+			covered = append(covered, entry.reference)
+		}
+		if entryStopSet == stopSet {
+			// The entry's cut is part of the cut.
+			for _, ksCut := range entry.cut {
+				cut[ksCut] = struct{}{}
+			}
+		} else {
+			// The entry's cut is above the cut. Continue the
+			// walk from it.
+			pending = append(pending, entry.cut...)
+		}
 	}
-	return sortedKeyStates(cut), covered, cutComputed
+	return sortedKeyStates(cut), covered, uncovered, cutComputed
 }
 
-// computeCut calls computeCutLocked(), waiting for keys between the
-// key and its cut to be uploaded if needed. Keys are uploaded in the
+// computeCut calls computeCutLocked(), waiting for units between the
+// key and its cut to write their deep entries. Keys are uploaded in the
 // order in which they were evaluated, and keys below a key are
 // evaluated before it, so this does not deadlock.
-func (rc *RecursiveComputer[TReference, TMetadata]) computeCut(ctx context.Context, ks *KeyState[TReference, TMetadata], vs valueState[TReference, TMetadata], stopSet *StopSet) ([]*KeyState[TReference, TMetadata], []model_core.Decodable[TReference], cutOutcome, error) {
+func (rc *RecursiveComputer[TReference, TMetadata]) computeCut(ctx context.Context, ks *KeyState[TReference, TMetadata], stopSet *StopSet, start []*KeyState[TReference, TMetadata]) ([]*KeyState[TReference, TMetadata], []model_core.Decodable[TReference], int, cutOutcome, error) {
 	rc.lock.Lock()
 	defer rc.lock.Unlock()
 	for {
-		cut, covered, outcome := rc.computeCutLocked(ks, vs, stopSet)
+		cut, covered, uncovered, outcome := rc.computeCutLocked(ks, stopSet, start)
 		if outcome != cutPending {
-			return cut, covered, outcome, nil
+			return cut, covered, uncovered, outcome, nil
 		}
 		if err := rc.completedKeysWait.Wait(ctx, &rc.lock); err != nil {
-			return nil, nil, cutUnavailable, err
+			// Wait() returns without the lock held if the
+			// context is done.
+			rc.lock.Lock()
+			return nil, nil, 0, cutUnavailable, err
 		}
 	}
+}
+
+// uploadDeepEntries stores deep entries of a key that has been
+// evaluated and uploaded. Entries are written for every stop set,
+// except the one through which the value was obtained, and finer ones,
+// as the keys between those cuts were not evaluated.
+//
+// Entries are written from fine to coarse, so that each entry can
+// refer to the next finer one, and start its walk at that entry's cut.
+// Besides the key's graphlet, each entry refers to its list of keys in
+// the cut, its next finer entry, and the deep entries of the units
+// between the key and its cut (fanout-design-review.md, D6). These are
+// all functions of the values of the keys in the cut, so that what is
+// stored does not depend on which entries yielded hits.
+func (rc *RecursiveComputer[TReference, TMetadata]) uploadDeepEntries(ctx context.Context, ks *KeyState[TReference, TMetadata], vs valueState[TReference, TMetadata]) error {
+	stopSets := rc.getDeepStopSets(ks)
+	if len(stopSets) == 0 {
+		return nil
+	}
+	uvs, ok := vs.(*variableDependenciesUploadedValueState[TReference, TMetadata])
+	if !ok {
+		// Keys without variable dependencies, or that failed.
+		return nil
+	}
+	var finerEntry *deepEntry[TReference, TMetadata]
+	if uvs.deepStopSet != nil {
+		rc.lock.RLock()
+		if entry, ok := ks.deepEntries[uvs.deepStopSet]; ok {
+			finerEntry = &entry
+		}
+		rc.lock.RUnlock()
+		stopSets = stopSets[:slices.Index(stopSets, uvs.deepStopSet)]
+	}
+
+	keyLabel := rc.getMetricsKeyLabel(ks)
+	for i := len(stopSets) - 1; i >= 0; i-- {
+		stopSet := stopSets[i]
+
+		// Compute the cut, and the deep entries of units
+		// between the key and its cut to refer to.
+		start := uvs.hoistedVariableDependencies
+		if finerEntry != nil {
+			start = finerEntry.cut
+		}
+		cut, covered, uncovered, outcome, err := rc.computeCut(ctx, ks, stopSet, start)
+		if err != nil {
+			return err
+		}
+		rc.lock.RLock()
+		ok := outcome == cutComputed
+		if stopSet.isEmpty() {
+			// The cut of the empty stop set consists of all
+			// overridden keys, so that it can be looked up
+			// without a list of keys. The walk above only
+			// gathers the deep entries to refer to.
+			cut = rc.getSortedOverriddenKeysLocked()
+		}
+		var dependenciesHash [32]byte
+		if ok {
+			for _, ksDep := range cut {
+				if vsDep := ksDep.valueState; !vsDep.isEvaluated() || vsDep.getError() != nil || !vsDep.isVariableDependency() || (!stopSet.isEmpty() && !ksDep.keyMessage.isSet()) {
+					ok = false
+					break
+				}
+			}
+			ok = ok && len(cut) > 0
+		}
+		if ok {
+			dependenciesHash = computeDependenciesHash(cut)
+		}
+		var existingCut cutRead[TReference, TMetadata]
+		hasCutRead := false
+		if ks.keyStateEvaluation != nil {
+			existingCut, hasCutRead = ks.cutsRead[stopSet]
+		}
+		rc.lock.RUnlock()
+		if !ok {
+			frontierDeepEntriesWrittenTotal.WithLabelValues(keyLabel, stopSet.name, "CutUnavailable").Inc()
+			finerEntry = nil
+			continue
+		}
+
+		var cutListReference *model_core.Decodable[TReference]
+		if !stopSet.isEmpty() {
+			// Store the list of keys in the cut, unless
+			// the list that was read is identical.
+			if hasCutRead && slices.Equal(cut, existingCut.cut) {
+				cutListReference = &existingCut.reference
+			} else {
+				cutTagKeyHash, err := rc.getDeepTagKeyHash(ks, model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_DEEP_CUT, stopSet, nil)
+				if err != nil {
+					return err
+				}
+				keys, err := rc.getKeysForSortedList(ctx, cut)
+				if err != nil {
+					return err
+				}
+				storedCutListReference, err := rc.storeLookupResult(
+					ctx,
+					cutTagKeyHash,
+					model_core.NewPatchedMessage(
+						(&model_evaluation_cache_pb.LookupResultBuilder{}).
+							SetDeepCutKeys(
+								(&list_pb.ListBuilder[model_evaluation_pb.KeysView]{}).
+									SetElements(btree.BuildAll(keys.Message)).
+									Build(),
+							),
+						keys.Patcher,
+					),
+				)
+				if err != nil {
+					return err
+				}
+				decodableCutListReference := model_core.CopyDecodable(cutTagKeyHash, storedCutListReference)
+				cutListReference = &decodableCutListReference
+				frontierDeepEntriesWrittenTotal.WithLabelValues(keyLabel, stopSet.name, "Cut").Inc()
+			}
+		}
+
+		// Store the deep entry itself, referring to the lookup
+		// result containing the key's graphlet, its list of
+		// keys in the cut, its next finer entry, and the deep
+		// entries of units between the key and its cut.
+		var coveredDeepEntries model_core.PatchedMessage[[]btree.Node[model_core_pb.DecodableReferenceView, wellknown.EmptyView, struct{}], TMetadata]
+		if len(covered) > 0 {
+			coveredDeepEntries, err = rc.buildLookupResultReferences(ctx, covered)
+			if err != nil {
+				return err
+			}
+		}
+		tagKeyHash, err := rc.getDeepTagKeyHash(ks, model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_DEEP, stopSet, dependenciesHash[:])
+		if err != nil {
+			return err
+		}
+		addReference := func(patcher *model_core.ReferencePatcher[TMetadata], reference model_core.Decodable[TReference]) protorecord.Built[model_core_pb.DecodableReferenceView] {
+			return patcher.AddDecodableReference(
+				model_core.CopyDecodable(
+					reference,
+					model_core.CaptureExistingObject(rc.objectManager, reference.Value),
+				),
+			).Build()
+		}
+		lookupResultReference, err := rc.storeLookupResult(
+			ctx,
+			tagKeyHash,
+			model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_evaluation_cache_pb.LookupResultBuilder {
+				hitDeep := (&model_evaluation_cache_pb.LookupResult_HitDeepBuilder{}).
+					SetGraphletLookupResultReference(addReference(patcher, uvs.hitGraphletLookupResultReference))
+				if cutListReference != nil {
+					hitDeep.SetCutKeysLookupResultReference(addReference(patcher, *cutListReference))
+				}
+				if finerEntry != nil {
+					hitDeep.SetFinerDeepEntryReference(addReference(patcher, finerEntry.reference))
+				}
+				if len(coveredDeepEntries.Message) > 0 {
+					hitDeep.SetCoveredDeepEntries(
+						(&list_pb.ListBuilder[model_core_btree_pb.NodeView[model_core_pb.DecodableReferenceView, wellknown.EmptyView]]{}).
+							SetElements(btree.BuildAll(coveredDeepEntries.Message)).
+							Build(),
+					)
+					patcher.Merge(coveredDeepEntries.Patcher)
+				}
+				return (&model_evaluation_cache_pb.LookupResultBuilder{}).SetHitDeep(hitDeep.Build())
+			}),
+		)
+		if err != nil {
+			return err
+		}
+		height := lookupResultReference.GetHeight()
+		frontierDeepEntriesWrittenTotal.WithLabelValues(keyLabel, stopSet.name, "Entry").Inc()
+		if uncovered > 0 {
+			frontierDeepEntriesWrittenTotal.WithLabelValues(keyLabel, stopSet.name, "Uncovered").Add(float64(uncovered))
+		}
+		frontierDeepEntryHeight.WithLabelValues(keyLabel, stopSet.name).Observe(float64(height))
+
+		// Remember the entry, so that the cuts and deep entries
+		// of parents can continue from it and refer to it.
+		entry := deepEntry[TReference, TMetadata]{
+			cut:              cut,
+			reference:        model_core.CopyDecodable(tagKeyHash, lookupResultReference),
+			cutListReference: cutListReference,
+		}
+		rc.lock.Lock()
+		ks.setDeepEntry(stopSet, entry.cut, entry.reference, entry.cutListReference)
+		rc.uncoveredDeepEntryReferences += uint64(uncovered)
+		rc.maximumDeepEntryHeight = max(rc.maximumDeepEntryHeight, height)
+		rc.lock.Unlock()
+		finerEntry = &entry
+	}
+	return nil
 }
 
 // buildLookupResultReferences builds a B-tree containing a sorted list
@@ -615,165 +763,4 @@ func (rc *RecursiveComputer[TReference, TMetadata]) buildLookupResultReferences(
 		}
 	}
 	return builder.FinalizeList()
-}
-
-// uploadDeepEntries stores deep entries of a key that has been
-// evaluated and uploaded. Entries are written for every stop set,
-// except the one through which the value was obtained, and finer ones,
-// as the keys between those cuts were not evaluated.
-func (rc *RecursiveComputer[TReference, TMetadata]) uploadDeepEntries(ctx context.Context, ks *KeyState[TReference, TMetadata], vs valueState[TReference, TMetadata]) error {
-	stopSets := rc.getDeepStopSets(ks)
-	if len(stopSets) == 0 {
-		return nil
-	}
-	uvs, ok := vs.(*variableDependenciesUploadedValueState[TReference, TMetadata])
-	if !ok {
-		// Keys without variable dependencies, or that failed.
-		return nil
-	}
-	if uvs.deepStopSet != nil {
-		stopSets = stopSets[:slices.Index(stopSets, uvs.deepStopSet)]
-	}
-
-	// Write entries from fine to coarse, so that coarser entries
-	// can refer to finer entries of the same key, keeping them
-	// alive while lookups of the finer entries are skipped.
-	keyLabel := ks.getMetricsKeyLabel()
-	var finerEntries []model_core.Decodable[TReference]
-	for i := len(stopSets) - 1; i >= 0; i-- {
-		stopSet := stopSets[i]
-
-		// Compute the cut, and the lookup results of the keys
-		// up to the cut that the entry needs to keep alive.
-		cut, covered, outcome, err := rc.computeCut(ctx, ks, vs, stopSet)
-		if err != nil {
-			return err
-		}
-		covered = append(covered, finerEntries...)
-		rc.lock.RLock()
-		ok := outcome == cutComputed
-		if stopSet.isEmpty() {
-			// The cut of a whole-input entry consists of
-			// all overridden keys, so that it can be looked
-			// up without a list of keys. The walk above
-			// only gathers the lookup results to cover.
-			cut = rc.getSortedOverriddenKeysLocked()
-		}
-		var dependenciesHash [32]byte
-		if ok {
-			for _, ksDep := range cut {
-				if vsDep := ksDep.valueState; !vsDep.isEvaluated() || vsDep.getError() != nil || !vsDep.isVariableDependency() || (!stopSet.isEmpty() && !ksDep.keyMessage.isSet()) {
-					ok = false
-					break
-				}
-			}
-			ok = ok && len(cut) > 0
-		}
-		if ok {
-			dependenciesHash = computeDependenciesHash(cut)
-		}
-		var existingCut cutRead[TReference, TMetadata]
-		hasCutRead := false
-		if ks.keyStateEvaluation != nil {
-			existingCut, hasCutRead = ks.cutsRead[stopSet]
-		}
-		rc.lock.RUnlock()
-		if !ok {
-			frontierDeepEntriesWrittenTotal.WithLabelValues(keyLabel, stopSet.name, "CutUnavailable").Inc()
-			continue
-		}
-
-		var cutListReference *model_core.Decodable[TReference]
-		if !stopSet.isEmpty() {
-			// Store the list of keys in the cut, unless
-			// the list that was read is identical.
-			cutListReference = existingCut.reference
-			if !hasCutRead || !slices.Equal(cut, existingCut.cut) {
-				cutTagKeyHash, err := rc.getDeepTagKeyHash(ks, model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_DEEP_CUT, stopSet, nil)
-				if err != nil {
-					return err
-				}
-				keys, err := rc.getKeysForSortedList(ctx, cut)
-				if err != nil {
-					return err
-				}
-				storedCutListReference, err := rc.storeLookupResult(
-					ctx,
-					cutTagKeyHash,
-					model_core.NewPatchedMessage(
-						(&model_evaluation_cache_pb.LookupResultBuilder{}).
-							SetDeepCutKeys(
-								(&list_pb.ListBuilder[model_evaluation_pb.KeysView]{}).
-									SetElements(btree.BuildAll(keys.Message)).
-									Build(),
-							),
-						keys.Patcher,
-					),
-				)
-				if err != nil {
-					return err
-				}
-				decodableCutListReference := model_core.CopyDecodable(cutTagKeyHash, storedCutListReference)
-				cutListReference = &decodableCutListReference
-				frontierDeepEntriesWrittenTotal.WithLabelValues(keyLabel, stopSet.name, "Cut").Inc()
-			}
-		}
-
-		// Store the deep entry itself, referring to the lookup
-		// result containing the key's graphlet, and the lookup
-		// results it keeps alive.
-		var coveredLookupResults model_core.PatchedMessage[[]btree.Node[model_core_pb.DecodableReferenceView, wellknown.EmptyView, struct{}], TMetadata]
-		if len(covered) > 0 {
-			coveredLookupResults, err = rc.buildLookupResultReferences(ctx, covered)
-			if err != nil {
-				return err
-			}
-		}
-		tagKeyHash, err := rc.getDeepTagKeyHash(ks, model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_DEEP, stopSet, dependenciesHash[:])
-		if err != nil {
-			return err
-		}
-		lookupResultReference, err := rc.storeLookupResult(
-			ctx,
-			tagKeyHash,
-			model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_evaluation_cache_pb.LookupResultBuilder {
-				hitDeep := (&model_evaluation_cache_pb.LookupResult_HitDeepBuilder{}).
-					SetGraphletLookupResultReference(
-						patcher.AddDecodableReference(
-							model_core.CopyDecodable(
-								uvs.hitGraphletLookupResultReference,
-								model_core.CaptureExistingObject(rc.objectManager, uvs.hitGraphletLookupResultReference.Value),
-							),
-						).Build(),
-					)
-				if len(coveredLookupResults.Message) > 0 {
-					hitDeep.SetCoveredLookupResults(
-						(&list_pb.ListBuilder[model_core_btree_pb.NodeView[model_core_pb.DecodableReferenceView, wellknown.EmptyView]]{}).
-							SetElements(btree.BuildAll(coveredLookupResults.Message)).
-							Build(),
-					)
-					patcher.Merge(coveredLookupResults.Patcher)
-				}
-				return (&model_evaluation_cache_pb.LookupResultBuilder{}).SetHitDeep(hitDeep.Build())
-			}),
-		)
-		if err != nil {
-			return err
-		}
-		frontierDeepEntriesWrittenTotal.WithLabelValues(keyLabel, stopSet.name, "Entry").Inc()
-		frontierDeepEntryCoveredLookupResults.WithLabelValues(keyLabel, stopSet.name).Observe(float64(len(covered)))
-
-		// Remember the entry, so that the cuts and deep entries
-		// of parents can continue from it.
-		entry := deepEntry[TReference, TMetadata]{
-			cut:              cut,
-			reference:        model_core.CopyDecodable(tagKeyHash, lookupResultReference),
-			cutListReference: cutListReference,
-		}
-		finerEntries = append(finerEntries, entry.references()...)
-		rc.lock.Lock()
-		ks.setDeepEntry(stopSet, entry.cut, entry.reference, entry.cutListReference)
-		rc.lock.Unlock()
-	}
-	return nil
 }

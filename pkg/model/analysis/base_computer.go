@@ -194,7 +194,12 @@ func (c *baseComputer[TReference, TMetadata]) newValueEncodingOptionsFactory(e v
 	// using the same parameters as files, so that they can share
 	// data with files.
 	fileCreationParameters, ok := e.GetFileCreationParametersObject(&model_analysis_pb.FileCreationParameters_KeyBuilder{})
-	if !ok {
+	if !ok || starlarkValueEncoders == nil {
+		// Callers obtain the Starlark value encoders before
+		// calling this function, and pass nil if they are not
+		// available yet. They may become available
+		// independently of the file creation parameters, e.g.
+		// when evaluation is fanned out across builders.
 		return nil, evaluation.ErrMissingDependency
 	}
 	return &valueEncodingOptionsFactory[TReference, TMetadata]{

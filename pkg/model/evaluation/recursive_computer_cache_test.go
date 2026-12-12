@@ -75,16 +75,74 @@ type cacheTestStorage struct {
 	// If set, called without the lock held after a tag has been
 	// resolved successfully.
 	afterResolveTag func(keyHash [sha256.Size]byte)
+
+	// The decoding parameters with which objects were encoded by
+	// the keyed encoder, indexed by the SHA-256 hash of their
+	// encoded payload. Only LookupResult messages are encoded with
+	// the keyed encoder. This permits tests to decode the objects
+	// that tags refer to (see getLookupResultKind()).
+	keyedDecodingParameters map[[sha256.Size]byte][]byte
 }
 
 func newCacheTestStorage() *cacheTestStorage {
 	return &cacheTestStorage{
-		objects: map[object.LocalReference]*object.Contents{},
-		tags:    map[[sha256.Size]byte]object.LocalReference{},
+		objects:                 map[object.LocalReference]*object.Contents{},
+		tags:                    map[[sha256.Size]byte]object.LocalReference{},
+		keyedDecodingParameters: map[[sha256.Size]byte][]byte{},
 
 		tagResolvesFoundByKey: map[[sha256.Size]byte]int{},
 		readFailures:          map[object.LocalReference]int{},
 	}
+}
+
+// clone returns a copy of the storage, so that two builds can start
+// from the same state.
+func (s *cacheTestStorage) clone() *cacheTestStorage {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	c := newCacheTestStorage()
+	for reference, contents := range s.objects {
+		c.objects[reference] = contents
+	}
+	for keyHash, reference := range s.tags {
+		c.tags[keyHash] = reference
+	}
+	for payloadHash, parameters := range s.keyedDecodingParameters {
+		c.keyedDecodingParameters[payloadHash] = parameters
+	}
+	return c
+}
+
+// recordingKeyedEncoder is a KeyedBinaryEncoder that records the
+// decoding parameters of every object it encodes in a
+// cacheTestStorage.
+type recordingKeyedEncoder struct {
+	model_encoding.KeyedBinaryEncoder
+	storage *cacheTestStorage
+}
+
+func (e recordingKeyedEncoder) EncodeBinary(buf []byte, offset int, parameters []byte) ([]byte, error) {
+	encoded, err := e.KeyedBinaryEncoder.EncodeBinary(buf, offset, parameters)
+	if err == nil {
+		e.storage.lock.Lock()
+		e.storage.keyedDecodingParameters[sha256.Sum256(encoded[offset:])] = slices.Clone(parameters)
+		e.storage.lock.Unlock()
+	}
+	return encoded, err
+}
+
+// getKeyedDecodingParameters returns the decoding parameters of an
+// object that was encoded by the keyed encoder. False is returned if
+// the object does not exist, or was encoded by another encoder.
+func (s *cacheTestStorage) getKeyedDecodingParameters(reference object.LocalReference) ([]byte, bool) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	contents, ok := s.objects[reference]
+	if !ok {
+		return nil, false
+	}
+	parameters, ok := s.keyedDecodingParameters[sha256.Sum256(contents.GetPayload())]
+	return parameters, ok
 }
 
 type cacheTestMetadata struct{}
@@ -206,6 +264,9 @@ func (s *cacheTestStorage) copyFrom(other *cacheTestStorage) {
 	for keyHash, reference := range other.tags {
 		s.tags[keyHash] = reference
 	}
+	for payloadHash, parameters := range other.keyedDecodingParameters {
+		s.keyedDecodingParameters[payloadHash] = parameters
+	}
 }
 
 func (s *cacheTestStorage) UpdateTag(ctx context.Context, keyHash [sha256.Size]byte, reference object.LocalReference) error {
@@ -306,6 +367,10 @@ func (c *cacheTestComputer) ComputeValue(ctx context.Context, key model_core.Top
 		n = uint32(k.Value)
 	case *wrapperspb.UInt64Value:
 		n = uint32(k.Value)
+	case *wrapperspb.Int32Value:
+		n = uint32(k.Value)
+	case *wrapperspb.DoubleValue:
+		n = uint32(k.Value)
 	default:
 		panic("unexpected key type")
 	}
@@ -367,9 +432,6 @@ type cacheTestHarness struct {
 
 	// The frontier to use during the next build, if any.
 	frontier *model_evaluation.Frontier
-	// If set, the root key is marked as being requested, meaning
-	// that it has the deep entries of requested keys.
-	markRootRequested bool
 
 	// If set, called by build() after evaluation completes and
 	// before results are uploaded.
@@ -380,6 +442,10 @@ type cacheTestHarness struct {
 	// If set, the router of units of fan-out.
 	fanOutRouter model_evaluation.FanOutRouter
 
+	// If set, the name of the probe key of the next build.
+	// Otherwise, every build uses a different one.
+	probeName string
+
 	// If set, called by build() after results are uploaded.
 	afterUpload func(recursiveComputer *model_evaluation.RecursiveComputer[object.LocalReference, model_core.ReferenceMetadata])
 }
@@ -387,15 +453,23 @@ type cacheTestHarness struct {
 const cacheTestIndirectionMaximumAge = time.Hour
 
 func newCacheTestHarness(t *testing.T) *cacheTestHarness {
-	storage := newCacheTestStorage()
+	return newCacheTestHarnessWithStorage(t, newCacheTestStorage())
+}
+
+// newCacheTestHarnessWithStorage creates a harness that uses existing
+// storage, such as a copy of the storage of another harness.
+func newCacheTestHarnessWithStorage(t *testing.T, storage *cacheTestStorage) *cacheTestHarness {
 	cacheDeterministicEncoder := util.Must(model_encoding.NewEncryptingDeterministicBinaryEncoder(
 		bytes.Repeat([]byte{0x42}, 32),
 		nil,
 	))
-	cacheKeyedEncoder := util.Must(model_encoding.NewEncryptingKeyedBinaryEncoder(
-		bytes.Repeat([]byte{0x43}, 32),
-		nil,
-	))
+	cacheKeyedEncoder := model_encoding.KeyedBinaryEncoder(recordingKeyedEncoder{
+		KeyedBinaryEncoder: util.Must(model_encoding.NewEncryptingKeyedBinaryEncoder(
+			bytes.Repeat([]byte{0x43}, 32),
+			nil,
+		)),
+		storage: storage,
+	})
 	return &cacheTestHarness{
 		maximumHoistedDependenciesCount: math.MaxInt,
 		chunkingParameters:              testChunkingParameters,
@@ -448,17 +522,22 @@ const cacheTestFrontierKeyBase = 1 << 24
 var cacheTestFrontier = model_evaluation.NewFrontier([]model_evaluation.FrontierTier{{
 	Name:     "test",
 	KeyTypes: []string{"google.protobuf.Int64Value"},
-}}, nil)
+}})
 
 // cacheTestDeepFrontierKeyBase is the lowest key number for which
 // keys are encoded as google.protobuf.UInt64Value. This permits tests
 // to declare these keys as being part of a second tier of the frontier.
 const cacheTestDeepFrontierKeyBase = 2 << 24
 
-// cacheTestDeepFrontier is a frontier consisting of two tiers. Keys in
-// the "high" tier have deep entries that stop at the "low" tier.
-// Requested keys have a whole-build entry, and deep entries that stop
-// at the "low" tier, and at both tiers.
+// cacheTestTopKeyBase is the lowest key number for which keys are
+// encoded as google.protobuf.Int32Value. This permits tests to declare
+// these keys as being part of a third tier of the frontier.
+const cacheTestTopKeyBase = 3 << 24
+
+// cacheTestDeepFrontier is a frontier consisting of three tiers. Keys
+// in the "high" tier have deep entries that stop at the "low" tier.
+// Keys in the "top" tier have a whole-build entry, and deep entries
+// that stop at the "low" tier, and at both lower tiers.
 var cacheTestDeepFrontier = model_evaluation.NewFrontier(
 	[]model_evaluation.FrontierTier{
 		{
@@ -466,15 +545,30 @@ var cacheTestDeepFrontier = model_evaluation.NewFrontier(
 			KeyTypes: []string{"google.protobuf.Int64Value"},
 		},
 		{
-			Name:        "high",
-			KeyTypes:    []string{"google.protobuf.UInt64Value"},
-			DeepStopSet: []string{"low"},
+			Name:         "high",
+			KeyTypes:     []string{"google.protobuf.UInt64Value"},
+			DeepStopSets: [][]string{{"low"}},
+		},
+		{
+			Name:         "top",
+			KeyTypes:     []string{"google.protobuf.Int32Value"},
+			DeepStopSets: [][]string{{}, {"low"}, {"low", "high"}},
 		},
 	},
-	[][]string{{}, {"low"}, {"low", "high"}},
 )
 
+// cacheTestSourceKeyBase is the lowest key number for which keys are
+// encoded as google.protobuf.DoubleValue. This permits tests to
+// declare these keys as being part of a fourth tier of the frontier.
+const cacheTestSourceKeyBase = 4 << 24
+
 func cacheTestKeyMessage(n uint32) proto.Message {
+	if n >= cacheTestSourceKeyBase {
+		return &wrapperspb.DoubleValue{Value: float64(n)}
+	}
+	if n >= cacheTestTopKeyBase {
+		return &wrapperspb.Int32Value{Value: int32(n)}
+	}
 	if n >= cacheTestDeepFrontierKeyBase {
 		return &wrapperspb.UInt64Value{Value: uint64(n)}
 	}
@@ -543,18 +637,12 @@ func (h *cacheTestHarness) startBuild(
 	}
 	recursiveComputer, queues := h.newRecursiveComputer(t, computer, overrides)
 
-	if h.markRootRequested {
-		rootKeyState, err := recursiveComputer.GetOrCreateKeyState(cacheTestKey(root))
-		require.NoError(t, err)
-		recursiveComputer.MarkRequestedKey(rootKeyState)
-	}
-
 	h.builds++
 	probeKeyState, err := recursiveComputer.GetOrCreateKeyState(
 		util.Must(
 			marshalTestTopLevelAny(
 				model_core.NewSimpleTopLevelMessage[object.LocalReference, proto.Message](
-					&wrapperspb.StringValue{Value: fmt.Sprintf("probe-%d", h.builds)},
+					&wrapperspb.StringValue{Value: h.getProbeName()},
 				),
 			),
 		),
@@ -1702,7 +1790,9 @@ func TestRecursiveComputerCacheSettledDependencies(t *testing.T) {
 		// D returns zero and depends on F, which returns a
 		// larger value and depends on A. Without a frontier, D
 		// nests F, and subsequently A. If F is part of the
-		// frontier, D must hoist it. A remains hoisted by F.
+		// frontier, D must hoist it. A remains hoisted by F, but
+		// is not part of the outcomes of D, as those stop at
+		// units of fan-out.
 		const keyF = cacheTestFrontierKeyBase + 1
 		functions := map[uint32]func(get func(uint32) (uint32, bool)) (uint32, bool){
 			keyD: constant(0, keyF),
@@ -1713,7 +1803,7 @@ func TestRecursiveComputerCacheSettledDependencies(t *testing.T) {
 		require.Empty(t, getHoistedKeys(t, math.MaxInt, functions, overrides, keyF, keyA))
 		frontier = cacheTestFrontier
 		defer func() { frontier = nil }()
-		require.Equal(t, []uint32{keyF, keyA}, getHoistedKeys(t, math.MaxInt, functions, overrides, keyF, keyA))
+		require.Equal(t, []uint32{keyF}, getHoistedKeys(t, math.MaxInt, functions, overrides, keyF, keyA))
 	})
 
 	t.Run("FrontierKeyNeverSettledThrough", func(t *testing.T) {
@@ -1915,12 +2005,13 @@ func TestRecursiveComputerConcurrentUploadAndGetEvaluations(t *testing.T) {
 func TestRecursiveComputerCacheDeepEntries(t *testing.T) {
 	ctx := context.Background()
 
-	// R is requested and depends on override C and on H, which is
-	// part of the "high" tier. H depends on X, which is not part of
+	// R is part of the "top" tier and depends on override C and on
+	// H, which is part of the "high" tier. H depends on X, which is not part of
 	// the frontier and depends on L1 and L2, which are part of the
 	// "low" tier. L1 and L2 depend on overrides A and B.
 	const keyA, keyB, keyC = 1, 2, 3
-	const keyR, keyX = 100, 101
+	const keyX = 101
+	const keyR = cacheTestTopKeyBase + 1
 	const keyL1, keyL2 = cacheTestFrontierKeyBase + 1, cacheTestFrontierKeyBase + 2
 	const keyH = cacheTestDeepFrontierKeyBase + 1
 	functions := map[uint32]func(get func(uint32) (uint32, bool)) (uint32, bool){
@@ -1950,7 +2041,6 @@ func TestRecursiveComputerCacheDeepEntries(t *testing.T) {
 	}
 	h := newCacheTestHarness(t)
 	h.frontier = cacheTestDeepFrontier
-	h.markRootRequested = true
 
 	// build performs a build, returning the value of R, the keys
 	// that were evaluated, and the number of tags that were
@@ -1969,7 +2059,7 @@ func TestRecursiveComputerCacheDeepEntries(t *testing.T) {
 	// The initial build computes everything.
 	value, evaluations, _ := build(5, 1, 1000)
 	require.Equal(t, uint32(1000+10*(5+1)), value)
-	require.Equal(t, []uint32{keyR, keyX, keyL1, keyL2, keyH}, evaluations)
+	require.Equal(t, []uint32{keyX, keyL1, keyL2, keyH, keyR}, evaluations)
 
 	// Building with identical inputs obtains a hit on the
 	// whole-build entry, which is keyed by the values of the
@@ -2005,5 +2095,137 @@ func TestRecursiveComputerCacheDeepEntries(t *testing.T) {
 	// recomputed, and results are correct.
 	value, evaluations, _ = build(7, 1, 1000)
 	require.Equal(t, uint32(1000+10*(7+1)), value)
-	require.Equal(t, []uint32{keyR, keyX, keyL1, keyH}, evaluations)
+	require.Equal(t, []uint32{keyX, keyL1, keyH, keyR}, evaluations)
+}
+
+// TestRecursiveComputerCacheDeepEntriesStoredTags tests that the tags
+// stored by a build do not depend on which deep entries happened to
+// yield a hit. For pairs of inputs, it compares the tags written by a
+// cold build of the second inputs against a build of the second inputs
+// that follows a build of the first inputs, during which some keys
+// obtain hits on their deep entries and others don't. No tag of the
+// cold build may be missing, and no tag may be written that the cold
+// build did not write.
+func TestRecursiveComputerCacheDeepEntriesStoredTags(t *testing.T) {
+	ctx := context.Background()
+
+	const keyA, keyB, keyC, keyD, keyE, keyF, keyG = 1, 2, 3, 4, 5, 6, 7
+	const keyX, keyY = 102, 103
+	const keyR = cacheTestTopKeyBase + 1
+	const keyL1, keyL2, keyL3, keyL4 = cacheTestFrontierKeyBase + 1, cacheTestFrontierKeyBase + 2, cacheTestFrontierKeyBase + 3, cacheTestFrontierKeyBase + 4
+	const keyH1, keyH2, keyH3 = cacheTestDeepFrontierKeyBase + 1, cacheTestDeepFrontierKeyBase + 2, cacheTestDeepFrontierKeyBase + 3
+	sum := func(f func(v ...uint32) uint32, dependencies ...uint32) func(get func(uint32) (uint32, bool)) (uint32, bool) {
+		return func(get func(uint32) (uint32, bool)) (uint32, bool) {
+			values := make([]uint32, 0, len(dependencies))
+			ok := true
+			for _, dependency := range dependencies {
+				v, okDependency := get(dependency)
+				values = append(values, v)
+				ok = ok && okDependency
+			}
+			return f(values...), ok
+		}
+	}
+	// R, which is part of the "top" tier, depends on Q. Q has a
+	// graph containing tiers "low" (L*) and "high" (H*), keys in
+	// "low" and "high" depending on keys in the same tier, and keys
+	// that are not part of the frontier (X, Y) in between. Q is
+	// either part of the "top" tier itself, or not part of the
+	// frontier.
+	getFunctions := func(keyQ uint32) map[uint32]func(get func(uint32) (uint32, bool)) (uint32, bool) {
+		return map[uint32]func(get func(uint32) (uint32, bool)) (uint32, bool){
+			keyL1: sum(func(v ...uint32) uint32 { return v[0] }, keyA),
+			keyL2: sum(func(v ...uint32) uint32 { return v[0] % 2 }, keyB),
+			keyL4: sum(func(v ...uint32) uint32 { return v[0] / 2 }, keyD),
+			keyL3: sum(func(v ...uint32) uint32 { return v[0] + v[1]%3 }, keyL4, keyC),
+			keyX:  sum(func(v ...uint32) uint32 { return v[0] + v[1] }, keyL1, keyL2),
+			keyY:  sum(func(v ...uint32) uint32 { return 2 * v[0] }, keyL3),
+			keyH1: sum(func(v ...uint32) uint32 { return 10 * v[0] }, keyX),
+			keyH2: sum(func(v ...uint32) uint32 { return v[0] + v[1] }, keyH1, keyY),
+			keyH3: sum(func(v ...uint32) uint32 { return v[0] + v[1]%2 }, keyY, keyE),
+			keyQ:  sum(func(v ...uint32) uint32 { return v[0] + 1000*v[1] + 100000*v[2] }, keyH2, keyH3, keyF),
+			keyR:  sum(func(v ...uint32) uint32 { return (v[0] + v[1]) % 7 }, keyQ, keyG),
+		}
+	}
+
+	type inputs [7]uint32
+	overrides := func(in inputs) map[uint32]uint32 {
+		m := map[uint32]uint32{}
+		for i, v := range in {
+			m[uint32(i+1)] = v
+		}
+		return m
+	}
+	target := inputs{5, 1, 1, 8, 1, 3, 4}
+	priors := map[string]inputs{
+		// Every deep entry of the requested key misses, while
+		// the keys in the "high" tier hit theirs.
+		"OnlyRequestedKeyChanges": {5, 1, 1, 8, 1, 4, 4},
+		// The requested key hits its deep entry that stops at
+		// the "low" tier.
+		"LowTierUnchanged": {5, 3, 1, 8, 1, 3, 4},
+		// The requested key hits its deep entry that stops at
+		// both tiers, while H1 misses its own.
+		"HighTierUnchanged": {6, 0, 1, 8, 1, 3, 4},
+		// L3 is unchanged, while C is not.
+		"LowChainUnchanged": {5, 1, 4, 8, 1, 3, 4},
+		// H3 is unchanged, while E is not.
+		"HighKeyUnchanged":      {5, 1, 1, 8, 3, 3, 4},
+		"OverrideOfRootChanges": {5, 1, 1, 8, 1, 3, 5},
+		"EverythingChanges":     {7, 2, 2, 10, 2, 5, 6},
+	}
+
+	for name, keyQ := range map[string]uint32{
+		"OneTopKey":     101,
+		"NestedTopKeys": cacheTestTopKeyBase + 2,
+	} {
+		functions := getFunctions(keyQ)
+		run := func(prior *inputs) (map[[sha256.Size]byte]struct{}, map[[sha256.Size]byte]struct{}) {
+			h := newCacheTestHarness(t)
+			h.frontier = cacheTestDeepFrontier
+			h.probeName = "probe"
+			if prior != nil {
+				h.build(ctx, t, functions, overrides(*prior), keyR)
+			}
+			h.storage.updatedTags = map[[sha256.Size]byte]struct{}{}
+			h.build(ctx, t, functions, overrides(target), keyR)
+			stored := map[[sha256.Size]byte]struct{}{}
+			for keyHash := range h.storage.tags {
+				stored[keyHash] = struct{}{}
+			}
+			return h.storage.updatedTags, stored
+		}
+
+		t.Run(name, func(t *testing.T) {
+			cold, _ := run(nil)
+			coldAgain, _ := run(nil)
+			require.Equal(t, cold, coldAgain, "Cold builds store different tags")
+
+			for priorName, prior := range priors {
+				t.Run(priorName, func(t *testing.T) {
+					written, stored := run(&prior)
+					missing, extra := 0, 0
+					for keyHash := range cold {
+						if _, ok := stored[keyHash]; !ok {
+							missing++
+						}
+					}
+					for keyHash := range written {
+						if _, ok := cold[keyHash]; !ok {
+							extra++
+						}
+					}
+					require.Equal(t, 0, missing, "%d of %d tags of a cold build are missing", missing, len(cold))
+					require.Equal(t, 0, extra, "%d tags are written that a cold build does not write", extra)
+				})
+			}
+		})
+	}
+}
+
+func (h *cacheTestHarness) getProbeName() string {
+	if h.probeName != "" {
+		return h.probeName
+	}
+	return fmt.Sprintf("probe-%d", h.builds)
 }

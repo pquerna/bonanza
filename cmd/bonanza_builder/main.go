@@ -195,6 +195,16 @@ func main() {
 		keyRegistry := util.Must(reflection.NewRegistry(model_analysis_pb.AnalysisFileDescriptor))
 
 		bzlFileBuiltins, buildFileBuiltins := model_starlark.GetBuiltins[buffered.Reference, *model_core.LeakCheckingReferenceMetadata[buffered.ReferenceMetadata]]()
+		executionClient := model_executewithstorage.NewClient(
+			remoteexecution.NewProtoClient[*model_executewithstorage_pb.ActionBuilder, model_executewithstorage_pb.EventView, model_executewithstorage_pb.ResultView](
+				remoteexecution.NewRemoteClient(
+					remoteexecution_pb.NewExecutionClient(executionGRPCClient),
+					executionClientPrivateKey,
+					executionClientCertificateChain,
+				),
+				(model_executewithstorage_pb.ActionView{}).Type(),
+			),
+		)
 		client, err := remoteworker.NewClient(
 			remoteWorkerClient,
 			remoteworker.NewProtoExecutor(
@@ -203,16 +213,7 @@ func main() {
 						objectDownloader,
 						model_analysis.NewBaseComputerFactory[buffered.Reference, *model_core.LeakCheckingReferenceMetadata[buffered.ReferenceMetadata]](
 							filePool,
-							model_executewithstorage.NewClient(
-								remoteexecution.NewProtoClient[*model_executewithstorage_pb.ActionBuilder, model_executewithstorage_pb.EventView, model_executewithstorage_pb.ResultView](
-									remoteexecution.NewRemoteClient(
-										remoteexecution_pb.NewExecutionClient(executionGRPCClient),
-										executionClientPrivateKey,
-										executionClientCertificateChain,
-									),
-									(model_executewithstorage_pb.ActionView{}).Type(),
-								),
-							),
+							executionClient,
 							bzlFileBuiltins,
 							buildFileBuiltins,
 							semaphore.NewWeighted(configuration.GetObjectStoreConcurrency()),
@@ -234,6 +235,9 @@ func main() {
 						binaryEncoderFactory,
 						clock.SystemClock,
 						keyRegistry,
+						// PROTOTYPE: used to submit
+						// fan-out tasks to builders.
+						executionClient,
 					),
 				),
 			),

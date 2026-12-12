@@ -110,6 +110,11 @@ type RecursiveComputerStatistics struct {
 	// PROTOTYPE: number of keys that wait for another builder to
 	// evaluate them (fan-out).
 	WaitingKeys uint64
+	// PROTOTYPE: number of deep entries of units that deep entries
+	// written do not refer to, as they are too tall.
+	UncoveredDeepEntryReferences uint64
+	// PROTOTYPE: largest height of a deep entry written.
+	MaximumDeepEntryHeight int
 }
 
 // GetStatistics returns counters on the number of keys that the
@@ -126,6 +131,9 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetStatistics() RecursiveCom
 		EvaluatedKeys:   rc.evaluatedKeys.count + rc.uploadingKeys.count,
 		CompletedKeys:   rc.completedKeysCount,
 		WaitingKeys:     rc.waitingKeys.count,
+
+		UncoveredDeepEntryReferences: rc.uncoveredDeepEntryReferences,
+		MaximumDeepEntryHeight:       rc.maximumDeepEntryHeight,
 	}
 }
 

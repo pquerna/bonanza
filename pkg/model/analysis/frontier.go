@@ -15,8 +15,8 @@ import (
 // hash is part of ActionTagKeyData.
 //
 // Tiers are listed from the bottom of the build graph to the top. Keys
-// in every tier but the source tier have a deep entry, whose cut stops
-// at the tiers listed in DeepStopSet. The deep entries of cached source
+// in every tier but the source tier have deep entries, whose cuts stop
+// at the tiers listed in DeepStopSets. The deep entries of cached source
 // keys of frontier-set.md are left out, as SourceTree keys narrowing
 // directories are still looked up (f6-design.md §4.6), making a deep
 // entry for them as costly as the graphlet lookup it would replace.
@@ -51,8 +51,8 @@ var frontierTiers = []evaluation.FrontierTier{
 		},
 	},
 	{
-		Name:        "repo",
-		DeepStopSet: []string{"source"},
+		Name:         "repo",
+		DeepStopSets: [][]string{{"source"}},
 		KeyTypes: []string{
 			"bonanza.model.analysis.ModuleExtensionRepos.Key",
 			"bonanza.model.analysis.PackagesAtAndBelow.Key",
@@ -60,16 +60,16 @@ var frontierTiers = []evaluation.FrontierTier{
 		},
 	},
 	{
-		Name:        "loading",
-		DeepStopSet: []string{"source", "repo"},
+		Name:         "loading",
+		DeepStopSets: [][]string{{"source", "repo"}},
 		KeyTypes: []string{
 			"bonanza.model.analysis.Package.Key",
 			"bonanza.model.analysis.CompiledBzlFile.Key",
 		},
 	},
 	{
-		Name:        "analysis",
-		DeepStopSet: []string{"source", "repo", "loading"},
+		Name:         "analysis",
+		DeepStopSets: [][]string{{"source", "repo", "loading"}},
 		KeyTypes: []string{
 			"bonanza.model.analysis.ConfiguredTarget.Key",
 			"bonanza.model.analysis.TargetProvider.Key",
@@ -77,45 +77,54 @@ var frontierTiers = []evaluation.FrontierTier{
 		},
 	},
 	{
-		Name:        "execution",
-		DeepStopSet: []string{"source", "repo", "loading", "analysis", "execution"},
+		Name:         "execution",
+		DeepStopSets: [][]string{{"source", "repo", "loading", "analysis", "execution"}},
 		KeyTypes: []string{
 			"bonanza.model.analysis.TargetActionResult.Key",
 			"bonanza.model.analysis.FilesRoot.Key",
 		},
 	},
 	{
-		// PROTOTYPE: fan-out units that are not part of G
+		// PROTOTYPE: units of fan-out that are not part of G
 		// (fanout-design.md §5.2, frontier-set.md §3).
 		// BuildResult depends on one TargetCompletion per
 		// requested target, so without it, the root of a large
 		// build would hold the private keys of every target.
-		// These keys only have a whole-input entry.
-		Name: "completion",
+		// These keys have one deep entry, whose cut stops at the
+		// same tiers as those of the execution tier, so that
+		// both share a StopSet.
+		Name:         "completion",
+		DeepStopSets: [][]string{{"source", "repo", "loading", "analysis", "execution"}},
 		KeyTypes: []string{
 			"bonanza.model.analysis.TargetCompletion.Key",
 		},
 	},
-}
-
-// requestedKeyStopSets are the stop sets of the deep entries of
-// requested keys, ordered from coarse to fine. The empty stop set is
-// the whole-build entry: its cut consists of the overridden keys.
-var requestedKeyStopSets = [][]string{
-	{},
-	{"source"},
-	{"source", "repo"},
-	{"source", "repo", "loading"},
-	{"source", "repo", "loading", "analysis", "execution"},
+	{
+		// Keys that clients request: the results of builds and
+		// queries. These have deep entries for every tier,
+		// ordered from coarse to fine. The empty stop set is
+		// the whole-build entry: its cut consists of the
+		// overridden keys.
+		Name: "top",
+		DeepStopSets: [][]string{
+			{},
+			{"source"},
+			{"source", "repo"},
+			{"source", "repo", "loading"},
+			{"source", "repo", "loading", "analysis", "execution"},
+		},
+		KeyTypes: []string{
+			"bonanza.model.analysis.BuildResult.Key",
+			"bonanza.model.analysis.QueryResult.Key",
+		},
+	},
 }
 
 // Frontier is the global frontier set. It can be disabled by setting
 // BONANZA_PROTO_FRONTIER=0 in the builder's environment, which yields
 // tag keys and graphlets identical to the ones of builders without
 // this prototype. Setting BONANZA_PROTO_FRONTIER=nodeep only disables
-// deep entries. Setting BONANZA_PROTO_FRONTIER=nowholeinput disables
-// the whole-input entries of keys that are not requested, and lets
-// outcomes include keys below frontier keys (fanout-design.md §3.2).
+// deep entries.
 var Frontier = newFrontier()
 
 func newFrontier() *evaluation.Frontier {
@@ -125,13 +134,11 @@ func newFrontier() *evaluation.Frontier {
 	case "nodeep":
 		tiers := slices.Clone(frontierTiers)
 		for i := range tiers {
-			tiers[i].DeepStopSet = nil
+			tiers[i].DeepStopSets = nil
 		}
-		return evaluation.NewFrontier(tiers, nil)
-	case "nowholeinput":
-		return evaluation.NewFrontier(frontierTiers, requestedKeyStopSets)
+		return evaluation.NewFrontier(tiers)
 	default:
-		return evaluation.NewFrontier(frontierTiers, requestedKeyStopSets).WithWholeInputEntries()
+		return evaluation.NewFrontier(frontierTiers)
 	}
 }
 

@@ -3,6 +3,8 @@ package evaluation
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"bonanza.build/pkg/crypto"
 	model_core "bonanza.build/pkg/model/core"
 	model_core_pb "bonanza.build/pkg/proto/model/core"
 	"bonanza.build/pkg/storage/object"
@@ -141,10 +144,26 @@ type FanOutBatch[TReference any] struct {
 	// The keys of the units to evaluate.
 	Keys []model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference]
 	// Units that other tasks failed to evaluate.
-	FailedKeys map[object.LocalReference]error
+	FailedKeys map[object.LocalReference]FanOutFailedKey[TReference]
 	// Units that the task evaluates itself, as opposed to
 	// returning them as needed keys.
-	LocalKeys map[object.LocalReference]struct{}
+	LocalKeys map[object.LocalReference]model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference]
+}
+
+// FanOutFailedKey is a unit that another task failed to evaluate.
+type FanOutFailedKey[TReference any] struct {
+	Key model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference]
+	Err error
+}
+
+// getFailedKeyErrors returns the errors of failed units, indexed by
+// key reference.
+func getFailedKeyErrors[TReference any](failedKeys map[object.LocalReference]FanOutFailedKey[TReference]) map[object.LocalReference]error {
+	errs := make(map[object.LocalReference]error, len(failedKeys))
+	for keyReference, failedKey := range failedKeys {
+		errs[keyReference] = failedKey.Err
+	}
+	return errs
 }
 
 // FanOutBatchResult is the result of running a task.
@@ -189,14 +208,19 @@ type fanOutTask[TReference object.BasicReference, TMetadata model_core.Reference
 	// this task.
 	rootWaiters []*KeyState[TReference, TMetadata]
 
-	failedKeys map[object.LocalReference]error
-	localKeys  map[object.LocalReference]struct{}
+	failedKeys map[object.LocalReference]FanOutFailedKey[TReference]
+	localKeys  map[object.LocalReference]model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference]
+
+	// If set, the unit is evaluated in a batch of its own. This is
+	// the case after a batch containing it failed, so that the
+	// failure can be attributed to the right unit.
+	solo bool
 }
 
-// fanOutTaskResult is the result of a run of a task, as sent from the
-// goroutine running the task to the coordinator.
+// fanOutTaskResult is the result of a run of a batch of units, as sent
+// from the goroutine running the batch to the coordinator.
 type fanOutTaskResult[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
-	task   *fanOutTask[TReference, TMetadata]
+	tasks  []*fanOutTask[TReference, TMetadata]
 	result FanOutBatchResult[TReference]
 	err    error
 }
@@ -205,40 +229,54 @@ type fanOutTaskResult[TReference object.BasicReference, TMetadata model_core.Ref
 type FanOutCoordinatorStatistics struct {
 	// Number of units for which tasks were created.
 	Tasks uint64
-	// Number of runs of tasks, including runs that ended with
-	// "needs these units".
+	// Number of runs of batches, including runs that ended with
+	// "needs these units". Every run is one action.
 	TaskRuns uint64
+	// Number of runs of units, summed over all batches.
+	UnitRuns uint64
 }
 
 // FanOutCoordinator coordinates a build whose evaluation is fanned out.
 type FanOutCoordinator[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
-	rc     *RecursiveComputer[TReference, TMetadata]
-	runner FanOutBatchRunner[TReference]
-	slots  chan struct{}
+	rc               *RecursiveComputer[TReference, TMetadata]
+	runner           FanOutBatchRunner[TReference]
+	concurrency      int
+	maximumBatchSize int
 
 	results chan fanOutTaskResult[TReference, TMetadata]
 	tasks   map[object.LocalReference]*fanOutTask[TReference, TMetadata]
+	// Units that are ready to run, in the order in which they
+	// became ready.
+	ready []*fanOutTask[TReference, TMetadata]
 	// Keys of the coordinator's RecursiveComputer for which a task
 	// has been looked up.
 	rootWaiting map[*KeyState[TReference, TMetadata]]struct{}
-	running     int
+	// Number of batches that are running.
+	running int
 
 	statisticsLock sync.Mutex
 	statistics     FanOutCoordinatorStatistics
 }
 
 // NewFanOutCoordinator creates a coordinator for a build that is
-// evaluated by a given RecursiveComputer. Tasks are run by a runner,
-// with at most a given number of tasks running at the same time.
-func NewFanOutCoordinator[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](rc *RecursiveComputer[TReference, TMetadata], runner FanOutBatchRunner[TReference], concurrency int) *FanOutCoordinator[TReference, TMetadata] {
+// evaluated by a given RecursiveComputer. Units are run by a runner,
+// with at most a given number of batches running at the same time.
+//
+// Units that are ready to run at the same time are grouped into
+// batches of at most maximumBatchSize units by route hash
+// (fanout-design.md §6.2): a batch only contains units whose route
+// hashes are equal modulo the concurrency, so that units with the same
+// route hash tend to be evaluated together.
+func NewFanOutCoordinator[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](rc *RecursiveComputer[TReference, TMetadata], runner FanOutBatchRunner[TReference], concurrency, maximumBatchSize int) *FanOutCoordinator[TReference, TMetadata] {
 	registerFanOutMetrics()
 	return &FanOutCoordinator[TReference, TMetadata]{
-		rc:          rc,
-		runner:      runner,
-		slots:       make(chan struct{}, max(concurrency, 1)),
-		results:     make(chan fanOutTaskResult[TReference, TMetadata]),
-		tasks:       map[object.LocalReference]*fanOutTask[TReference, TMetadata]{},
-		rootWaiting: map[*KeyState[TReference, TMetadata]]struct{}{},
+		rc:               rc,
+		runner:           runner,
+		concurrency:      max(concurrency, 1),
+		maximumBatchSize: max(maximumBatchSize, 1),
+		results:          make(chan fanOutTaskResult[TReference, TMetadata]),
+		tasks:            map[object.LocalReference]*fanOutTask[TReference, TMetadata]{},
+		rootWaiting:      map[*KeyState[TReference, TMetadata]]struct{}{},
 	}
 }
 
@@ -289,7 +327,11 @@ func (c *FanOutCoordinator[TReference, TMetadata]) WaitForEvaluation(ctx context
 				if err != nil {
 					return err
 				}
-				if !resumed {
+				// A task that completed after the
+				// RecursiveComputer stalled may already
+				// have resumed a unit, in which case the
+				// stall reported above is stale.
+				if !resumed && c.rc.IsStalled() {
 					if c.running == 0 {
 						return errors.New("evaluation stalled, while no tasks are running")
 					}
@@ -354,8 +396,8 @@ func (c *FanOutCoordinator[TReference, TMetadata]) getOrCreateTask(ctx context.C
 		keyReference: keyReference,
 		key:          key,
 		waitingOn:    map[*fanOutTask[TReference, TMetadata]]struct{}{},
-		failedKeys:   map[object.LocalReference]error{},
-		localKeys:    map[object.LocalReference]struct{}{},
+		failedKeys:   map[object.LocalReference]FanOutFailedKey[TReference]{},
+		localKeys:    map[object.LocalReference]model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference]{},
 	}
 	c.tasks[keyReference] = t
 	c.statisticsLock.Lock()
@@ -365,29 +407,56 @@ func (c *FanOutCoordinator[TReference, TMetadata]) getOrCreateTask(ctx context.C
 	return t
 }
 
-// startTask runs a task in the background, once a slot is available.
+// startTask marks a unit as ready to run, and runs batches if
+// possible.
 func (c *FanOutCoordinator[TReference, TMetadata]) startTask(ctx context.Context, t *fanOutTask[TReference, TMetadata]) {
 	t.state = fanOutTaskQueued
-	batch := FanOutBatch[TReference]{
-		Keys:       []model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference]{t.key},
-		FailedKeys: cloneMap(t.failedKeys),
-		LocalKeys:  cloneMap(t.localKeys),
-	}
-	c.running++
-	go func() {
-		select {
-		case c.slots <- struct{}{}:
-		case <-ctx.Done():
-			c.results <- fanOutTaskResult[TReference, TMetadata]{task: t, err: ctx.Err()}
-			return
+	c.ready = append(c.ready, t)
+	c.dispatch(ctx)
+}
+
+// dispatch runs batches of units that are ready to run, for as long as
+// fewer batches are running than permitted.
+func (c *FanOutCoordinator[TReference, TMetadata]) dispatch(ctx context.Context) {
+	buckets := uint64(c.concurrency)
+	for c.running < c.concurrency && len(c.ready) > 0 {
+		first := c.ready[0]
+		bucket := GetRouteHash(first.keyReference) % buckets
+		tasks := []*fanOutTask[TReference, TMetadata]{first}
+		remaining := c.ready[:0]
+		for _, t := range c.ready[1:] {
+			if !first.solo && !t.solo && len(tasks) < c.maximumBatchSize && GetRouteHash(t.keyReference)%buckets == bucket {
+				tasks = append(tasks, t)
+			} else {
+				remaining = append(remaining, t)
+			}
 		}
+		c.ready = remaining
+
+		batch := FanOutBatch[TReference]{
+			FailedKeys: map[object.LocalReference]FanOutFailedKey[TReference]{},
+			LocalKeys:  map[object.LocalReference]model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference]{},
+		}
+		for _, t := range tasks {
+			t.state = fanOutTaskRunning
+			batch.Keys = append(batch.Keys, t.key)
+			for k, v := range t.failedKeys {
+				batch.FailedKeys[k] = v
+			}
+			for k, v := range t.localKeys {
+				batch.LocalKeys[k] = v
+			}
+		}
+		c.running++
 		c.statisticsLock.Lock()
 		c.statistics.TaskRuns++
+		c.statistics.UnitRuns += uint64(len(tasks))
 		c.statisticsLock.Unlock()
-		result, err := c.runner.RunBatch(ctx, batch)
-		<-c.slots
-		c.results <- fanOutTaskResult[TReference, TMetadata]{task: t, result: result, err: err}
-	}()
+		go func() {
+			result, err := c.runner.RunBatch(ctx, batch)
+			c.results <- fanOutTaskResult[TReference, TMetadata]{tasks: tasks, result: result, err: err}
+		}()
+	}
 }
 
 // cloneMap returns a copy of a map, which is never nil.
@@ -403,78 +472,121 @@ func compareKeyReferences(a, b object.LocalReference) int {
 	return bytes.Compare(a.GetRawReference(), b.GetRawReference())
 }
 
-// waitsOn returns whether a task waits on another task, directly or
-// transitively.
-func (t *fanOutTask[TReference, TMetadata]) waitsOn(other *fanOutTask[TReference, TMetadata], visited map[*fanOutTask[TReference, TMetadata]]struct{}) bool {
-	if t == other {
-		return true
-	}
-	if _, ok := visited[t]; ok {
-		return false
-	}
-	visited[t] = struct{}{}
-	for tWaitingOn := range t.waitingOn {
-		if tWaitingOn.waitsOn(other, visited) {
-			return true
+// getWaiters returns the tasks that wait on a task, directly or
+// transitively, including the task itself.
+func (t *fanOutTask[TReference, TMetadata]) getWaiters() map[*fanOutTask[TReference, TMetadata]]struct{} {
+	waiters := map[*fanOutTask[TReference, TMetadata]]struct{}{t: {}}
+	pending := []*fanOutTask[TReference, TMetadata]{t}
+	for len(pending) > 0 {
+		tWaited := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		for _, tWaiter := range tWaited.dependents {
+			if _, ok := waiters[tWaiter]; !ok {
+				waiters[tWaiter] = struct{}{}
+				pending = append(pending, tWaiter)
+			}
 		}
 	}
-	return false
+	return waiters
 }
 
-// handleResult processes the result of a run of a task.
+// handleResult processes the result of a run of a batch.
 func (c *FanOutCoordinator[TReference, TMetadata]) handleResult(ctx context.Context, r fanOutTaskResult[TReference, TMetadata]) error {
 	c.running--
-	t := r.task
 	if r.err != nil {
 		fanOutTaskRunsTotal.WithLabelValues("Error").Inc()
 		return r.err
 	}
 	switch {
+	case r.result.Failure != nil && len(r.tasks) > 1:
+		// Run the units of the batch separately, so that the
+		// failure can be attributed to the right unit.
+		fanOutTaskRunsTotal.WithLabelValues("FailedBatch").Inc()
+		for _, t := range r.tasks {
+			t.solo = true
+			c.startTask(ctx, t)
+		}
 	case r.result.Failure != nil:
 		fanOutTaskRunsTotal.WithLabelValues("Failed").Inc()
+		t := r.tasks[0]
 		t.state = fanOutTaskFailed
 		t.err = r.result.Failure
 		c.completeTask(ctx, t)
 	case len(r.result.NeededKeys) == 0:
 		fanOutTaskRunsTotal.WithLabelValues("Done").Inc()
-		t.state = fanOutTaskDone
-		c.completeTask(ctx, t)
+		for _, t := range r.tasks {
+			t.state = fanOutTaskDone
+			c.completeTask(ctx, t)
+		}
 	default:
+		// Every unit of the batch waits for the units that the
+		// batch needs. Units of the batch that were evaluated
+		// are found through their deep entries when the batch
+		// runs again.
 		fanOutTaskRunsTotal.WithLabelValues("NeedsKeys").Inc()
-		t.state = fanOutTaskWaiting
+		for _, t := range r.tasks {
+			t.state = fanOutTaskWaiting
+		}
+		type neededTask struct {
+			keyReference object.LocalReference
+			key          model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference]
+			task         *fanOutTask[TReference, TMetadata]
+		}
+		neededTasks := make([]neededTask, 0, len(r.result.NeededKeys))
 		for _, key := range r.result.NeededKeys {
 			keyReference, err := model_core.ComputeTopLevelMessageReference(key, c.rc.referenceFormat)
 			if err != nil {
 				return err
 			}
-			tNeeded := c.getOrCreateTask(ctx, keyReference, key)
-			switch tNeeded.state {
-			case fanOutTaskDone:
-				// Completed after the task looked it
-				// up. Let the task evaluate it itself
-				// if a lookup still yields a miss, so
-				// that it does not need it again.
-				t.localKeys[keyReference] = struct{}{}
-			case fanOutTaskFailed:
-				t.failedKeys[keyReference] = tNeeded.err
-			default:
-				if tNeeded.waitsOn(t, map[*fanOutTask[TReference, TMetadata]]struct{}{}) {
-					// The tasks need each other's
-					// units. Evaluate the unit as
-					// part of this task, so that
-					// its cycle detector can report
-					// the cycle, if any.
-					t.localKeys[keyReference] = struct{}{}
-				} else if _, ok := t.waitingOn[tNeeded]; !ok {
-					t.waitingOn[tNeeded] = struct{}{}
-					tNeeded.dependents = append(tNeeded.dependents, t)
+			neededTasks = append(neededTasks, neededTask{
+				keyReference: keyReference,
+				key:          key,
+				task:         c.getOrCreateTask(ctx, keyReference, key),
+			})
+		}
+		for _, t := range r.tasks {
+			// The tasks that wait on this unit. Edges added
+			// below start at this unit, so they don't
+			// change this set.
+			var waiters map[*fanOutTask[TReference, TMetadata]]struct{}
+			for _, needed := range neededTasks {
+				tNeeded := needed.task
+				switch tNeeded.state {
+				case fanOutTaskDone:
+					// Completed after the batch
+					// looked it up. Let the unit
+					// evaluate it itself if a lookup
+					// still yields a miss, so that it
+					// does not need it again.
+					t.localKeys[needed.keyReference] = needed.key
+				case fanOutTaskFailed:
+					t.failedKeys[needed.keyReference] = FanOutFailedKey[TReference]{Key: needed.key, Err: tNeeded.err}
+				default:
+					if waiters == nil {
+						waiters = t.getWaiters()
+					}
+					if _, ok := waiters[tNeeded]; ok {
+						// The units need each
+						// other. Evaluate the unit
+						// as part of this one, so
+						// that the cycle detector
+						// can report the cycle, if
+						// any.
+						t.localKeys[needed.keyReference] = needed.key
+					} else if _, ok := t.waitingOn[tNeeded]; !ok {
+						t.waitingOn[tNeeded] = struct{}{}
+						tNeeded.dependents = append(tNeeded.dependents, t)
+					}
 				}
 			}
 		}
-		if len(t.waitingOn) == 0 {
-			c.startTask(ctx, t)
+		for _, t := range r.tasks {
+			if t.state == fanOutTaskWaiting && len(t.waitingOn) == 0 {
+				c.startTask(ctx, t)
+			}
 		}
 	}
+	c.dispatch(ctx)
 	return nil
 }
 
@@ -495,10 +607,11 @@ func (c *FanOutCoordinator[TReference, TMetadata]) completeTask(ctx context.Cont
 	for _, tDependent := range dependents {
 		delete(tDependent.waitingOn, t)
 		if t.state == fanOutTaskFailed {
-			tDependent.failedKeys[t.keyReference] = t.err
+			tDependent.failedKeys[t.keyReference] = FanOutFailedKey[TReference]{Key: t.key, Err: t.err}
 		}
 		if tDependent.state == fanOutTaskWaiting && len(tDependent.waitingOn) == 0 {
-			c.startTask(ctx, tDependent)
+			c.ready = append(c.ready, tDependent)
+			tDependent.state = fanOutTaskQueued
 		}
 	}
 }
@@ -532,7 +645,10 @@ func (r *InProcessFanOutBatchRunner[TReference, TMetadata]) RunBatch(ctx context
 	if err != nil {
 		return FanOutBatchResult[TReference]{}, err
 	}
-	localKeys := cloneMap(batch.LocalKeys)
+	localKeys := make(map[object.LocalReference]struct{}, len(batch.LocalKeys)+len(batch.Keys))
+	for keyReference := range batch.LocalKeys {
+		localKeys[keyReference] = struct{}{}
+	}
 	var keyStates []*KeyState[TReference, TMetadata]
 	for _, key := range batch.Keys {
 		ks, err := rc.GetOrCreateKeyState(key)
@@ -540,6 +656,7 @@ func (r *InProcessFanOutBatchRunner[TReference, TMetadata]) RunBatch(ctx context
 			return FanOutBatchResult[TReference]{}, err
 		}
 		localKeys[ks.keyReference] = struct{}{}
+		rc.EvaluateLocally(ks)
 		keyStates = append(keyStates, ks)
 	}
 	rc.SetFanOutRouter(NewLocalKeysFanOutRouter(localKeys))
@@ -561,7 +678,7 @@ func (r *InProcessFanOutBatchRunner[TReference, TMetadata]) RunBatch(ctx context
 		return program.RunLocal(ctx, func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
 			queues.ProcessAllEvaluatableKeys(dependenciesGroup, rc)
 			var err error
-			result, err = runFanOutBatch(ctx, rc, keyStates, batch.FailedKeys)
+			result, err = runFanOutBatch(ctx, rc, keyStates, getFailedKeyErrors(batch.FailedKeys))
 			return err
 		})
 	})
@@ -651,6 +768,12 @@ const (
 //   - BONANZA_PROTO_FANOUT_EVALUATORS: the number of tasks that a
 //     coordinator runs at the same time (default 2), and the number of
 //     shares into which units are routed after escalation.
+//   - BONANZA_PROTO_FANOUT_BATCH_SIZE: the maximum number of units per
+//     task (default 64).
+//   - BONANZA_PROTO_FANOUT_BUILDER_PKIX_PUBLIC_KEY: the public key of
+//     the builder platform, base64 encoded. If set, tasks are submitted
+//     to builders through the scheduler. Otherwise, they are evaluated
+//     in the coordinator's process.
 //   - BONANZA_PROTO_FANOUT_HEAP_BUDGET: in collapsed mode, escalate
 //     once the heap occupied by objects reaches this number of bytes
 //     (default: never).
@@ -658,16 +781,18 @@ const (
 //     once the build has run for this duration while more keys are
 //     queued than are being evaluated (e.g., "30s"; default: never).
 type FanOutConfiguration struct {
-	Mode          FanOutMode
-	Evaluators    int
-	HeapBudget    uint64
-	EscalateAfter time.Duration
+	Mode             FanOutMode
+	Evaluators       int
+	MaximumBatchSize int
+	HeapBudget       uint64
+	EscalateAfter    time.Duration
+	BuilderPublicKey *ecdh.PublicKey
 }
 
 // GetFanOutConfigurationFromEnvironment obtains the settings of
 // fan-out from the environment.
 func GetFanOutConfigurationFromEnvironment() FanOutConfiguration {
-	configuration := FanOutConfiguration{Evaluators: 2}
+	configuration := FanOutConfiguration{Evaluators: 2, MaximumBatchSize: 64}
 	switch os.Getenv("BONANZA_PROTO_FANOUT") {
 	case "collapsed":
 		configuration.Mode = FanOutCollapsed
@@ -676,6 +801,14 @@ func GetFanOutConfigurationFromEnvironment() FanOutConfiguration {
 	}
 	if v, err := strconv.Atoi(os.Getenv("BONANZA_PROTO_FANOUT_EVALUATORS")); err == nil && v > 0 {
 		configuration.Evaluators = v
+	}
+	if v, err := strconv.Atoi(os.Getenv("BONANZA_PROTO_FANOUT_BATCH_SIZE")); err == nil && v > 0 {
+		configuration.MaximumBatchSize = v
+	}
+	if v, err := base64.StdEncoding.DecodeString(os.Getenv("BONANZA_PROTO_FANOUT_BUILDER_PKIX_PUBLIC_KEY")); err == nil && len(v) > 0 {
+		if publicKey, err := crypto.ParsePKIXECDHPublicKey(v); err == nil {
+			configuration.BuilderPublicKey = publicKey
+		}
 	}
 	if v, err := strconv.ParseUint(os.Getenv("BONANZA_PROTO_FANOUT_HEAP_BUDGET"), 10, 64); err == nil {
 		configuration.HeapBudget = v

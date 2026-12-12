@@ -6,7 +6,11 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"log"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"bonanza.build/pkg/crypto"
@@ -29,6 +33,7 @@ import (
 	model_tag_pb "bonanza.build/pkg/proto/model/tag"
 	remoteworker_pb "bonanza.build/pkg/proto/remoteworker"
 	dag_pb "bonanza.build/pkg/proto/storage/dag"
+	"bonanza.build/pkg/remoteexecution"
 	"bonanza.build/pkg/remoteworker"
 	"bonanza.build/pkg/storage/object"
 	object_namespacemapping "bonanza.build/pkg/storage/object/namespacemapping"
@@ -74,6 +79,7 @@ type executor struct {
 	clock                                  clock.Clock
 	registry                               *reflection.Registry
 	fanOutConfiguration                    FanOutConfiguration
+	fanOutClient                           remoteexecution.Client[*model_executewithstorage.NamespacedAction, *model_core.Decodable[object.LocalReference], *model_core.Decodable[object.LocalReference]]
 }
 
 // NewExecutor creates a remote worker that is capable of executing
@@ -94,6 +100,7 @@ func NewExecutor(
 	binaryEncoderFactory model_encoding.BinaryEncoderFactory,
 	clock clock.Clock,
 	registry *reflection.Registry,
+	fanOutClient remoteexecution.Client[*model_executewithstorage.NamespacedAction, *model_core.Decodable[object.LocalReference], *model_core.Decodable[object.LocalReference]],
 ) remoteworker.Executor[*model_executewithstorage.NamespacedAction, *model_core.Decodable[object.LocalReference], *model_core.Decodable[object.LocalReference]] {
 	return &executor{
 		objectDownloader:                       objectDownloader,
@@ -112,6 +119,7 @@ func NewExecutor(
 		clock:                                  clock,
 		registry:                               registry,
 		fanOutConfiguration:                    GetFanOutConfigurationFromEnvironment(),
+		fanOutClient:                           fanOutClient,
 	}
 }
 
@@ -488,7 +496,10 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 				return result
 			}
 			requestedKeyStates = append(requestedKeyStates, keyState)
-			recursiveComputer.MarkRequestedKey(keyState)
+			// PROTOTYPE: the keys an action requests are
+			// never delegated. This only affects
+			// scheduling, not what is stored.
+			recursiveComputer.EvaluateLocally(keyState)
 		}
 
 		// PROTOTYPE: fan-out (fanout-design.md §4). The builder
@@ -531,18 +542,45 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 					escalatingRouter.Escalate("Force")
 				}
 				recursiveComputer.SetFanOutRouter(escalatingRouter)
-				// Tasks are evaluated in this process.
-				// Their tags are flushed after each task,
-				// so that the coordinator and other tasks
-				// can resolve them.
-				coordinator = NewFanOutCoordinator(
-					recursiveComputer,
-					&InProcessFanOutBatchRunner[buffered.Reference, buffered.ReferenceMetadata]{
+				// Tasks are submitted to other builders
+				// if the builder platform is known.
+				// Otherwise, they are evaluated in this
+				// process, and their tags are flushed
+				// after each task, so that the coordinator
+				// and other tasks can resolve them.
+				var runner FanOutBatchRunner[buffered.Reference]
+				if e.fanOutClient != nil && fanOutConfiguration.BuilderPublicKey != nil {
+					runner = newRemoteFanOutBatchRunner(
+						e.fanOutClient,
+						fanOutConfiguration.BuilderPublicKey,
+						action,
+						objectManager,
+						objectExporter,
+						model_core.NewMessageObjectWriter[buffered.ReferenceMetadata, model_evaluation_pb.ActionView](referenceFormat, deterministicActionEncoder),
+						model_parser.LookupParsedObjectReader(
+							parsedObjectPoolIngester,
+							model_parser.NewChainedObjectParser(
+								model_parser.NewEncodedObjectParser[buffered.Reference](deterministicActionEncoder),
+								model_parser.NewProtoObjectParser[buffered.Reference, model_evaluation_pb.ResultView](),
+							),
+						),
+						actionMessage,
+					)
+				} else {
+					runner = &InProcessFanOutBatchRunner[buffered.Reference, buffered.ReferenceMetadata]{
 						NewRecursiveComputer: newRecursiveComputer,
 						UploadConcurrency:    int(e.uploadConcurrency),
 						AfterUpload:          objectPool.FlushTags,
-					},
+						OnCompletion: func(rc *RecursiveComputer[buffered.Reference, buffered.ReferenceMetadata]) {
+							writeStoredResults(rc, "task")
+						},
+					}
+				}
+				coordinator = NewFanOutCoordinator(
+					recursiveComputer,
+					runner,
 					fanOutConfiguration.Evaluators,
+					fanOutConfiguration.MaximumBatchSize,
 				)
 			}
 		}
@@ -683,6 +721,18 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 			})
 		})
 
+		// PROTOTYPE: record what was stored, and what the
+		// coordinator did, so that builds can be compared.
+		if isFanOutTask {
+			writeStoredResults(recursiveComputer, "task")
+		} else {
+			writeStoredResults(recursiveComputer, "action")
+		}
+		if coordinator != nil {
+			statistics := coordinator.GetStatistics()
+			log.Printf("Fan-out coordinator: %d units, %d task runs, %d unit runs, escalated: %t", statistics.Tasks, statistics.TaskRuns, statistics.UnitRuns, escalatingRouter.IsEscalated())
+		}
+
 		// PROTOTYPE: report the units that a task needs.
 		if len(neededKeys) > 0 {
 			neededKeyBuilders := make([]protorecord.Built[model_evaluation_pb.Result_NeededKeyView], 0, len(neededKeys))
@@ -810,3 +860,18 @@ func getAnyReference(key model_core.Message[model_core_pb.AnyView, buffered.Refe
 	}
 	return model_core.ComputeTopLevelMessageReference(flattenedKey, referenceFormat)
 }
+
+// writeStoredResults writes what a RecursiveComputer stored to a new
+// file in the directory named by BONANZA_PROTO_FANOUT_DUMP_DIR, if set.
+func writeStoredResults(rc *RecursiveComputer[buffered.Reference, buffered.ReferenceMetadata], kind string) {
+	directory := os.Getenv("BONANZA_PROTO_FANOUT_DUMP_DIR")
+	if directory == "" {
+		return
+	}
+	path := filepath.Join(directory, fmt.Sprintf("%s-%d-%d.txt", kind, os.Getpid(), storedResultsDumps.Add(1)))
+	if err := rc.WriteStoredResults(path); err != nil {
+		log.Printf("Failed to write stored results to %#v: %s", path, err)
+	}
+}
+
+var storedResultsDumps atomic.Uint64
