@@ -42,6 +42,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 	}
 	missingDependencies := false
 	providedOutputGroups := map[string]struct{}{}
+	var files []model_core.Message[model_analysis_pb.BuiltFileView, TReference]
+	collect := func(value model_core.Message[model_analysis_pb.TargetCompletion_ValueView, TReference]) {
+		for file := range value.Message.GetFiles().Values() {
+			files = append(files, model_core.Nested(value, file))
+		}
+	}
 
 	// Determine which aspects to apply to the targets that are
 	// built, as provided through --aspects.
@@ -130,6 +136,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 				}),
 			)
 			if targetCompletionValue.IsSet() {
+				collect(targetCompletionValue)
 				for outputGroup := range targetCompletionValue.Message.GetProvidedOutputGroups().Values() {
 					providedOutputGroups[outputGroup] = struct{}{}
 				}
@@ -154,6 +161,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 					}),
 				)
 				if aspectCompletionValue.IsSet() {
+					collect(aspectCompletionValue)
 					for outputGroup := range aspectCompletionValue.Message.GetProvidedOutputGroups().Values() {
 						providedOutputGroups[outputGroup] = struct{}{}
 					}
@@ -243,9 +251,14 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 	if err != nil {
 		return PatchedBuildResultValue[TMetadata]{}, err
 	}
+	var entries []protorecord.Built[model_analysis_pb.BuiltFileView]
+	for _, file := range files {
+		entries = append(entries, model_core.Patch(e, file).Merge(testsList.Patcher))
+	}
 	return model_core.NewPatchedMessage(
 		(&model_analysis_pb.BuildResult_ValueBuilder{}).
-			SetTests(btree.BuildAll(testsList.Message)),
+			SetTests(btree.BuildAll(testsList.Message)).
+			SetFiles(protorecord.BuildRepeatedMessage(entries...)),
 		testsList.Patcher,
 	), nil
 }

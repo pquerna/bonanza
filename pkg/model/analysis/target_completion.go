@@ -16,6 +16,11 @@ import (
 	"bonanza.build/pkg/storage/object"
 )
 
+type builtFile[TReference any] struct {
+	label      string
+	properties storedFile[TReference]
+}
+
 // buildFilesInDepset requests the file roots of all files contained in
 // a depset, causing them to be built. If any of the files have not been
 // built yet, missingDependencies is set. Source files are only checked
@@ -26,6 +31,7 @@ func buildFilesInDepset[TReference object.BasicReference, TMetadata model_core.R
 	valueReaders *model_starlark.ValueReaders[TReference],
 	depset model_core.Message[model_starlark_pb.DepsetView, TReference],
 	missingDependencies *bool,
+	files *[]builtFile[TReference],
 ) error {
 	directoryReaders, gotDirectoryReaders := e.GetDirectoryAccessParametersObject(&model_analysis_pb.DirectoryAccessParameters_KeyBuilder{})
 	if !gotDirectoryReaders {
@@ -46,17 +52,29 @@ func buildFilesInDepset[TReference object.BasicReference, TMetadata model_core.R
 			return errors.New("depset contains an element that is not a File")
 		}
 
-		if _, err := getFileRootDirectory(
+		root, err := getFileRootDirectory(
 			ctx,
 			e,
 			directoryReaders.DirectoryEntries,
 			model_core.Nested(element, elementFile),
 			model_analysis_pb.DirectoryLayout_INPUT_ROOT,
-		); err != nil {
+		)
+		if err != nil {
 			if !errors.Is(err, evaluation.ErrMissingDependency) {
 				return err
 			}
 			*missingDependencies = true
+			continue
+		}
+		if files != nil && elementFile.GetOwner().IsSet() {
+			properties, regular, err := root.resolveFile(ctx, directoryReaders.DirectoryEntries)
+			if err != nil {
+				return err
+			}
+			if !regular {
+				return fmt.Errorf("cannot download directory %s", elementFile.GetLabel())
+			}
+			*files = append(*files, builtFile[TReference]{elementFile.GetLabel(), properties})
 		}
 	}
 	return errIter
@@ -92,6 +110,7 @@ func buildSelectedOutputs[TReference object.BasicReference, TMetadata model_core
 	e TargetCompletionEnvironment[TReference, TMetadata],
 	valueReaders *model_starlark.ValueReaders[TReference],
 	outputs model_analysis_pb.OutputSelectionView,
+	files *[]builtFile[TReference],
 	defaultInfoFields model_core.Message[model_starlark_pb.Struct_FieldsView, TReference],
 	outputGroupInfoFields model_core.Message[model_starlark_pb.Struct_FieldsView, TReference],
 ) ([]string, error) {
@@ -115,7 +134,7 @@ func buildSelectedOutputs[TReference object.BasicReference, TMetadata model_core
 		if !depset.IsSet() {
 			return false, fmt.Errorf("%s is not a depset", description)
 		}
-		if err := buildFilesInDepset(ctx, e, valueReaders, model_core.Nested(value, value.Message.GetDepset()), &missingDependencies); err != nil {
+		if err := buildFilesInDepset(ctx, e, valueReaders, model_core.Nested(value, value.Message.GetDepset()), &missingDependencies, files); err != nil {
 			return false, fmt.Errorf("%s: %w", description, err)
 		}
 		return true, nil
@@ -216,10 +235,20 @@ func (*baseComputer[TReference, TMetadata]) ComputeTargetCompletionValue(ctx con
 		}
 	}
 
-	providedOutputGroups, err := buildSelectedOutputs(ctx, e, valueReaders, outputs, defaultInfoFields, outputGroupInfoFields)
+	var files []builtFile[TReference]
+	var collect *[]builtFile[TReference]
+	if outputs.GetCollectFiles() {
+		collect = &files
+	}
+	providedOutputGroups, err := buildSelectedOutputs(ctx, e, valueReaders, outputs, collect, defaultInfoFields, outputGroupInfoFields)
 	if err != nil {
 		return PatchedTargetCompletionValue[TMetadata]{}, err
 	}
-	return model_core.NewSimplePatchedMessage[TMetadata]((&model_analysis_pb.TargetCompletion_ValueBuilder{}).
-		SetProvidedOutputGroups(protorecord.BuildRepeatedString(providedOutputGroups...))), nil
+	return model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_analysis_pb.TargetCompletion_ValueBuilder {
+		var entries []protorecord.Built[model_analysis_pb.BuiltFileView]
+		for _, file := range files {
+			entries = append(entries, (&model_analysis_pb.BuiltFileBuilder{}).SetLabel(file.label).SetProperties(model_core.Patch(e, file.properties).Merge(patcher)).Build())
+		}
+		return (&model_analysis_pb.TargetCompletion_ValueBuilder{}).SetFiles(protorecord.BuildRepeatedMessage(entries...)).SetProvidedOutputGroups(protorecord.BuildRepeatedString(providedOutputGroups...))
+	}), nil
 }

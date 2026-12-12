@@ -237,6 +237,11 @@ var commands = map[string]command{
 				flagType:    stringFlagType{},
 			},
 			{
+				longName:    "experimental_download_dir",
+				description: "Write selected output files to a new directory using repository-relative paths.",
+				flagType:    stringFlagType{},
+			},
+			{
 				longName:    "experimental_omit_build_outcomes",
 				description: "Skip generating the evaluation graph for the Bonanza Browser. Build failures still include a stack trace.",
 				flagType:    boolFlagType{},

@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -294,6 +295,11 @@ func DoBuild(args *arguments.BuildCommand, workspacePath path.Parser) {
 	commands.ValidateInsideWorkspace(logger, "build", workspacePath)
 
 	evaluation := EvaluateBuildResult(logger, "build", &args.CommonFlags, &args.BuildFlags, args.Arguments, args.BuildSettingOverrides, workspacePath, false)
+	if dir := args.BuildFlags.ExperimentalDownloadDir; dir != "" {
+		if err := evaluation.downloadOutputs(context.Background(), dir); err != nil {
+			logger.Fatal(formatted.Textf("Failed to download outputs: %s", err))
+		}
+	}
 	if outcomesLink, ok := evaluation.GetOutcomesLink(); ok {
 		logger.Info(formatted.Join(formatted.Text("Got build results "), outcomesLink))
 	}
@@ -304,7 +310,7 @@ func DoBuild(args *arguments.BuildCommand, workspacePath path.Parser) {
 // patterns are executed as well. This function provides the logic
 // that is shared by "bazel build" and "bazel test".
 func EvaluateBuildResult(logger logging.Logger, commandName string, commonFlags *arguments.CommonFlags, buildFlags *arguments.BuildFlags, targetPatterns []string, buildSettingOverrides []arguments.BuildSettingOverride, workspacePath path.Parser, runTests bool) *Evaluation {
-	return Evaluate(logger, commonFlags, workspacePath, commandName, buildFlags.ExperimentalOmitBuildOutcomes && !runTests, func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView {
+	return Evaluate(logger, commonFlags, workspacePath, commandName, buildFlags.ExperimentalOmitBuildOutcomes && !runTests && buildFlags.ExperimentalDownloadDir == "", func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView {
 		// Convert the target patterns and tag filters to a
 		// query. This allows target patterns prefixed with "-"
 		// to exclude targets (e.g., "bazel build -- //...
@@ -389,6 +395,7 @@ func EvaluateBuildResult(logger logging.Logger, commandName string, commonFlags 
 		}
 
 		outputSelection, explicitOutputGroups := getOutputSelection(buildFlags.OutputGroups, buildFlags.ExtraDefaultOutputGroups)
+		outputSelection.SetCollectFiles(buildFlags.ExperimentalDownloadDir != "")
 		var requiredOutputGroups []string
 		if buildFlags.IncompatibleFailOnUnknownOutputGroups {
 			requiredOutputGroups = explicitOutputGroups
@@ -1234,7 +1241,12 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 		logger.Fatal(formatted.Textf("Failed to perform %s: %s", commandName, status.FromProto(f.GetStatus().ToProto())))
 	}
 
+	fileReader, err := model_filesystem.NewFileReaderFromView(protorecord.ToView(fileAccessParameters.Build()), referenceFormat, binaryEncoderFactory, parsedObjectPoolIngester, semaphore.NewWeighted(8))
+	if err != nil {
+		logger.Fatal(formatted.Textf("Failed to create file reader: %s", err))
+	}
 	return &Evaluation{
+		fileReader:               fileReader,
 		namespace:                namespace,
 		browser:                  browser,
 		referenceFormat:          referenceFormat,
@@ -1385,4 +1397,59 @@ func getAbbreviatedTypeName(typeName string) string {
 		return typeName[dot+1:]
 	}
 	return typeName
+}
+
+// Publish the directory only after every selected output has been downloaded.
+func (e *Evaluation) downloadOutputs(ctx context.Context, destination string) error {
+	opaque, err := e.GetRequestedValue(ctx)
+	if err != nil {
+		return err
+	}
+	result, err := model_core.UnmarshalOpaque(opaque, model_core.NewViewUnmarshaler[model_analysis_pb.BuildResult_ValueView]())
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(destination); err == nil {
+		return fs.ErrExist
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	temp, err := os.MkdirTemp(filepath.Dir(destination), ".bonanza-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(temp)
+	root, err := os.OpenRoot(temp)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for file := range result.Message.GetFiles().Values() {
+		l, err := label.NewCanonicalLabel(file.GetLabel())
+		if err != nil {
+			return err
+		}
+		name := l.GetRepoRelativePath()
+		if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
+			return err
+		}
+		properties := file.GetProperties()
+		contents, err := model_filesystem.NewFileContentsEntry(model_core.Nested(result.Decay(), properties.GetContents()))
+		if err != nil {
+			return err
+		}
+		mode := fs.FileMode(0644)
+		if properties.GetIsExecutable() {
+			mode = 0755
+		}
+		out, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+		if err != nil {
+			return err
+		}
+		writeErr := e.fileReader.FileWriteTo(ctx, contents, out)
+		if err := errors.Join(writeErr, out.Close()); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	return os.Rename(temp, destination)
 }

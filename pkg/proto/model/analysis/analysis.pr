@@ -318,6 +318,14 @@ message OutputSelection {
   // built, sorted alphabetically. Output groups that are not provided
   // by a target or aspect are ignored.
   repeated string output_groups = 2;
+
+  // Include the selected output files in the build result.
+  bool collect_files = 3;
+}
+
+message BuiltFile {
+  string label = 1;
+  bonanza.model.filesystem.FileProperties properties = 2;
 }
 
 message BuildResult {
@@ -415,6 +423,7 @@ message BuildResult {
     // The results of the tests that were executed, if run_tests was
     // set.
     repeated TestNode tests = 1;
+    repeated BuiltFile files = 2;
   }
 }
 
@@ -3075,6 +3084,7 @@ message TargetCompletion {
     // Key.outputs.output_groups that are provided by the target or
     // aspect, sorted alphabetically.
     repeated string provided_output_groups = 1;
+    repeated BuiltFile files = 2;
   }
 }
 

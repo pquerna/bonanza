@@ -12,6 +12,7 @@ import (
 	"bonanza.build/pkg/model/core/btree"
 	model_encoding "bonanza.build/pkg/model/encoding"
 	model_evaluation "bonanza.build/pkg/model/evaluation"
+	model_filesystem "bonanza.build/pkg/model/filesystem"
 	model_parser "bonanza.build/pkg/model/parser"
 	list_pb "bonanza.build/pkg/proto/encoding/protorecord/list"
 	model_core_pb "bonanza.build/pkg/proto/model/core"
@@ -22,6 +23,7 @@ import (
 // Evaluation contains the results of the successful evaluation of a
 // key, as performed by Evaluate().
 type Evaluation struct {
+	fileReader               *model_filesystem.FileReader[object.LocalReference]
 	namespace                object.Namespace
 	browser                  *browserLinker
 	referenceFormat          object.ReferenceFormat
