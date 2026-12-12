@@ -111,12 +111,29 @@ type deepLookingUpValueState[TReference object.BasicReference, TMetadata model_c
 	// If set, the keys in the cut for the current stop set,
 	// sorted by key reference.
 	cut []*KeyState[TReference, TMetadata]
+	// Whether the lookup has started, meaning that it has been
+	// decided whether the key is delegated.
+	started bool
+	// PROTOTYPE: whether the key is a unit of fan-out that is
+	// evaluated by another builder. If none of its deep entries
+	// yield a hit, it waits instead of being evaluated.
+	delegated bool
 }
 
 func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.Context, rc *RecursiveComputer[TReference, TMetadata], ks *KeyState[TReference, TMetadata]) (valueState[TReference, TMetadata], []*KeyState[TReference, TMetadata]) {
 	stopSets := rc.getDeepStopSets(ks)
 	stopSetIndex, cut := vs.stopSetIndex, vs.cut
 	keyLabel := rc.getMetricsKeyLabel(ks)
+
+	// PROTOTYPE: units of fan-out that the router delegates are
+	// looked up through the deep entries of their tier, like any
+	// other key. Whether a key is delegated is decided once, when
+	// its lookup starts.
+	delegated := vs.delegated
+	if !vs.started {
+		delegated = rc.shouldDelegate(ks)
+	}
+
 	for ; stopSetIndex < len(stopSets); stopSetIndex, cut = stopSetIndex+1, nil {
 		stopSet := stopSets[stopSetIndex]
 		if cut == nil {
@@ -195,6 +212,8 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 			return &deepLookingUpValueState[TReference, TMetadata]{
 				stopSetIndex: stopSetIndex,
 				cut:          cut,
+				started:      true,
+				delegated:    delegated,
 			}, unevaluatedDependencies
 		}
 
@@ -258,6 +277,30 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 			hoistedVariableDependencies:      cut,
 			deepStopSet:                      stopSet,
 		}, nil
+	}
+
+	if delegated {
+		// PROTOTYPE: no deep entry yielded a hit, and the key
+		// is evaluated by another builder. Keys without variable
+		// dependencies have no deep entries, but their value is
+		// stored in the initial lookup result. Otherwise, the key
+		// waits. It is neither looked up any further nor
+		// evaluated, as either would duplicate the work of the
+		// other builder.
+		rootTagKeyHash, err := rc.getCacheLookupTagKeyHash(ks, nil)
+		if err != nil {
+			return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
+		}
+		rootLookupResult, rootLookupResultReference, found, err := rc.readLookupResult(ctx, rootTagKeyHash)
+		if err != nil {
+			return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
+		}
+		if found && rootLookupResult.Message.WhichResult() == model_evaluation_cache_pb.LookupResult_HitValue_case {
+			return &noDependenciesUploadedValueState[TReference, TMetadata]{
+				hitValueLookupResultReference: rootLookupResultReference,
+			}, nil
+		}
+		return &waitingValueState[TReference, TMetadata]{}, nil
 	}
 
 	// No deep entry yielded a hit. Fall back to the initial lookup.

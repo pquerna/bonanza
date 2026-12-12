@@ -63,69 +63,34 @@ func (r fanOutTestRouter) ShouldDelegate(keyReference object.LocalReference, key
 	return r[keyReference]
 }
 
-func TestRecursiveComputerWholeInputEntries(t *testing.T) {
-	t.Skip("Disabled while delegated units are looked up through whole-input entries, which no longer exist")
+func TestRecursiveComputerOutcomesStopAtUnits(t *testing.T) {
+	// With a frontier, the outcomes of a build stop at units, so
+	// that they do not depend on how a unit was obtained
+	// (fanout-design.md §3.2, item 4).
 	ctx := context.Background()
 	overrides := map[uint32]uint32{1: 1, 2: 2}
-
-	t.Run("OneTagPerUnit", func(t *testing.T) {
-		// Whole-input entries add one tag per unit key to a
-		// cold build (fanout-design.md §11, stage 2).
-		tagUpdates := map[bool]int{}
-		for _, wholeInput := range []bool{false, true} {
-			h := newCacheTestHarness(t)
-			h.frontier = newFanOutTestFrontier()
-			value, _ := h.build(ctx, t, fanOutTestFunctions(), overrides, fanOutTestRoot)
-			require.Equal(t, uint32(1000+100+(1+10+1)+(20+2)), value)
-			tagUpdates[wholeInput] = h.storage.tagUpdates
-		}
-		require.Equal(t, 3, tagUpdates[true]-tagUpdates[false])
-	})
-
-	t.Run("OneResolvePerFinishedUnit", func(t *testing.T) {
-		// A unit that was evaluated with the same inputs
-		// before is obtained with a single resolve, without
-		// visiting any key below it.
+	outcomesCount := map[bool]int{}
+	for _, withFrontier := range []bool{false, true} {
 		h := newCacheTestHarness(t)
-		h.frontier = newFanOutTestFrontier()
-		h.build(ctx, t, fanOutTestFunctions(), overrides, fanOutTestRoot)
-
-		tagResolvesFound := h.storage.tagResolvesFound
-		var statistics model_evaluation.RecursiveComputerStatistics
-		h.afterUpload = func(rc *model_evaluation.RecursiveComputer[object.LocalReference, model_core.ReferenceMetadata]) {
-			statistics = rc.GetStatistics()
-		}
-		value, evaluations := h.build(ctx, t, fanOutTestFunctions(), overrides, fanOutTestRoot2)
-		require.Equal(t, uint32(2000+100+(1+10+1)+(20+2)), value)
-		require.Equal(t, map[uint32]int{fanOutTestRoot2: 2}, evaluations)
-		require.Equal(t, 1, h.storage.tagResolvesFound-tagResolvesFound)
-		// The probe, the root, H and the overridden keys.
-		require.Equal(t, uint64(5), statistics.Keys)
-	})
-
-	t.Run("OutcomesStopAtUnits", func(t *testing.T) {
-		outcomesCount := map[bool]int{}
-		for _, wholeInput := range []bool{false, true} {
-			h := newCacheTestHarness(t)
+		if withFrontier {
 			h.frontier = newFanOutTestFrontier()
-			h.inspect = func(rc *model_evaluation.RecursiveComputer[object.LocalReference, model_core.ReferenceMetadata]) {
-				rootKeyState, err := rc.GetOrCreateKeyState(cacheTestKey(fanOutTestRoot))
-				require.NoError(t, err)
-				outcomes, err := rc.GetEvaluations(ctx, []*model_evaluation.KeyState[object.LocalReference, model_core.ReferenceMetadata]{rootKeyState})
-				require.NoError(t, err)
-				outcomesCount[wholeInput] = len(outcomes.Message)
-				outcomes.Discard()
-			}
-			h.build(ctx, t, fanOutTestFunctions(), overrides, fanOutTestRoot)
 		}
-		// The root and H, but nothing below H.
-		require.Equal(t, 2, outcomesCount[true])
-		require.Greater(t, outcomesCount[false], outcomesCount[true])
-	})
+		h.inspect = func(rc *model_evaluation.RecursiveComputer[object.LocalReference, model_core.ReferenceMetadata]) {
+			rootKeyState, err := rc.GetOrCreateKeyState(cacheTestKey(fanOutTestRoot))
+			require.NoError(t, err)
+			outcomes, err := rc.GetEvaluations(ctx, []*model_evaluation.KeyState[object.LocalReference, model_core.ReferenceMetadata]{rootKeyState})
+			require.NoError(t, err)
+			outcomesCount[withFrontier] = len(outcomes.Message)
+			outcomes.Discard()
+		}
+		h.build(ctx, t, fanOutTestFunctions(), overrides, fanOutTestRoot)
+	}
+	// The root and H, but nothing below H.
+	require.Equal(t, 2, outcomesCount[true])
+	require.Greater(t, outcomesCount[false], outcomesCount[true])
 }
 
 func TestRecursiveComputerWaitingKeys(t *testing.T) {
-	t.Skip("Disabled while delegated units are looked up through whole-input entries, which no longer exist")
 	ctx := context.Background()
 	overrides := map[uint32]uint32{1: 1, 2: 2}
 
@@ -171,16 +136,17 @@ func TestRecursiveComputerWaitingKeys(t *testing.T) {
 		require.ErrorContains(t, b.evaluate(ctx), "Child failed")
 	})
 
-	t.Run("NotDelegatedWithoutWholeInputEntries", func(t *testing.T) {
-		// Units are only delegated if they have whole-input
+	t.Run("NotDelegatedWithoutDeepEntries", func(t *testing.T) {
+		// Units are only delegated if their tier has deep
 		// entries, as a parent could otherwise not find the
-		// result.
+		// result (fanout-design-review.md, D5). L1 is part of
+		// the "low" tier, which has none.
 		h := newCacheTestHarness(t)
 		h.frontier = newFanOutTestFrontier()
-		h.fanOutRouter = fanOutTestRouter{cacheTestKeyReference(fanOutTestH): true}
+		h.fanOutRouter = fanOutTestRouter{cacheTestKeyReference(fanOutTestL1): true}
 		value, evaluations := h.build(ctx, t, fanOutTestFunctions(), overrides, fanOutTestRoot)
 		require.Equal(t, uint32(1000+100+(1+10+1)+(20+2)), value)
-		require.NotZero(t, evaluations[fanOutTestH])
+		require.NotZero(t, evaluations[fanOutTestL1])
 	})
 }
 
@@ -191,7 +157,7 @@ func TestRecursiveComputerWaitingKeys(t *testing.T) {
 // updated, as an expiring lease would. A subsequent edit must still
 // obtain the keys that did not change from the cache.
 func TestRecursiveComputerDeepEntryLeases(t *testing.T) {
-	t.Skip("Disabled while delegated units are looked up through whole-input entries, which no longer exist")
+	t.Skip("Disabled until deep entries cover the entries of units below them")
 	ctx := context.Background()
 	h := newCacheTestHarness(t)
 	h.frontier = newFanOutTestFrontier()

@@ -521,8 +521,8 @@ func (c *FanOutCoordinator[TReference, TMetadata]) handleResult(ctx context.Cont
 	default:
 		// Every unit of the batch waits for the units that the
 		// batch needs. Units of the batch that were evaluated
-		// are found through their whole-input entries when the
-		// batch runs again.
+		// are found through their deep entries when the batch
+		// runs again.
 		fanOutTaskRunsTotal.WithLabelValues("NeedsKeys").Inc()
 		for _, t := range r.tasks {
 			t.state = fanOutTaskWaiting

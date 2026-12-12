@@ -13,21 +13,27 @@ import (
 )
 
 // PROTOTYPE: fan-out of the evaluation of a build across builders
-// (fanout-design.md §3.2 item 3, and §4).
+// (fanout-design.md §3.2 item 3, and §4, as amended by
+// fanout-design-review.md).
 //
-// Keys in the frontier are units of fan-out, provided that they have
-// whole-input entries (Frontier.WithWholeInputEntries). A
-// RecursiveComputer may be given a FanOutRouter, which decides which
-// units are evaluated elsewhere. Such units are only looked up through
-// their whole-input entry. If that yields a miss, the key is placed in
-// the waiting state instead of being evaluated. Keys depending on it
-// are blocked until the key is resumed or failed.
+// Keys in the frontier are units of fan-out. A RecursiveComputer may be
+// given a FanOutRouter, which decides which units are evaluated
+// elsewhere. Only units of tiers having deep entries are delegated.
+// They are looked up through the deep entries of their tier, like any
+// other key: the keys in the cut of each entry are evaluated (and may
+// themselves be delegated), and the entry is resolved. If no entry
+// yields a hit, the key is placed in the waiting state instead of being
+// evaluated. Keys depending on it are blocked until the key is resumed
+// or failed.
 //
 // When no key can make progress, and at least one key is waiting, the
 // RecursiveComputer is stalled. WaitForEvaluation() then returns
 // ErrStalled for keys that have not been evaluated. The cycle detector
 // does not consider keys that are blocked on waiting keys to be part
 // of a cycle.
+//
+// Nothing in this file affects what is stored: the router only
+// decides which builder evaluates a unit.
 
 // ErrStalled is returned by WaitForEvaluation() if a key cannot be
 // evaluated, because evaluation depends on keys that are waiting to be
@@ -41,18 +47,18 @@ type FanOutRouter interface {
 }
 
 // SetFanOutRouter sets the router that decides which units of fan-out
-// are evaluated elsewhere. Units are only delegated if the frontier
-// has whole-input entries. The router may change its decisions over
-// time (e.g., when escalating from collapsed mode).
+// are evaluated elsewhere. The router may change its decisions over
+// time (e.g., when escalating from collapsed mode). Whether a unit is
+// delegated is decided once, when its lookup starts.
 func (rc *RecursiveComputer[TReference, TMetadata]) SetFanOutRouter(router FanOutRouter) {
 	rc.lock.Lock()
 	rc.fanOutRouter = router
 	rc.lock.Unlock()
 }
 
-// shouldDelegate returns whether a key that needs to be looked up
-// should only be looked up through its whole-input entry, and be
-// placed in the waiting state if that yields a miss.
+// shouldDelegate returns whether a key that needs to be looked up is
+// evaluated by another builder, meaning that it is placed in the
+// waiting state if none of its deep entries yield a hit.
 func (rc *RecursiveComputer[TReference, TMetadata]) shouldDelegate(ks *KeyState[TReference, TMetadata]) bool {
 	rc.lock.RLock()
 	router := rc.fanOutRouter
@@ -159,8 +165,9 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetWaitingKeys() []*KeyState
 
 // ResumeWaitingKey causes a waiting key to be looked up again. This
 // should be called after another builder has evaluated the key, so
-// that the lookup of its whole-input entry yields a hit. If the lookup
-// yields a miss, the key is evaluated by this RecursiveComputer.
+// that a lookup of one of its deep entries yields a hit. The key is
+// then looked up like any other key, and evaluated by this
+// RecursiveComputer on a miss.
 func (rc *RecursiveComputer[TReference, TMetadata]) ResumeWaitingKey(ks *KeyState[TReference, TMetadata]) {
 	rc.lock.Lock()
 	defer rc.lock.Unlock()

@@ -202,7 +202,6 @@ func countStoredResultMismatches(expected map[object.LocalReference]model_evalua
 // per 1,000 keys, and checks that collapsed mode performs the same
 // work as a single RecursiveComputer.
 func TestFanOutIdentity(t *testing.T) {
-	t.Skip("Disabled while delegated units are looked up through whole-input entries, which no longer exist")
 	ctx := context.Background()
 	functions, overrides, root := fanOutIdentityGraph()
 
@@ -242,7 +241,11 @@ func TestFanOutIdentity(t *testing.T) {
 			mismatches, missing := countStoredResultMismatches(expected, outcome.storedResults)
 			require.Zero(t, mismatches)
 			require.Zero(t, missing)
-			require.Equal(t, uint64(50), outcome.statistics.Tasks)
+			// Only the 20 units of the "high" tier are
+			// delegated. Units of the "low" tier have no deep
+			// entries, so they are evaluated by whichever
+			// task needs them.
+			require.Equal(t, uint64(20), outcome.statistics.Tasks)
 			t.Logf(
 				"force, %d evaluators, batches of up to %d units: %d mismatches, duplication factor %.2f (%d/%d evaluations yielding a value; %.2f counting calls that returned missing dependencies, %d/%d), %d task runs (%d unit runs) for %d units, %.0f task runs per 1,000 keys, %d tags stored against %d",
 				concurrency,
@@ -276,7 +279,7 @@ func TestFanOutIdentity(t *testing.T) {
 		mismatches, missing := countStoredResultMismatches(expected, outcome.storedResults)
 		require.Zero(t, mismatches)
 		require.Zero(t, missing)
-		require.Less(t, outcome.statistics.Tasks, uint64(50))
+		require.Less(t, outcome.statistics.Tasks, uint64(20))
 		t.Logf("escalated, keeping half: %d tasks, %d task runs, duplication factor %.2f (%.2f counting calls)", outcome.statistics.Tasks, outcome.statistics.TaskRuns, float64(outcome.computeCompletions)/float64(single.computeCompletions), float64(outcome.computeCalls)/float64(single.computeCalls))
 	})
 
@@ -360,7 +363,6 @@ func countTagDifferences(a, b map[[32]byte]struct{}) (int, int) {
 // through whole-input entries are computed from the cut summaries in
 // those entries.
 func TestFanOutStoredTags(t *testing.T) {
-	t.Skip("Disabled while delegated units are looked up through whole-input entries, which no longer exist")
 	ctx := context.Background()
 	functions, overrides, root := fanOutIdentityGraph()
 	newHarness := func() *cacheTestHarness {
