@@ -231,6 +231,11 @@ var commands = map[string]command{
 				flagType:    stringFlagType{},
 			},
 			{
+				longName:    "experimental_omit_build_outcomes",
+				description: "Skip generating the evaluation graph for the Bonanza Browser. Build failures still include a stack trace.",
+				flagType:    boolFlagType{},
+			},
+			{
 				longName:    "extra_default_output_groups",
 				description: "A list of comma-separated output group names to treat as part of the default set of output groups. Unlike --output_groups=+foo, which is always built, an extra default output group is only built when the default set is: it is omitted if --output_groups contains an unprefixed group, and can be removed with --output_groups=-foo. No error is reported if they are absent from a top-level target or aspect.",
 				flagType:    stringListFlagType{},

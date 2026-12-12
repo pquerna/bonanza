@@ -525,6 +525,17 @@ func (b *ActionBuilder) SetChunkingParameters(value protorecord.Built[chunking.P
 	return b
 }
 
+// SetOmitOutcomes sets field omit_outcomes.
+func (b *ActionBuilder) SetOmitOutcomes(value bool) *ActionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	if value {
+		b.state |= 0x20
+	} else {
+		b.state &^= 0x20
+	}
+	return b
+}
+
 // HasOverridesReference returns whether field overrides_reference is set.
 func (b *ActionBuilder) HasOverridesReference() bool {
 	return b.f1.IsSet()
@@ -533,6 +544,11 @@ func (b *ActionBuilder) HasOverridesReference() bool {
 // HasChunkingParameters returns whether field chunking_parameters is set.
 func (b *ActionBuilder) HasChunkingParameters() bool {
 	return b.f3.IsSet()
+}
+
+// GetOmitOutcomes returns the value of field omit_outcomes.
+func (b *ActionBuilder) GetOmitOutcomes() bool {
+	return (b.state&0x20 != 0)
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -557,14 +573,18 @@ func (b *ActionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		payloadsSize += uint64(b.f3.SizeBytes())
 		flags |= b.f3.Flags()
 	}
+	if b.state&0x20 != 0 {
+		mask |= 0x20
+		payloadsSize += uint64(protorecord.SizeBool((b.state&0x20 != 0)))
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [3]int
-	var layouts [3]protorecord.FieldLayout
+	var sizes [4]int
+	var layouts [4]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -588,6 +608,11 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 		}
 		n++
 	}
+	if b.state&0x20 != 0 {
+		mask |= 0x20
+		sizes[n] = protorecord.SizeBool((b.state&0x20 != 0))
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -600,6 +625,9 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x10 != 0 {
 		dst = b.f3.AppendTo(dst)
+	}
+	if mask&0x20 != 0 {
+		dst = protorecord.AppendBool(dst, (b.state&0x20 != 0))
 	}
 	return dst
 }

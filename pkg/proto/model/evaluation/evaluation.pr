@@ -149,6 +149,10 @@ message Action {
   // may want to keep these stable, so that results of separate
   // evaluations can be compared.
   bonanza.model.chunking.Parameters chunking_parameters = 3;
+
+  // Only return the status and any failure stack trace. This avoids
+  // assembling the transitive evaluation graph for status-only clients.
+  bool omit_outcomes = 4;
 }
 
 message Progress {

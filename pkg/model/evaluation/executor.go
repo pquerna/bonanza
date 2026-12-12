@@ -513,31 +513,33 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 			})
 		})
 
-		outcomes, err := recursiveComputer.GetEvaluations(ctx, requestedKeyStates)
-		if err != nil {
-			setFailure(status.Convert(err))
-			return result
-		}
-		if len(outcomes.Message) > 0 {
-			createdEvaluations, err := model_core.MarshalAndEncodeDeterministic(
-				model_core.NewPatchedMessage[protorecord.PayloadBuilder](
-					(&list_pb.ListBuilder[model_evaluation_pb.EvaluationsView]{}).
-						SetElements(btree.BuildAll(outcomes.Message)),
-					outcomes.Patcher,
-				),
-				referenceFormat,
-				deterministicActionEncoder,
-			)
+		if !actionMessage.Message.GetOmitOutcomes() {
+			outcomes, err := recursiveComputer.GetEvaluations(ctx, requestedKeyStates)
 			if err != nil {
 				setFailure(status.Convert(err))
 				return result
 			}
-			capturedEvaluations, err := createdEvaluations.Value.Capture(ctx, objectManager)
-			if err != nil {
-				setFailure(status.Convert(err))
-				return result
+			if len(outcomes.Message) > 0 {
+				createdEvaluations, err := model_core.MarshalAndEncodeDeterministic(
+					model_core.NewPatchedMessage[protorecord.PayloadBuilder](
+						(&list_pb.ListBuilder[model_evaluation_pb.EvaluationsView]{}).
+							SetElements(btree.BuildAll(outcomes.Message)),
+						outcomes.Patcher,
+					),
+					referenceFormat,
+					deterministicActionEncoder,
+				)
+				if err != nil {
+					setFailure(status.Convert(err))
+					return result
+				}
+				capturedEvaluations, err := createdEvaluations.Value.Capture(ctx, objectManager)
+				if err != nil {
+					setFailure(status.Convert(err))
+					return result
+				}
+				result.SetOutcomesReference(resultPatcher.AddDecodableReference(model_core.CopyDecodable(createdEvaluations, capturedEvaluations)).Build())
 			}
-			result.SetOutcomesReference(resultPatcher.AddDecodableReference(model_core.CopyDecodable(createdEvaluations, capturedEvaluations)).Build())
 		}
 
 		if errComputeAndUpload != nil {
