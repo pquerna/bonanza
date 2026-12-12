@@ -569,9 +569,11 @@ func (a *ruleTargetAnalysis[TReference, TMetadata]) configureLabelAttr(
 				usedDefaultValue = true
 			} else {
 				var err error
+				// Resolve select() on the owning target before applying
+				// the outgoing transition to the selected labels.
 				valueParts, usedDefaultValue, err = getAttrValueParts(
 					a.environment,
-					entry.outputConfigurationReference,
+					a.configurationReference,
 					targetPackage,
 					model_core.Nested(a.ruleDefinition, namedAttr),
 					publicAttrValue,
