@@ -21,8 +21,18 @@ type uploader struct {
 	client                       object_pb.UploaderClient
 	leaseValidationContextSource object.LeaseValidationContextSource
 
-	lock   sync.Mutex
-	stream *uploadObjectsStream
+	lock    sync.Mutex
+	stream  *uploadObjectsStream
+	opening *uploadObjectsStreamOpening
+}
+
+// uploadObjectsStreamOpening is the state of an UploadObjects() stream
+// that is being created. Streams are created in the background, so
+// that callers can stop waiting for it when their context is done, and
+// so that the uploader's lock is not held while doing so.
+type uploadObjectsStreamOpening struct {
+	done chan struct{}
+	err  error
 }
 
 // NewUploader creates an object uploader that forwards requests to
@@ -135,26 +145,27 @@ func (u *uploader) performOperation(ctx context.Context, reference object.Global
 	}
 
 	u.lock.Lock()
-	s := u.stream
-	if s == nil {
-		// Use a context that is independent of the caller, as
-		// the stream is shared by all operations.
-		streamCtx, cancel := context.WithCancel(context.Background())
-		client, err := u.client.UploadObjects(streamCtx)
-		if err != nil {
-			u.lock.Unlock()
-			cancel()
-			return nil, err
+	for u.stream == nil {
+		opening := u.opening
+		if opening == nil {
+			opening = &uploadObjectsStreamOpening{done: make(chan struct{})}
+			u.opening = opening
+			go u.openStream(opening)
 		}
-		s = &uploadObjectsStream{
-			uploader: u,
-			client:   client,
-			cancel:   cancel,
-			pending:  map[uint64]*pendingOperation{},
+		u.lock.Unlock()
+		select {
+		case <-opening.done:
+		case <-ctx.Done():
+			return nil, util.StatusFromContext(ctx)
 		}
-		u.stream = s
-		go s.receiveResults()
+		if opening.err != nil {
+			return nil, opening.err
+		}
+		// The stream may already have failed in the meantime,
+		// in which case another one is created.
+		u.lock.Lock()
 	}
+	s := u.stream
 
 	// Results are matched with operations by identifier. The
 	// operation message is only modified after the result of any
@@ -190,6 +201,33 @@ func (u *uploader) performOperation(ctx context.Context, reference object.Global
 		// as operations are idempotent.
 		return nil, util.StatusFromContext(ctx)
 	}
+}
+
+// openStream creates a new UploadObjects() stream in the background.
+// Upon success, the stream is used by subsequent operations.
+func (u *uploader) openStream(opening *uploadObjectsStreamOpening) {
+	// Use a context that is independent of the caller, as the
+	// stream is shared by all operations.
+	streamCtx, cancel := context.WithCancel(context.Background())
+	client, err := u.client.UploadObjects(streamCtx)
+
+	u.lock.Lock()
+	u.opening = nil
+	if err == nil {
+		s := &uploadObjectsStream{
+			uploader: u,
+			client:   client,
+			cancel:   cancel,
+			pending:  map[uint64]*pendingOperation{},
+		}
+		u.stream = s
+		go s.receiveResults()
+	} else {
+		cancel()
+		opening.err = err
+	}
+	u.lock.Unlock()
+	close(opening.done)
 }
 
 // pendingOperation is an operation that has been queued for

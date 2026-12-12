@@ -3,6 +3,7 @@ package grpc_test
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -197,5 +198,51 @@ func TestUploaderStream(t *testing.T) {
 		request2 := <-stream2.requests
 		stream2.respond(request2.GetOperations()[0], 2)
 		require.NoError(t, (<-outcome2).err)
+	})
+
+	t.Run("SlowStreamCreation", func(t *testing.T) {
+		// Creating the stream blocks, e.g. because the
+		// connection to the server is still being established.
+		// Callers must still respect their own deadlines, as
+		// opposed to waiting for the stream indefinitely, or
+		// for the lock held by the caller creating it.
+		client := NewMockUploaderClient(ctrl)
+		stream := newChannelUploadObjectsClient()
+		allowStreamCreation := make(chan struct{})
+		var allowOnce sync.Once
+		allow := func() { allowOnce.Do(func() { close(allowStreamCreation) }) }
+		defer allow()
+		client.EXPECT().UploadObjects(gomock.Any()).DoAndReturn(
+			func(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[object_pb.UploadObjectsRequest, object_pb.UploadObjectsResponse], error) {
+				<-allowStreamCreation
+				return stream, nil
+			},
+		).Times(1)
+		uploader := object_grpc.NewUploader(client, nil)
+
+		const callersCount = 3
+		outcomes := make([]<-chan uploadObjectOutcome, 0, callersCount)
+		for i := range callersCount {
+			operationCtx, cancelOperation := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancelOperation()
+			outcomes = append(outcomes, startUploadObject(operationCtx, uploader, newTestReference(i)))
+		}
+		for _, outcome := range outcomes {
+			select {
+			case o := <-outcome:
+				require.Equal(t, codes.DeadlineExceeded, status.Code(o.err))
+			case <-time.After(10 * time.Second):
+				t.Fatal("Caller did not respect its deadline while the stream was being created")
+			}
+		}
+
+		// Once the stream has been created, it is used by
+		// subsequent operations.
+		allow()
+		outcome := startUploadObject(ctx, uploader, newTestReference(callersCount))
+		request := <-stream.requests
+		require.Len(t, request.GetOperations(), 1)
+		stream.respond(request.GetOperations()[0], 1)
+		require.Equal(t, uploadObjectOutcome{result: object.UploadObjectComplete[[]byte]{Lease: []byte{1}}}, <-outcome)
 	})
 }
