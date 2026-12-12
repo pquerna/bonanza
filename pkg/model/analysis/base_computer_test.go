@@ -13,6 +13,7 @@ import (
 	"bonanza.build/pkg/model/chunking"
 	model_core "bonanza.build/pkg/model/core"
 	model_encoding "bonanza.build/pkg/model/encoding"
+	model_executewithstorage "bonanza.build/pkg/model/executewithstorage"
 	model_filesystem "bonanza.build/pkg/model/filesystem"
 	model_parser "bonanza.build/pkg/model/parser"
 	model_starlark "bonanza.build/pkg/model/starlark"
@@ -50,6 +51,13 @@ type baseComputerTester struct {
 // type model_core.CreatedObjectTree, the resulting BaseComputer does
 // not depend on any storage access.
 func newBaseComputerTester(ctrl *gomock.Controller) *baseComputerTester {
+	return newBaseComputerTesterWithActionCache(ctrl, nil)
+}
+
+// newBaseComputerTesterWithActionCache is identical to
+// newBaseComputerTester(), except that the resulting BaseComputer uses
+// an action cache.
+func newBaseComputerTesterWithActionCache(ctrl *gomock.Controller, actionCache model_executewithstorage.ActionCache[model_core.CreatedObjectTree]) *baseComputerTester {
 	buildSpecificationEncoder := NewMockDeterministicBinaryEncoder(ctrl)
 	buildSpecificationEncoder.EXPECT().GetDecodingParametersSizeBytes().Return(16).AnyTimes()
 	executionClient := NewMockExecutionClientForTesting(ctrl)
@@ -68,7 +76,7 @@ func newBaseComputerTester(ctrl *gomock.Controller) *baseComputerTester {
 			util.Must(chunking.NewParameters(32*1024, 8*32*1024, object.SHA256V1ReferenceFormat)),
 			filePool,
 			executionClient,
-			/* actionCache = */ nil,
+			actionCache,
 			bzlFileBuiltins,
 			buildFileBuiltins,
 			semaphore.NewWeighted(1),

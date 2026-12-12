@@ -38,9 +38,22 @@ type ActionCache[TReference any] interface {
 	) error
 }
 
+// ResultPreparer is called by the client returned by
+// NewCachingClient() for every result of an action that was run, before
+// the result is stored in the cache. The result that it returns is
+// stored and returned to the caller in place of the original one.
+//
+// This can be used to remove fields from results that do not describe
+// the outcome of the action, but differ between runs (e.g., the ID of
+// the worker that ran the action, or its resource usage). This ensures
+// that results obtained from the cache and results of actions that are
+// run are identical.
+type ResultPreparer[TReference any] func(ctx context.Context, resultReference *model_core.Decodable[TReference]) (*model_core.Decodable[TReference], error)
+
 type cachingClient[TReference any] struct {
-	base  remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]]
-	cache ActionCache[TReference]
+	base          remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]]
+	cache         ActionCache[TReference]
+	prepareResult ResultPreparer[TReference]
 }
 
 // NewCachingClient creates a decorator for the remote execution client
@@ -53,13 +66,18 @@ type cachingClient[TReference any] struct {
 // fully determined by the action. Notably, it should not be used for
 // actions that fetch data from external sources, as the cache would
 // cause clients to observe stale data.
+//
+// If prepareResult is not nil, it is applied to results of actions
+// that are run, before they are stored in the cache.
 func NewCachingClient[TReference any](
 	base remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]],
 	cache ActionCache[TReference],
+	prepareResult ResultPreparer[TReference],
 ) remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]] {
 	return &cachingClient[TReference]{
-		base:  base,
-		cache: cache,
+		base:          base,
+		cache:         cache,
+		prepareResult: prepareResult,
 	}
 }
 
@@ -115,6 +133,14 @@ func (c *cachingClient[TReference]) RunAction(
 			*resultReferenceOut = baseResultReference
 			*errOut = nil
 			return
+		}
+		if c.prepareResult != nil && baseResultReference != nil {
+			preparedResultReference, err := c.prepareResult(ctx, baseResultReference)
+			if err != nil {
+				*errOut = util.StatusWrap(err, "Failed to prepare action result for storage in cache")
+				return
+			}
+			baseResultReference = preparedResultReference
 		}
 		if err := c.cache.UpdateActionResult(ctx, platformECDHPublicKey, action, actionAdditionalData, baseResultReference); err != nil {
 			*errOut = util.StatusWrap(err, "Failed to store action result in cache")

@@ -21,6 +21,7 @@ import (
 	model_encoding_pb "bonanza.build/pkg/proto/model/encoding"
 	model_filesystem_pb "bonanza.build/pkg/proto/model/filesystem"
 	"bonanza.build/pkg/remoteexecution"
+	"bonanza.build/pkg/storage/object"
 
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/stretchr/testify/require"
@@ -104,9 +105,11 @@ func TestComputeRawActionResultValue(t *testing.T) {
 			Build()
 	})
 
-	// computeWithWorkerResult runs ComputeRawActionResultValue(),
-	// letting the action complete with the provided Result.
-	computeWithWorkerResult := func(t *testing.T, workerResult model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]]) model_core.Message[model_analysis_pb.RawActionResult_ValueView, model_core.CreatedObjectTree] {
+	// computeWithTester runs ComputeRawActionResultValue() against
+	// the provided BaseComputer. If workerResult is not nil, the
+	// action is expected to run, completing with the provided
+	// Result.
+	computeWithTester := func(t *testing.T, bct *baseComputerTester, workerResult *model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]]) model_core.Message[model_analysis_pb.RawActionResult_ValueView, model_core.CreatedObjectTree] {
 		e := NewMockRawActionResultEnvironmentForTesting(ctrl)
 		e.EXPECT().GetActionEncodersValue(eqKey(&model_analysis_pb.ActionEncoders_KeyBuilder{})).
 			Return(actionEncodersValue).AnyTimes()
@@ -121,24 +124,33 @@ func TestComputeRawActionResultValue(t *testing.T) {
 			DoAndReturn(capturer.ReferenceObject).AnyTimes()
 		e.EXPECT().ReportRawActionResultProgress(gomock.Any()).AnyTimes()
 
-		bct.executionClient.EXPECT().RunAction(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-			DoAndReturn(func(
-				ctx context.Context,
-				platformECDHPublicKey *ecdh.PublicKey,
-				action *model_executewithstorage.Action[model_core.CreatedObjectTree],
-				actionAdditionalData *encryptedaction_pb.Action_AdditionalData,
-				result **model_core.Decodable[model_core.CreatedObjectTree],
-				errOut *error,
-			) iter.Seq[remoteexecution.ExecutionUpdate[*model_core.Decodable[model_core.CreatedObjectTree]]] {
-				return func(yield func(remoteexecution.ExecutionUpdate[*model_core.Decodable[model_core.CreatedObjectTree]]) bool) {
-					resultReference := model_core.CopyDecodable(workerResult, model_core.CreatedObjectTree(workerResult.Value))
-					*result = &resultReference
-				}
-			})
+		if workerResult != nil {
+			bct.executionClient.EXPECT().RunAction(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				DoAndReturn(func(
+					ctx context.Context,
+					platformECDHPublicKey *ecdh.PublicKey,
+					action *model_executewithstorage.Action[model_core.CreatedObjectTree],
+					actionAdditionalData *encryptedaction_pb.Action_AdditionalData,
+					result **model_core.Decodable[model_core.CreatedObjectTree],
+					errOut *error,
+				) iter.Seq[remoteexecution.ExecutionUpdate[*model_core.Decodable[model_core.CreatedObjectTree]]] {
+					return func(yield func(remoteexecution.ExecutionUpdate[*model_core.Decodable[model_core.CreatedObjectTree]]) bool) {
+						resultReference := model_core.CopyDecodable(*workerResult, model_core.CreatedObjectTree(workerResult.Value))
+						*result = &resultReference
+					}
+				})
+		}
 
 		value, err := bct.computer.ComputeRawActionResultValue(ctx, key, e)
 		require.NoError(t, err)
 		return model_core.Unpatch(capturer, model_core.BuildPatched(value)).Decay()
+	}
+
+	// computeWithWorkerResult runs ComputeRawActionResultValue()
+	// without an action cache, letting the action complete with the
+	// provided Result.
+	computeWithWorkerResult := func(t *testing.T, workerResult model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]]) model_core.Message[model_analysis_pb.RawActionResult_ValueView, model_core.CreatedObjectTree] {
+		return computeWithTester(t, bct, &workerResult)
 	}
 
 	// readResult returns the Result message that is referenced by a
@@ -192,6 +204,61 @@ func TestComputeRawActionResultValue(t *testing.T) {
 		require.NotEqual(t, reference1.Value.GetLocalReference(), reference2.Value.GetLocalReference())
 		require.Equal(t, int64(1), readResult(t, value2).Message.GetExitCode())
 	})
+
+	t.Run("ActionCache", func(t *testing.T) {
+		// When an action cache is used, the result that is
+		// stored in the cache should also only contain the
+		// outcome of the action. A cache hit should yield the
+		// same value as running the action.
+		actionCache := &fakeActionCache{}
+		bctWithCache := newBaseComputerTesterWithActionCache(ctrl, actionCache)
+		workerResult := newTestWorkerResult(0, outputs, "1", time.Second)
+		valueMiss := computeWithTester(t, bctWithCache, &workerResult)
+		require.Len(t, actionCache.results, 1)
+		valueHit := computeWithTester(t, bctWithCache, nil)
+		valueFresh := computeWithWorkerResult(t, newTestWorkerResult(0, outputs, "2", 2*time.Second))
+
+		referenceMiss, err := model_core.FlattenDecodableReference(model_core.Nested(valueMiss, valueMiss.Message.GetResultReference()))
+		require.NoError(t, err)
+		referenceHit, err := model_core.FlattenDecodableReference(model_core.Nested(valueHit, valueHit.Message.GetResultReference()))
+		require.NoError(t, err)
+		referenceFresh, err := model_core.FlattenDecodableReference(model_core.Nested(valueFresh, valueFresh.Message.GetResultReference()))
+		require.NoError(t, err)
+		require.Equal(t, referenceMiss.Value.GetLocalReference(), referenceHit.Value.GetLocalReference())
+		require.Equal(t, referenceMiss.Value.GetLocalReference(), referenceFresh.Value.GetLocalReference())
+		require.Equal(t, referenceMiss.GetDecodingParameters(), referenceHit.GetDecodingParameters())
+
+		for _, cachedResultReference := range actionCache.results {
+			require.Equal(t, referenceMiss.Value.GetLocalReference(), cachedResultReference.Value.GetLocalReference())
+			cachedResult, err := actionEncoders.Readers.CommandResult.ReadObject(ctx, cachedResultReference)
+			require.NoError(t, err)
+			require.Empty(t, cachedResult.Message.GetWorkerId().ToSlice())
+			require.Empty(t, cachedResult.Message.GetAuxiliaryMetadata().ToSlice())
+			require.Empty(t, cachedResult.Message.GetLogTimings().ToSlice())
+		}
+	})
+}
+
+// fakeActionCache is a simple in-memory implementation of ActionCache,
+// keyed by the reference of the action.
+type fakeActionCache struct {
+	results map[object.LocalReference]model_core.Decodable[model_core.CreatedObjectTree]
+}
+
+func (ac *fakeActionCache) GetActionResult(ctx context.Context, platformECDHPublicKey *ecdh.PublicKey, action *model_executewithstorage.Action[model_core.CreatedObjectTree], actionAdditionalData *encryptedaction_pb.Action_AdditionalData) (*model_core.Decodable[model_core.CreatedObjectTree], bool, error) {
+	resultReference, ok := ac.results[action.Reference.Value.GetLocalReference()]
+	if !ok {
+		return nil, false, nil
+	}
+	return &resultReference, true, nil
+}
+
+func (ac *fakeActionCache) UpdateActionResult(ctx context.Context, platformECDHPublicKey *ecdh.PublicKey, action *model_executewithstorage.Action[model_core.CreatedObjectTree], actionAdditionalData *encryptedaction_pb.Action_AdditionalData, resultReference *model_core.Decodable[model_core.CreatedObjectTree]) error {
+	if ac.results == nil {
+		ac.results = map[object.LocalReference]model_core.Decodable[model_core.CreatedObjectTree]{}
+	}
+	ac.results[action.Reference.Value.GetLocalReference()] = *resultReference
+	return nil
 }
 
 var _ model_analysis.RawActionResultEnvironmentForTesting = (*MockRawActionResultEnvironmentForTesting)(nil)

@@ -70,9 +70,29 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRawActionResultValue(ctx co
 	}
 	commandReferenceSHA256 := sha256.Sum256(commandReference.Value.GetRawReference())
 
+	// If an action cache is used, store results without any fields
+	// that differ between runs, so that results obtained from the
+	// cache are identical to those of actions that are run.
+	executionClient := c.executionClient
+	var outcomeOnlyResultReference *model_core.Decodable[TReference]
+	if c.actionCache != nil {
+		executionClient = model_executewithstorage.NewCachingClient(
+			executionClient,
+			c.actionCache,
+			func(ctx context.Context, resultReference *model_core.Decodable[TReference]) (*model_core.Decodable[TReference], error) {
+				r, err := storeOutcomeOnlyResult(ctx, actionEncoders, e, *resultReference)
+				if err != nil {
+					return nil, err
+				}
+				outcomeOnlyResultReference = &r
+				return outcomeOnlyResultReference, nil
+			},
+		)
+	}
+
 	var resultReference *model_core.Decodable[TReference]
 	var errExecution error
-	for update := range c.commandExecutionClient.RunAction(
+	for update := range executionClient.RunAction(
 		ctx,
 		platformECDHPublicKey,
 		&model_executewithstorage.Action[TReference]{
@@ -100,22 +120,50 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRawActionResultValue(ctx co
 		return PatchedRawActionResultValue[TMetadata]{}, errors.New("worker did not return a result")
 	}
 
-	result, err := actionEncoders.Readers.CommandResult.ReadObject(ctx, *resultReference)
-	if err != nil {
-		return PatchedRawActionResultValue[TMetadata]{}, fmt.Errorf("failed to read completion event: %w", err)
-	}
-	createdResult, err := actionEncoders.Writers.CommandResult.EncodeObject(model_core.BuildPatched(newOutcomeOnlyResult(e, result)))
-	if err != nil {
-		return PatchedRawActionResultValue[TMetadata]{}, fmt.Errorf("failed to create result: %w", err)
+	if outcomeOnlyResultReference == nil {
+		// The result was obtained from the cache, or no cache
+		// is used. Results in the cache are already stored
+		// without any fields that differ between runs, in which
+		// case this yields an identical object.
+		r, err := storeOutcomeOnlyResult(ctx, actionEncoders, e, *resultReference)
+		if err != nil {
+			return PatchedRawActionResultValue[TMetadata]{}, err
+		}
+		outcomeOnlyResultReference = &r
 	}
 
-	return model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_analysis_pb.RawActionResult_ValueBuilder, error) {
-		resultReference, err := patcher.CaptureAndAddDecodableReference(ctx, createdResult, e)
-		if err != nil {
-			return nil, err
-		}
-		return (&model_analysis_pb.RawActionResult_ValueBuilder{}).SetResultReference(resultReference.Build()), nil
-	})
+	return model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_analysis_pb.RawActionResult_ValueBuilder {
+		return (&model_analysis_pb.RawActionResult_ValueBuilder{}).SetResultReference(patcher.AddDecodableReference(
+			model_core.CopyDecodable(
+				*outcomeOnlyResultReference,
+				model_core.CaptureExistingObject(e, outcomeOnlyResultReference.Value),
+			),
+		).Build())
+	}), nil
+}
+
+// storeOutcomeOnlyResult reads a Result message returned by a worker,
+// and stores a copy of it that only contains the fields that describe
+// the outcome of the action. It returns a reference to the copy.
+func storeOutcomeOnlyResult[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	ctx context.Context,
+	actionEncoders *ActionEncoders[TReference, TMetadata],
+	objectManager model_core.ObjectManager[TReference, TMetadata],
+	resultReference model_core.Decodable[TReference],
+) (model_core.Decodable[TReference], error) {
+	result, err := actionEncoders.Readers.CommandResult.ReadObject(ctx, resultReference)
+	if err != nil {
+		return model_core.Decodable[TReference]{}, fmt.Errorf("failed to read completion event: %w", err)
+	}
+	createdResult, err := actionEncoders.Writers.CommandResult.EncodeObject(model_core.BuildPatched(newOutcomeOnlyResult(objectManager, result)))
+	if err != nil {
+		return model_core.Decodable[TReference]{}, fmt.Errorf("failed to create result: %w", err)
+	}
+	capturedResult, err := createdResult.Value.Capture(ctx, objectManager)
+	if err != nil {
+		return model_core.Decodable[TReference]{}, fmt.Errorf("failed to capture result: %w", err)
+	}
+	return model_core.CopyDecodable(createdResult, objectManager.ReferenceObject(capturedResult)), nil
 }
 
 // newOutcomeOnlyResult creates a copy of a Result message returned by a
