@@ -68,7 +68,37 @@ var (
 	)
 
 	keysCreatedCounters sync.Map
+
+	// MEASUREMENT ONLY (docs/query-measurements.md): number of calls
+	// into ComputeValue() and the time spent in them, by key type
+	// and outcome (ok, missing_dependency, failed). A key that is
+	// restarted N times due to missing dependencies is counted N+1
+	// times.
+	computationsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "bonanza",
+			Subsystem: "evaluation",
+			Name:      "computations_total",
+			Help:      "MEASUREMENT ONLY: number of calls to ComputeValue(), by key type and outcome.",
+		},
+		[]string{"type", "outcome"},
+	)
+	computationSecondsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "bonanza",
+			Subsystem: "evaluation",
+			Name:      "computation_seconds_total",
+			Help:      "MEASUREMENT ONLY: wall time spent in ComputeValue(), by key type and outcome.",
+		},
+		[]string{"type", "outcome"},
+	)
 )
+
+// countComputation records a call to ComputeValue(). MEASUREMENT ONLY.
+func countComputation(keyTypeName, outcome string, d time.Duration) {
+	computationsTotal.WithLabelValues(keyTypeName, outcome).Inc()
+	computationSecondsTotal.WithLabelValues(keyTypeName, outcome).Add(d.Seconds())
+}
 
 func registerStatisticsMetrics() {
 	statisticsPrometheusMetrics.Do(func() {
@@ -77,6 +107,8 @@ func registerStatisticsMetrics() {
 		prometheus.MustRegister(heapObjectsBytesCurrent)
 		prometheus.MustRegister(actionPeakValues)
 		prometheus.MustRegister(actionHeapBytesPerKey)
+		prometheus.MustRegister(computationsTotal)
+		prometheus.MustRegister(computationSecondsTotal)
 	})
 }
 

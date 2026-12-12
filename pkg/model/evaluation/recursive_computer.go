@@ -2557,7 +2557,18 @@ func (vs *computingValueState[TReference, TMetadata]) evaluate(ctx context.Conte
 	}
 
 	e := rc.newEnvironment(ctx, ks)
+	computeStart := time.Now()
 	value, err := rc.base.ComputeValue(ctx, key, e)
+	{
+		// MEASUREMENT ONLY (docs/query-measurements.md).
+		outcome := "ok"
+		if errors.Is(err, ErrMissingDependency) {
+			outcome = "missing_dependency"
+		} else if err != nil {
+			outcome = "failed"
+		}
+		countComputation(internKeyTypeName(key.Message.GetType()), outcome, time.Since(computeStart))
+	}
 	if err != nil {
 		if errors.Is(err, ErrMissingDependency) {
 			missingDependencies, err := e.getMissingDependenciesOrError()
