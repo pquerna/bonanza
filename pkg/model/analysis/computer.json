@@ -752,7 +752,9 @@
       },
       "SuccessfulActionResult": {
          "dependsOn": [
-            "ActionResult"
+            "ActionResult",
+            "DirectoryAccessParameters",
+            "FileAccessParameters"
          ],
          "keyContainsReferences": true
       },
