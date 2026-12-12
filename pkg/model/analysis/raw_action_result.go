@@ -100,15 +100,55 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRawActionResultValue(ctx co
 		return PatchedRawActionResultValue[TMetadata]{}, errors.New("worker did not return a result")
 	}
 
-	return model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_analysis_pb.RawActionResult_ValueBuilder {
-		return (&model_analysis_pb.RawActionResult_ValueBuilder{}).SetResultReference(patcher.AddDecodableReference(
-			model_core.CopyDecodable(
-				*resultReference,
-				model_core.CaptureExistingObject(e, resultReference.Value),
-			),
-		).Build())
-	}), nil
+	result, err := actionEncoders.Readers.CommandResult.ReadObject(ctx, *resultReference)
+	if err != nil {
+		return PatchedRawActionResultValue[TMetadata]{}, fmt.Errorf("failed to read completion event: %w", err)
+	}
+	createdResult, err := model_core.MarshalAndEncodeDeterministic(
+		newOutcomeOnlyResult(e, result),
+		c.referenceFormat,
+		actionEncoders.Encoder,
+	)
+	if err != nil {
+		return PatchedRawActionResultValue[TMetadata]{}, fmt.Errorf("failed to create result: %w", err)
+	}
+
+	return model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_analysis_pb.RawActionResult_ValueBuilder, error) {
+		resultReference, err := patcher.CaptureAndAddDecodableReference(ctx, createdResult, e)
+		if err != nil {
+			return nil, err
+		}
+		return (&model_analysis_pb.RawActionResult_ValueBuilder{}).SetResultReference(resultReference.Build()), nil
+	})
 }
+
+// newOutcomeOnlyResult creates a copy of a Result message returned by a
+// worker that only contains the fields that describe the outcome of the
+// action: its status, exit code and outputs.
+//
+// Fields such as worker_id, auxiliary_metadata (e.g., resource usage)
+// and log_timings differ between runs of the same action, even if the
+// outputs are identical. As values of RawActionResult are embedded into
+// the values and keys of everything that depends on them, storing them
+// would cause dependents to be recomputed every time an action is run
+// again, whether due to concurrent cache misses, eviction or duplicate
+// execution. Clients that are interested in these fields can obtain
+// them from the completion event of the execution.
+func newOutcomeOnlyResult[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	capturer model_core.ExistingObjectCapturer[TReference, TMetadata],
+	result model_core.Message[model_command_pb.ResultView, TReference],
+) model_core.PatchedMessage[*model_command_pb.ResultBuilder, TMetadata] {
+	return model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_command_pb.ResultBuilder {
+		return (&model_command_pb.ResultBuilder{}).
+			SetStatus(model_core.Patch(capturer, model_core.Nested(result, result.Message.GetStatus())).Merge(patcher)).
+			SetExitCode(result.Message.GetExitCode()).
+			SetOutputsReference(model_core.Patch(capturer, model_core.Nested(result, result.Message.GetOutputsReference())).Merge(patcher))
+	})
+}
+
+// RawActionResultEnvironmentForTesting is used to generate mocks for
+// unit testing ComputeRawActionResultValue().
+type RawActionResultEnvironmentForTesting RawActionResultEnvironment[model_core.CreatedObjectTree, model_core.CreatedObjectTree]
 
 func convertDictToEnvironmentVariableList[TMetadata model_core.ReferenceMetadata](
 	ctx context.Context,
