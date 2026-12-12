@@ -351,7 +351,15 @@ func EvaluateBuildResult(logger logging.Logger, commandName string, commonFlags 
 		key := (&model_analysis_pb.BuildResult_KeyBuilder{}).
 			SetQuery(label.QueryToString(query))
 		if testFlags != nil {
-			key.SetRunTests(true).SetTestArgs(protorecord.BuildRepeatedString(testFlags.TestArg...))
+			env, err := getRepoEnvironment(testFlags.TestEnv, os.LookupEnv)
+			if err != nil {
+				logger.Fatal(formatted.Textf("Invalid --test_env: %s", err))
+			}
+			var assignments []string
+			for _, name := range slices.Sorted(maps.Keys(env)) {
+				assignments = append(assignments, name+"="+env[name])
+			}
+			key.SetTestEnv(protorecord.BuildRepeatedString(assignments...)).SetRunTests(true).SetTestArgs(protorecord.BuildRepeatedString(testFlags.TestArg...))
 		}
 		configurations := make([]protorecord.Built[model_analysis_pb.BuildResult_Key_ConfigurationView], 0, len(targetPlatforms))
 		for _, targetPlatform := range targetPlatforms {

@@ -266,6 +266,13 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 	for variable := range test.GetEnvironment().Values() {
 		environment[variable.GetName()] = protorecord.NewEmbedded(variable.GetValue(), noReferences)
 	}
+	for assignment := range key.Message.GetTestEnv().Values() {
+		name, value, ok := strings.Cut(assignment, "=")
+		if !ok || name == "" {
+			return PatchedTestResultValue[TMetadata]{}, fmt.Errorf("invalid test environment assignment")
+		}
+		environment[name] = model_command.NewPlainStringTemplate(value)
+	}
 	for name, value := range map[string]string{
 		"TEST_BINARY":    testBinary,
 		"TEST_SIZE":      strings.ToLower(test.GetSize().String()),

@@ -2163,6 +2163,7 @@ type BuildResult_KeyBuilder struct {
 	f5    protorecord.Built[OutputSelectionView]
 	f6    protorecord.Built[protorecord.RepeatedString]
 	f8    protorecord.Built[protorecord.RepeatedString]
+	f9    protorecord.Built[protorecord.RepeatedString]
 	state uint16
 }
 
@@ -2233,6 +2234,14 @@ func (b *BuildResult_KeyBuilder) SetTestArgs(value protorecord.Built[protorecord
 	return b
 }
 
+// SetTestEnv sets repeated field test_env. Providing an
+// unset value clears the field.
+func (b *BuildResult_KeyBuilder) SetTestEnv(value protorecord.Built[protorecord.RepeatedString]) *BuildResult_KeyBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f9 = value
+	return b
+}
+
 // GetQuery returns the value of field query.
 func (b *BuildResult_KeyBuilder) GetQuery() string {
 	return b.f2
@@ -2297,14 +2306,20 @@ func (b *BuildResult_KeyBuilder) ComputeSize() (uint32, protorecord.PayloadFlags
 		payloadsSize += uint64(elementsSize)
 		flags |= b.f8.Flags()
 	}
+	if b.f9.IsSet() {
+		mask |= 0x400
+		elementsSize, _ := b.f9.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f9.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *BuildResult_KeyBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [8]int
-	var layouts [8]protorecord.FieldLayout
+	var sizes [9]int
+	var layouts [9]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -2354,6 +2369,12 @@ func (b *BuildResult_KeyBuilder) AppendTo(dst []byte) []byte {
 		sizes[n], layouts[n] = int(size), layout
 		n++
 	}
+	if b.f9.IsSet() {
+		mask |= 0x400
+		size, layout := b.f9.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -2381,6 +2402,9 @@ func (b *BuildResult_KeyBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x200 != 0 {
 		dst = b.f8.AppendTo(dst)
+	}
+	if mask&0x400 != 0 {
+		dst = b.f9.AppendTo(dst)
 	}
 	return dst
 }
@@ -22289,6 +22313,7 @@ func (b *TestResultBuilder) Build() protorecord.Built[TestResultView] {
 type TestResult_KeyBuilder struct {
 	f1    string
 	f3    protorecord.Built[protorecord.RepeatedString]
+	f4    protorecord.Built[protorecord.RepeatedString]
 	f2    protorecord.Built[core.DecodableReferenceView]
 	state uint8
 }
@@ -22307,6 +22332,14 @@ func (b *TestResult_KeyBuilder) SetLabel(value string) *TestResult_KeyBuilder {
 func (b *TestResult_KeyBuilder) SetTestArgs(value protorecord.Built[protorecord.RepeatedString]) *TestResult_KeyBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.f3 = value
+	return b
+}
+
+// SetTestEnv sets repeated field test_env. Providing an
+// unset value clears the field.
+func (b *TestResult_KeyBuilder) SetTestEnv(value protorecord.Built[protorecord.RepeatedString]) *TestResult_KeyBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f4 = value
 	return b
 }
 
@@ -22348,14 +22381,20 @@ func (b *TestResult_KeyBuilder) ComputeSize() (uint32, protorecord.PayloadFlags)
 		payloadsSize += uint64(elementsSize)
 		flags |= b.f3.Flags()
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		elementsSize, _ := b.f4.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f4.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *TestResult_KeyBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [3]int
-	var layouts [3]protorecord.FieldLayout
+	var sizes [4]int
+	var layouts [4]protorecord.FieldLayout
 	n := 0
 	if !(len(b.f1) == 0) {
 		mask |= 0x4
@@ -22376,6 +22415,12 @@ func (b *TestResult_KeyBuilder) AppendTo(dst []byte) []byte {
 		sizes[n], layouts[n] = int(size), layout
 		n++
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		size, layout := b.f4.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -22388,6 +22433,9 @@ func (b *TestResult_KeyBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x10 != 0 {
 		dst = b.f3.AppendTo(dst)
+	}
+	if mask&0x20 != 0 {
+		dst = b.f4.AppendTo(dst)
 	}
 	return dst
 }

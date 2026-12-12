@@ -372,6 +372,10 @@ var commands = map[string]command{
 		ancestor: "build",
 		flags: []flag{
 			{
+				longName:    "test_env",
+				description: "Pass NAME=VALUE or inherit NAME from the client environment for each test. May be repeated.",
+				flagType:    stringListFlagType{},
+			}, {
 				longName:    "test_arg",
 				description: "Pass an argument to each test executable. May be repeated.",
 				flagType:    stringListFlagType{},
