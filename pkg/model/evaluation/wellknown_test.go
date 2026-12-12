@@ -34,6 +34,8 @@ func toTestBuilder(m proto.Message) protorecord.PayloadBuilder {
 		return wellknown.NewUInt64ValueBuilderFromProto(v)
 	case *wrapperspb.Int64Value:
 		return wellknown.NewInt64ValueBuilderFromProto(v)
+	case *wrapperspb.Int32Value:
+		return wellknown.NewInt32ValueBuilderFromProto(v)
 	default:
 		panic(fmt.Sprintf("unsupported message type %T", m))
 	}
@@ -70,6 +72,12 @@ func unmarshalTestMessage(b []byte, m proto.Message) error {
 		converted = v.ToProto()
 	case *wrapperspb.Int64Value:
 		v, err := protorecord.Parse[wellknown.Int64ValueView](b, protorecord.UnknownLinkTableSize)
+		if err != nil {
+			return err
+		}
+		converted = v.ToProto()
+	case *wrapperspb.Int32Value:
+		v, err := protorecord.Parse[wellknown.Int32ValueView](b, protorecord.UnknownLinkTableSize)
 		if err != nil {
 			return err
 		}

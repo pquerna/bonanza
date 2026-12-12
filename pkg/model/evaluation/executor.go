@@ -460,13 +460,6 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 				return result
 			}
 			requestedKeyStates = append(requestedKeyStates, keyState)
-			// PROTOTYPE: the keys of a fan-out task are units,
-			// which have the deep entries of their tiers, not
-			// those of requested keys. Otherwise, what is
-			// stored would depend on how units are batched.
-			if e.fanOutConfiguration.Mode == FanOutOff || !actionMessage.Message.GetFanOut().IsSet() {
-				recursiveComputer.MarkRequestedKey(keyState)
-			}
 		}
 
 		// PROTOTYPE: fan-out (fanout-design.md §4). The builder

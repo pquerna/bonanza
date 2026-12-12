@@ -42,7 +42,6 @@ go_library(
         "//pkg/proto/encoding/protorecord/messagetype",
         "//pkg/proto/encryptedaction",
         "//pkg/proto/model/core",
-        "//pkg/proto/model/core/btree",
         "//pkg/proto/model/core/spill",
         "//pkg/proto/model/encoding",
         "//pkg/proto/model/evaluation",

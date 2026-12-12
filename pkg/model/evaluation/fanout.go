@@ -57,9 +57,8 @@ func (rc *RecursiveComputer[TReference, TMetadata]) shouldDelegate(ks *KeyState[
 	rc.lock.RLock()
 	router := rc.fanOutRouter
 	eligible := router != nil &&
-		rc.frontier.hasWholeInputEntries() &&
+		rc.frontier != nil &&
 		ks.isNeverNested() &&
-		!ks.isRequested &&
 		!ks.evaluateLocally
 	rc.lock.RUnlock()
 	if !eligible {
