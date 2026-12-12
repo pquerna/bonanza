@@ -694,9 +694,10 @@ func (rc *RecursiveComputer[TReference, TMetadata]) WaitForEvaluation(ctx contex
 // list of keys that are currently being evaluated. This message can be
 // returned to clients to display progress.
 func (rc *RecursiveComputer[TReference, TMetadata]) GetProgress(ctx context.Context) (model_core.PatchedMessage[*model_evaluation_pb.ProgressBuilder, TMetadata], error) {
-	// Copy the fields of the keys being evaluated while holding
-	// the lock, as their evaluation state is dropped once they
-	// have been uploaded.
+	// Copy the fields of the keys being evaluated and the counters
+	// while holding the lock, as the evaluation state of keys is
+	// dropped once they have been uploaded, and the counters are
+	// updated by other goroutines.
 	type evaluatingKey struct {
 		keyState               *KeyState[TReference, TMetadata]
 		firstEvaluationStart   time.Time
@@ -704,7 +705,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetProgress(ctx context.Cont
 		restarts               uint32
 		progress               []byte
 	}
-	rc.lock.Lock()
+	rc.lock.RLock()
 	evaluatingKeys := make([]evaluatingKey, 0, rc.evaluatingKeys.count)
 	for ks := rc.evaluatingKeys.head.nextKey; ks != &rc.evaluatingKeys.head; ks = ks.nextKey {
 		evaluatingKeys = append(evaluatingKeys, evaluatingKey{
@@ -715,7 +716,12 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetProgress(ctx context.Cont
 			progress:               ks.progress,
 		})
 	}
-	rc.lock.Unlock()
+	blockedKeysCount := rc.blockedKeys.count
+	evaluatableKeysCount := rc.evaluatableKeysCount
+	evaluatedKeysCount := rc.evaluatedKeys.count
+	uploadingKeysCount := rc.uploadingKeys.count
+	completedKeysCount := rc.completedKeysCount
+	rc.lock.RUnlock()
 
 	return model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_evaluation_pb.ProgressBuilder, error) {
 		// TODO: Set additional_evaluating_keys_count if we have
@@ -739,11 +745,11 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetProgress(ctx context.Cont
 		}
 		return (&model_evaluation_pb.ProgressBuilder{}).
 			SetOldestEvaluatingKeys(protorecord.BuildRepeatedMessage(oldestEvaluatingKeys...)).
-			SetBlockedKeysCount(rc.blockedKeys.count).
-			SetEvaluatableKeysCount(rc.evaluatableKeysCount).
-			SetEvaluatedKeysCount(rc.evaluatedKeys.count).
-			SetUploadingKeysCount(rc.uploadingKeys.count).
-			SetCompletedKeysCount(rc.completedKeysCount), nil
+			SetBlockedKeysCount(blockedKeysCount).
+			SetEvaluatableKeysCount(evaluatableKeysCount).
+			SetEvaluatedKeysCount(evaluatedKeysCount).
+			SetUploadingKeysCount(uploadingKeysCount).
+			SetCompletedKeysCount(completedKeysCount), nil
 	})
 }
 
