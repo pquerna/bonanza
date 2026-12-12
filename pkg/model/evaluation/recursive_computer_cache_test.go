@@ -1250,7 +1250,9 @@ func TestRecursiveComputerCacheSettledDependencies(t *testing.T) {
 		// D returns zero and depends on F, which returns a
 		// larger value and depends on A. Without a frontier, D
 		// nests F, and subsequently A. If F is part of the
-		// frontier, D must hoist it. A remains hoisted by F.
+		// frontier, D must hoist it. A remains hoisted by F, but
+		// is not part of the outcomes of D, as those stop at
+		// units of fan-out.
 		const keyF = cacheTestFrontierKeyBase + 1
 		functions := map[uint32]func(get func(uint32) (uint32, bool)) (uint32, bool){
 			keyD: constant(0, keyF),
@@ -1261,7 +1263,7 @@ func TestRecursiveComputerCacheSettledDependencies(t *testing.T) {
 		require.Empty(t, getHoistedKeys(t, math.MaxInt, functions, overrides, keyF, keyA))
 		frontier = cacheTestFrontier
 		defer func() { frontier = nil }()
-		require.Equal(t, []uint32{keyF, keyA}, getHoistedKeys(t, math.MaxInt, functions, overrides, keyF, keyA))
+		require.Equal(t, []uint32{keyF}, getHoistedKeys(t, math.MaxInt, functions, overrides, keyF, keyA))
 	})
 
 	t.Run("FrontierKeyNeverSettledThrough", func(t *testing.T) {

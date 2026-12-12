@@ -871,8 +871,9 @@ func (rc *RecursiveComputer[TReference, TMetadata]) getKeysForSortedList(ctx con
 // PROTOTYPE: if stopAtUnits is set, dependencies of keys that are
 // units of fan-out are not gathered, unless the unit failed. The
 // outcomes of a build then do not depend on whether a unit was
-// evaluated by this builder, obtained through its whole-input entry,
-// or evaluated by another builder (fanout-design.md §3.2, item 4).
+// evaluated by this builder, obtained through a deep entry, or
+// evaluated by another builder (fanout-design.md §3.2, item 4). This
+// is the case whenever a frontier is set.
 // Errors are never stored, so the keys leading up to a failure are
 // always available.
 func gatherTopLevelKeyStates[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](out, expanded map[*KeyState[TReference, TMetadata]]struct{}, ks *KeyState[TReference, TMetadata], stopAtUnits bool) {
@@ -897,7 +898,7 @@ func (rc *RecursiveComputer[TReference, TMetadata]) GetEvaluations(ctx context.C
 	rc.lock.RLock()
 	topLevelKeyStates := map[*KeyState[TReference, TMetadata]]struct{}{}
 	expandedKeyStates := map[*KeyState[TReference, TMetadata]]struct{}{}
-	stopAtUnits := false
+	stopAtUnits := rc.frontier != nil
 	for _, ks := range keyStates {
 		// Include requested keys even if their values are
 		// constant, as the caller needs to be able to obtain

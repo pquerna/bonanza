@@ -57,8 +57,8 @@ func (rc *RecursiveComputer[TReference, TMetadata]) shouldDelegate(ks *KeyState[
 	rc.lock.RLock()
 	router := rc.fanOutRouter
 	eligible := router != nil &&
-		rc.frontier != nil &&
-		ks.isNeverNested() &&
+		rc.isDelegatableUnit(ks) &&
+		ks.keyStateEvaluation != nil &&
 		!ks.evaluateLocally
 	rc.lock.RUnlock()
 	if !eligible {
@@ -69,6 +69,29 @@ func (rc *RecursiveComputer[TReference, TMetadata]) shouldDelegate(ks *KeyState[
 		return false
 	}
 	return router.ShouldDelegate(ks.keyReference, internKeyTypeName(key.Message.GetType()))
+}
+
+// isDelegatableUnit returns whether a key is a unit of fan-out that may
+// be evaluated by another builder. Every key whose type is part of the
+// frontier is a unit. Units may only be delegated if their tier has
+// deep entries, as those are how the result of a unit evaluated
+// elsewhere is found (fanout-design-review.md, D5). Units of tiers
+// without deep entries, such as the source tier, are looked up, and
+// evaluated on a miss, by whichever RecursiveComputer needs them.
+func (rc *RecursiveComputer[TReference, TMetadata]) isDelegatableUnit(ks *KeyState[TReference, TMetadata]) bool {
+	return ks.isNeverNested() && len(rc.getDeepStopSets(ks)) > 0
+}
+
+// EvaluateLocally marks a key as being evaluated by this
+// RecursiveComputer, even if it is a unit of fan-out that the
+// FanOutRouter would delegate. This is used for the keys that an action
+// requests. It only affects scheduling, not what is stored.
+func (rc *RecursiveComputer[TReference, TMetadata]) EvaluateLocally(ks *KeyState[TReference, TMetadata]) {
+	rc.lock.Lock()
+	if ks.keyStateEvaluation != nil {
+		ks.evaluateLocally = true
+	}
+	rc.lock.Unlock()
 }
 
 // waitingValueState is the value state of a unit of fan-out that is

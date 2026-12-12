@@ -85,6 +85,21 @@ var frontierTiers = []evaluation.FrontierTier{
 		},
 	},
 	{
+		// PROTOTYPE: units of fan-out that are not part of G
+		// (fanout-design.md §5.2, frontier-set.md §3).
+		// BuildResult depends on one TargetCompletion per
+		// requested target, so without it, the root of a large
+		// build would hold the private keys of every target.
+		// These keys have one deep entry, whose cut stops at the
+		// same tiers as those of the execution tier, so that
+		// both share a StopSet.
+		Name:         "completion",
+		DeepStopSets: [][]string{{"source", "repo", "loading", "analysis", "execution"}},
+		KeyTypes: []string{
+			"bonanza.model.analysis.TargetCompletion.Key",
+		},
+	},
+	{
 		// Keys that clients request: the results of builds and
 		// queries. These have deep entries for every tier,
 		// ordered from coarse to fine. The empty stop set is

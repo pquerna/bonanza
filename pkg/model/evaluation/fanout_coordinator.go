@@ -656,6 +656,7 @@ func (r *InProcessFanOutBatchRunner[TReference, TMetadata]) RunBatch(ctx context
 			return FanOutBatchResult[TReference]{}, err
 		}
 		localKeys[ks.keyReference] = struct{}{}
+		rc.EvaluateLocally(ks)
 		keyStates = append(keyStates, ks)
 	}
 	rc.SetFanOutRouter(NewLocalKeysFanOutRouter(localKeys))
