@@ -12,6 +12,7 @@ import (
 	"bonanza.build/pkg/storage/object"
 
 	"github.com/buildbarn/bb-storage/pkg/testutil"
+	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/stretchr/testify/require"
 
 	"google.golang.org/grpc"
@@ -54,6 +55,34 @@ func (s *fakeUploadObjectsServer) Send(response *object_pb.UploadObjectsResponse
 	s.responses = append(s.responses, response)
 	s.lock.Unlock()
 	return nil
+}
+
+// unreadUploadObjectsServer is an UploadObjects() stream on which the
+// client sends requests through a channel, but never reads any
+// results.
+type unreadUploadObjectsServer struct {
+	grpc.ServerStream
+
+	ctx      context.Context
+	requests chan *object_pb.UploadObjectsRequest
+}
+
+func (s *unreadUploadObjectsServer) Context() context.Context {
+	return s.ctx
+}
+
+func (s *unreadUploadObjectsServer) Recv() (*object_pb.UploadObjectsRequest, error) {
+	select {
+	case request := <-s.requests:
+		return request, nil
+	case <-s.ctx.Done():
+		return nil, util.StatusFromContext(s.ctx)
+	}
+}
+
+func (s *unreadUploadObjectsServer) Send(response *object_pb.UploadObjectsResponse) error {
+	<-s.ctx.Done()
+	return util.StatusFromContext(s.ctx)
 }
 
 // uploadObjects calls UploadObjects() with the provided requests, and
@@ -677,5 +706,70 @@ func TestUploaderServerUploadObjects(t *testing.T) {
 				},
 			}.Build()),
 		}.Build())
+	})
+
+	t.Run("UnsentResults", func(t *testing.T) {
+		// A client that keeps sending operations, but never
+		// reads any results. Operations complete immediately,
+		// so the number of operations in progress never reaches
+		// the limit. Results that cannot be sent must still
+		// count towards it, as they would otherwise be buffered
+		// without bound. This also applies to results of
+		// operations whose lease validation context is invalid,
+		// as these are never handed to a worker.
+		uploader.EXPECT().UploadObject(gomock.Any(), reference2, nil, nil, false).
+			Return(object.UploadObjectMissing[[]byte]{}, nil).
+			AnyTimes()
+
+		for _, tc := range []struct {
+			name                   string
+			leaseValidationContext *object_pb.LeaseValidationContext
+		}{
+			{"ValidLeaseValidationContext", leaseValidationContext},
+			{"MissingLeaseValidationContext", nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				streamCtx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				stream := &unreadUploadObjectsServer{
+					ctx:      streamCtx,
+					requests: make(chan *object_pb.UploadObjectsRequest),
+				}
+				done := make(chan error, 1)
+				go func() { done <- server.UploadObjects(stream) }()
+
+				newRequest := func(id uint64) *object_pb.UploadObjectsRequest {
+					return object_pb.UploadObjectsRequest_builder{
+						LeaseValidationContext: tc.leaseValidationContext,
+						Operations: []*object_pb.UploadObjectsRequest_Operation{
+							object_pb.UploadObjectsRequest_Operation_builder{
+								Id:        id,
+								Namespace: namespace,
+								Reference: reference2.GetRawReference(),
+							}.Build(),
+						},
+					}.Build()
+				}
+
+				// The server reads one more message than
+				// the limit of 2, as it can only determine
+				// that it has to wait after receiving it.
+				for id := uint64(1); id <= 3; id++ {
+					select {
+					case stream.requests <- newRequest(id):
+					case <-time.After(10 * time.Second):
+						t.Fatalf("Server did not read operation %d", id)
+					}
+				}
+				select {
+				case stream.requests <- newRequest(4):
+					t.Fatal("Server kept reading operations, even though the client does not read results")
+				case <-time.After(100 * time.Millisecond):
+				}
+
+				cancel()
+				testutil.RequireEqualStatus(t, status.Error(codes.Canceled, "context canceled"), <-done)
+			})
+		}
 	})
 }

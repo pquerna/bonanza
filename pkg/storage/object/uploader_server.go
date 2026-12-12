@@ -34,8 +34,8 @@ type uploaderServer struct {
 // is processed by clusterWatermark. getWatermark is used to report the
 // watermark of the storage shard to storage frontends, together with
 // the current time. At most maximumConcurrentUploadsPerStream
-// operations of each UploadObjects() stream are processed
-// concurrently.
+// operations of each UploadObjects() stream are either in progress, or
+// completed while their results have not been sent yet.
 func NewUploaderServer(uploader Uploader[GlobalReference, []byte], clusterWatermark *Watermark, getWatermark func() (watermark, now time.Time), maximumConcurrentUploadsPerStream int) object.UploaderServer {
 	return &uploaderServer{
 		uploader:                          uploader,
@@ -51,6 +51,7 @@ func (s *uploaderServer) UploadObjects(stream grpc.BidiStreamingServer[object.Up
 
 	results := uploadObjectsResults{
 		wakeup: make(chan struct{}, 1),
+		slots:  make(chan struct{}, s.maximumConcurrentUploadsPerStream),
 	}
 	sendErr := make(chan error, 1)
 	go func() {
@@ -79,6 +80,13 @@ func (s *uploaderServer) UploadObjects(stream grpc.BidiStreamingServer[object.Up
 // of the stream. Workers are started on demand and are kept until the
 // stream ends, so that operations don't each pay for creating a
 // goroutine and growing its stack.
+//
+// Every operation holds a slot from the moment it is received until
+// its result has been sent. If all slots are taken, no further messages
+// are read from the stream, causing gRPC's flow control to make the
+// client wait. Counting results that have not been sent ensures that a
+// client that does not read results can't make the server buffer them
+// without bound.
 func (s *uploaderServer) receiveOperations(ctx context.Context, stream grpc.BidiStreamingServer[object.UploadObjectsRequest, object.UploadObjectsResponse], results *uploadObjectsResults, workersWait *sync.WaitGroup) error {
 	operations := make(chan *object.UploadObjectsRequest_Operation)
 	defer close(operations)
@@ -95,6 +103,9 @@ func (s *uploaderServer) receiveOperations(ctx context.Context, stream grpc.Bidi
 		if err := s.clusterWatermark.ProcessLeaseValidationContext(request.GetLeaseValidationContext()); err != nil {
 			errorStatus := status.Convert(util.StatusWrap(err, "Invalid lease validation context")).Proto()
 			for _, operation := range request.GetOperations() {
+				if err := results.acquireSlot(ctx); err != nil {
+					return err
+				}
 				results.add(object.UploadObjectsResponse_Result_builder{
 					Id:    operation.GetId(),
 					Error: errorStatus,
@@ -104,6 +115,10 @@ func (s *uploaderServer) receiveOperations(ctx context.Context, stream grpc.Bidi
 		}
 
 		for _, operation := range request.GetOperations() {
+			if err := results.acquireSlot(ctx); err != nil {
+				return err
+			}
+
 			// Hand the operation to an idle worker, or start a
 			// new one if the limit has not been reached yet.
 			select {
@@ -222,6 +237,22 @@ type uploadObjectsResults struct {
 	results []*object.UploadObjectsResponse_Result
 	closed  bool
 	wakeup  chan struct{}
+
+	// Every operation holds a slot from the moment it is received,
+	// until its result has been sent.
+	slots chan struct{}
+}
+
+// acquireSlot waits until fewer than maximumConcurrentUploadsPerStream
+// operations are in progress or awaiting the transmission of their
+// results.
+func (r *uploadObjectsResults) acquireSlot(ctx context.Context) error {
+	select {
+	case r.slots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return util.StatusFromContext(ctx)
+	}
 }
 
 func (r *uploadObjectsResults) add(result *object.UploadObjectsResponse_Result) {
@@ -284,6 +315,9 @@ func (r *uploadObjectsResults) sendAll(ctx context.Context, stream grpc.BidiStre
 				Results: results[:count],
 			}.Build()); err != nil {
 				return err
+			}
+			for range count {
+				<-r.slots
 			}
 			results = results[count:]
 		}
