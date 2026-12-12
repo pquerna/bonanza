@@ -161,6 +161,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 	analysisReaders, gotAnalysisReaders := getAnalysisReaders(e)
 	directoryCreationParameters, gotDirectoryCreationParameters := e.GetDirectoryCreationParametersObject(&model_analysis_pb.DirectoryCreationParameters_KeyBuilder{})
 	directoryCreationParametersValue := e.GetDirectoryCreationParametersValue(&model_analysis_pb.DirectoryCreationParameters_KeyBuilder{})
+	rootModule := e.GetRootModuleValue(&model_analysis_pb.RootModule_KeyBuilder{})
 	directoryReaders, gotDirectoryReaders := e.GetDirectoryAccessParametersObject(&model_analysis_pb.DirectoryAccessParameters_KeyBuilder{})
 	fileCreationParametersValue := e.GetFileCreationParametersValue(&model_analysis_pb.FileCreationParameters_KeyBuilder{})
 	fileReader, gotFileReader := e.GetFileAccessParametersObject(&model_analysis_pb.FileAccessParameters_KeyBuilder{})
@@ -169,6 +170,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 		!gotAnalysisReaders ||
 		!gotDirectoryCreationParameters ||
 		!directoryCreationParametersValue.IsSet() ||
+		!rootModule.IsSet() ||
 		!gotDirectoryReaders ||
 		!fileCreationParametersValue.IsSet() ||
 		!gotFileReader {
@@ -211,8 +213,13 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 	// in its runfiles directory, which the runfiles don't
 	// necessarily contain. Also create directories in which the
 	// test may write files.
+	rootName, err := label.NewModule(rootModule.Message.GetRootModuleName())
+	if err != nil {
+		return PatchedTestResultValue[TMetadata]{}, fmt.Errorf("invalid root module name: %w", err)
+	}
+	workspace := rootName.ToModuleInstance(nil).GetBareCanonicalRepo().String()
 	runfilesDirectoryPath := executablePath + ".runfiles"
-	workingDirectoryPath := runfilesDirectoryPath + "/" + componentMainWorkspaceName.String()
+	workingDirectoryPath := runfilesDirectoryPath + "/" + workspace
 	workingDirectoryResolver := mergedDirectoryResolver[TReference]{
 		directory: &rootDirectory,
 	}
@@ -251,7 +258,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 	// inherited_environment and --test_env.
 	// TODO: Return undeclared outputs and the XML output file.
 	timeoutSeconds := getTestTimeoutSeconds(test.GetTimeout())
-	testBinary, ok := strings.CutPrefix(executableRunfilesPath, componentMainWorkspaceName.String()+"/")
+	testBinary, ok := strings.CutPrefix(executableRunfilesPath, workspace+"/")
 	if !ok {
 		testBinary = "../" + executableRunfilesPath
 	}
@@ -264,7 +271,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 		"TEST_SIZE":      strings.ToLower(test.GetSize().String()),
 		"TEST_TARGET":    key.Message.GetLabel(),
 		"TEST_TIMEOUT":   strconv.FormatInt(timeoutSeconds, 10),
-		"TEST_WORKSPACE": componentMainWorkspaceName.String(),
+		"TEST_WORKSPACE": workspace,
 		"TZ":             "UTC",
 	} {
 		environment[name] = model_command.NewPlainStringTemplate(value)

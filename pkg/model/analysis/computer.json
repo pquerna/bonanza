@@ -890,6 +890,7 @@
             "FileRoot",
             "FilesRoot",
             "RawActionResult",
+            "RootModule",
             "SourceTree",
             "TargetIncomingEdgeTransition"
          ],
