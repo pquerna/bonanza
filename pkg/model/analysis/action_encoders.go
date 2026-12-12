@@ -42,6 +42,7 @@ type ActionReaders[TReference any] struct {
 type ActionWriters[TMetadata model_core.ReferenceMetadata] struct {
 	CommandAction  model_core.MessageObjectWriter[TMetadata, model_command_pb.ActionView]
 	CommandCommand model_core.MessageObjectWriter[TMetadata, model_command_pb.CommandView]
+	CommandResult  model_core.MessageObjectWriter[TMetadata, model_command_pb.ResultView]
 
 	FetchAction model_core.MessageObjectWriter[TMetadata, model_fetch_pb.ActionView]
 }
@@ -108,6 +109,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeActionEncodersObject(value 
 		Writers: ActionWriters[TMetadata]{
 			CommandAction:  model_core.NewMessageObjectWriter[TMetadata, model_command_pb.ActionView](c.referenceFormat, actionEncoder),
 			CommandCommand: model_core.NewMessageObjectWriter[TMetadata, model_command_pb.CommandView](c.referenceFormat, actionEncoder),
+			CommandResult:  model_core.NewMessageObjectWriter[TMetadata, model_command_pb.ResultView](c.referenceFormat, actionEncoder),
 
 			FetchAction: model_core.NewMessageObjectWriter[TMetadata, model_fetch_pb.ActionView](c.referenceFormat, actionEncoder),
 		},
