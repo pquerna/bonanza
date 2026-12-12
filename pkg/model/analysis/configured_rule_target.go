@@ -3126,7 +3126,7 @@ func (a *args[TReference, TMetadata]) doAddAll(thread *eval.Thread, b *eval.Buil
 	allowClosure := false
 	if err := eval.UnpackArgs(
 		thread, b.Name(), eval.Args{Named: args.Named},
-		"map_each?", unpack.Bind(&mapEach, unpack.Type[eval.Function]("function")),
+		"map_each?", unpack.Bind(&mapEach, unpack.IfNotNone(unpack.Type[eval.Function]("function"))),
 		"format_each?", unpack.Bind(&formatEach, unpack.IfNotNone(unpack.String)),
 		"before_each?", unpack.Bind(&beforeEachStr, unpack.IfNotNone(unpack.Pointer(unpack.String))),
 		"omit_if_empty?", unpack.Bind(&omitIfEmpty, unpack.Bool),
@@ -3178,7 +3178,7 @@ func (a *args[TReference, TMetadata]) doAddJoined(thread *eval.Thread, b *eval.B
 	if err := eval.UnpackArgs(
 		thread, b.Name(), eval.Args{Named: args.Named},
 		"join_with?", unpack.Bind(&joinWith, unpack.String),
-		"map_each?", unpack.Bind(&mapEach, unpack.Type[eval.Function]("function")),
+		"map_each?", unpack.Bind(&mapEach, unpack.IfNotNone(unpack.Type[eval.Function]("function"))),
 		"format_each?", unpack.Bind(&formatEach, unpack.IfNotNone(unpack.String)),
 		"format_joined?", unpack.Bind(&formatJoined, unpack.IfNotNone(unpack.String)),
 		"omit_if_empty?", unpack.Bind(&omitIfEmpty, unpack.Bool),

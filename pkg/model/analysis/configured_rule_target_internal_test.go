@@ -122,3 +122,21 @@ func TestRepeatedSymlink(t *testing.T) {
 	require.ErrorContains(t, declare("@@repo+//:b", false), "multiple actions")
 	require.ErrorContains(t, declare("@@repo+//:a", true), "multiple actions")
 }
+
+func TestArgsMapEachNone(t *testing.T) {
+	thread := eval.NewThread(t.Context(), eval.Universe())
+	var a args[object.LocalReference, model_core.ReferenceMetadata]
+	for _, method := range []string{"add_all", "add_joined"} {
+		fn, err := a.Attr(thread, method)
+		require.NoError(t, err)
+		call := eval.Args{
+			Positional: []eval.Value{eval.NewList([]eval.Value{eval.String("arg")})},
+			Named:      []eval.NamedArg{{Name: "map_each", Value: eval.None}},
+		}
+		if method == "add_joined" {
+			call.Named = append(call.Named, eval.NamedArg{Name: "join_with", Value: eval.String(",")})
+		}
+		_, err = eval.Call(thread, fn, call)
+		require.NoError(t, err)
+	}
+}
