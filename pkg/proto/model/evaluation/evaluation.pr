@@ -150,8 +150,8 @@ message Action {
   // evaluations can be compared.
   bonanza.model.chunking.Parameters chunking_parameters = 3;
 
-  // Only return the status and any failure stack trace. This avoids
-  // assembling the transitive evaluation graph for status-only clients.
+  // Omit the transitive evaluation graph. For a single requested key,
+  // return the value directly so clients can still read the result.
   bool omit_outcomes = 4;
 }
 
@@ -229,6 +229,9 @@ message Result {
 
   // Details of the build failure, if any failure occurred.
   Failure failure = 1;
+
+  // Value of the sole requested key when omit_outcomes is set.
+  bonanza.model.core.Opaque requested_value = 3;
 
   // If set, list of outcomes of the keys that were evaluated during
   // this build. Outcomes are provided for all requested keys that were

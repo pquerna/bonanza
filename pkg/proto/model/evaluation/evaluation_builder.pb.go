@@ -1044,6 +1044,7 @@ func (b *Progress_EvaluatingKeyBuilder) Build() protorecord.Built[Progress_Evalu
 // ResultBuilder constructs message bonanza.model.evaluation.Result.
 type ResultBuilder struct {
 	f1    protorecord.Built[Result_FailureView]
+	f3    protorecord.Built[core.OpaqueView]
 	f2    protorecord.Built[core.DecodableReferenceView]
 	state uint8
 }
@@ -1057,6 +1058,13 @@ func (b *ResultBuilder) SetFailure(value protorecord.Built[Result_FailureView]) 
 	return b
 }
 
+// SetRequestedValue sets field requested_value. Providing an unset value clears the field.
+func (b *ResultBuilder) SetRequestedValue(value protorecord.Built[core.OpaqueView]) *ResultBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f3 = value
+	return b
+}
+
 // SetOutcomesReference sets field outcomes_reference. Providing an unset value clears the field.
 func (b *ResultBuilder) SetOutcomesReference(value protorecord.Built[core.DecodableReferenceView]) *ResultBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
@@ -1067,6 +1075,11 @@ func (b *ResultBuilder) SetOutcomesReference(value protorecord.Built[core.Decoda
 // HasFailure returns whether field failure is set.
 func (b *ResultBuilder) HasFailure() bool {
 	return b.f1.IsSet()
+}
+
+// HasRequestedValue returns whether field requested_value is set.
+func (b *ResultBuilder) HasRequestedValue() bool {
+	return b.f3.IsSet()
 }
 
 // HasOutcomesReference returns whether field outcomes_reference is set.
@@ -1090,14 +1103,19 @@ func (b *ResultBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		payloadsSize += uint64(b.f2.SizeBytes())
 		flags |= b.f2.Flags()
 	}
+	if b.f3.IsSet() {
+		mask |= 0x10
+		payloadsSize += uint64(b.f3.SizeBytes())
+		flags |= b.f3.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [2]int
-	var layouts [2]protorecord.FieldLayout
+	var sizes [3]int
+	var layouts [3]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -1115,6 +1133,14 @@ func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 		}
 		n++
 	}
+	if b.f3.IsSet() {
+		mask |= 0x10
+		sizes[n] = int(b.f3.SizeBytes())
+		if b.f3.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -1124,6 +1150,9 @@ func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x8 != 0 {
 		dst = b.f2.AppendTo(dst)
+	}
+	if mask&0x10 != 0 {
+		dst = b.f3.AppendTo(dst)
 	}
 	return dst
 }

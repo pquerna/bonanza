@@ -23,6 +23,7 @@ import (
 // Evaluation contains the results of the successful evaluation of a
 // key, as performed by Evaluate().
 type Evaluation struct {
+	requestedValue           model_core.Message[model_core_pb.OpaqueView, object.LocalReference]
 	fileReader               *model_filesystem.FileReader[object.LocalReference]
 	namespace                object.Namespace
 	browser                  *browserLinker
@@ -83,6 +84,9 @@ func (e *Evaluation) GetParsedObjectPoolIngester() *model_parser.ParsedObjectPoo
 // are stored without type information, the caller is responsible for
 // unmarshaling it into a message of the right type.
 func (e *Evaluation) GetRequestedValue(ctx context.Context) (model_core.Message[model_core_pb.OpaqueView, object.LocalReference], error) {
+	if e.requestedValue.IsSet() {
+		return e.requestedValue, nil
+	}
 	if e.outcomesReference == nil {
 		return model_core.Message[model_core_pb.OpaqueView, object.LocalReference]{}, errors.New("evaluation did not yield any outcomes")
 	}

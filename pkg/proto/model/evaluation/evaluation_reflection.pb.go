@@ -14,7 +14,7 @@ import (
 )
 
 const rawEvaluationFileDescriptor = "" +
-	"\x1e4\x18x\x18\x12\x00\x9a\x00v\x01P\x02\xd8\x02n\x03\"\x06\xec\a\x18\tL\v" +
+	"\x1e\x9c\x18\xe0\x18\x12\x00\x9a\x00v\x01P\x02\xd8\x02n\x03\"\x06\xec\a\x18\t\x80\v" +
 	"\f\xa2\x00bonanza.model.evaluation.ProgressCounter\x04\x18," +
 	"\x1c\x1c current\x01\a" +
 	"\x1c\x14\x18total\x02\a" +
@@ -67,8 +67,9 @@ const rawEvaluationFileDescriptor = "" +
 	"\\X\\`currentEvaluationStart\x03\r\a" +
 	"\x1c $restarts\x04\x06" +
 	"\x1c $progress\x05\v" +
-	"\f~\x00bonanza.model.evaluation.Result\x02\x00\x1e\x00" +
+	"\f~\x00bonanza.model.evaluation.Result\x04\x00\x1e\x00N\x00" +
 	"\x9c\x01\x1c $failure\x01\r\t" +
+	"\xdc\x018<@DrequestedValue\x03\r\x04\x05" +
 	"\xdc\x03D\x00H\x00L\x00P\x00T\x00outcomesReference\x02\r\x04\x01" +
 	"\fx\x00bonanza.model.core.object_type\f\x84\x00bonanza.encoding.protorecord" +
 	".list\f\x10\x00List\f`\x00bonanza.model.core.btree\f\x12\x00Node\x02N\f`bonanza.model." +

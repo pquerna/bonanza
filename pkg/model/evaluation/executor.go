@@ -513,7 +513,16 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 			})
 		})
 
-		if !actionMessage.Message.GetOmitOutcomes() {
+		if actionMessage.Message.GetOmitOutcomes() {
+			if errComputeAndUpload == nil && len(requestedKeyStates) == 1 {
+				value, err := requestedKeyStates[0].valueState.getValue(ctx, recursiveComputer)
+				if err != nil {
+					setFailure(status.Convert(err))
+					return result
+				}
+				result.SetRequestedValue(model_core.EmbedTopLevelOpaque(resultPatcher, objectManager, value).Build())
+			}
+		} else {
 			outcomes, err := recursiveComputer.GetEvaluations(ctx, requestedKeyStates)
 			if err != nil {
 				setFailure(status.Convert(err))

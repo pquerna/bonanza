@@ -1084,6 +1084,10 @@ func (ResultView) validate(r protorecord.Region, maximumDepth, linkTableSize int
 			if err := protorecord.ValidateMessageField[Result_FailureView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.Result", "failure", err)
 			}
+		case 3:
+			if err := protorecord.ValidateMessageField[core.OpaqueView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.Result", "requested_value", err)
+			}
 		case 2:
 			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.Result", "outcomes_reference", err)
@@ -1102,6 +1106,11 @@ func (ResultView) validate(r protorecord.Region, maximumDepth, linkTableSize int
 // GetFailure returns the value of field failure.
 func (v ResultView) GetFailure() Result_FailureView {
 	return Result_FailureView{Message: protorecord.GetRecordMessage(v.Message, 1)}
+}
+
+// GetRequestedValue returns the value of field requested_value.
+func (v ResultView) GetRequestedValue() core.OpaqueView {
+	return core.OpaqueView{Message: protorecord.GetRecordMessage(v.Message, 3)}
 }
 
 // GetOutcomesReference returns the value of field outcomes_reference.
@@ -1125,10 +1134,12 @@ func (v ResultView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v ResultView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0xc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x1c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return Result_FailureView{Message: element}.HasUnknownFields()
+		case 3:
+			return core.OpaqueView{Message: element}.HasUnknownFields()
 		case 2:
 			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
 		}

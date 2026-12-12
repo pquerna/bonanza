@@ -310,7 +310,7 @@ func DoBuild(args *arguments.BuildCommand, workspacePath path.Parser) {
 // patterns are executed as well. This function provides the logic
 // that is shared by "bazel build" and "bazel test".
 func EvaluateBuildResult(logger logging.Logger, commandName string, commonFlags *arguments.CommonFlags, buildFlags *arguments.BuildFlags, targetPatterns []string, buildSettingOverrides []arguments.BuildSettingOverride, workspacePath path.Parser, testFlags *arguments.TestFlags) *Evaluation {
-	return Evaluate(logger, commonFlags, workspacePath, commandName, buildFlags.ExperimentalOmitBuildOutcomes && testFlags == nil && buildFlags.ExperimentalDownloadDir == "", func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView {
+	return Evaluate(logger, commonFlags, workspacePath, commandName, buildFlags.ExperimentalOmitBuildOutcomes, func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView {
 		// Convert the target patterns and tag filters to a
 		// query. This allows target patterns prefixed with "-"
 		// to exclude targets (e.g., "bazel build -- //...
@@ -1267,6 +1267,7 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 		requestedKey:             requestedKeyAny,
 		marshaledRequestedKey:    marshaledRequestedKey,
 		outcomesReference:        outcomesReference,
+		requestedValue:           model_core.Nested(result, result.Message.GetRequestedValue()),
 	}
 }
 
