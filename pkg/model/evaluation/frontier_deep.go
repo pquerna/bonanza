@@ -376,6 +376,11 @@ func (deepLookingUpValueState[TReference, TMetadata]) getSettledDependencies() [
 // entry, which is a function of its contents.
 const maximumCoveredDeepEntryHeight = 192
 
+// coverDeepEntriesOfUnits controls whether deep entries refer to the
+// deep entries of units below them (fanout-design-review.md, D6, item
+// 4). It is only disabled by tests, as a negative control.
+var coverDeepEntriesOfUnits = true
+
 // deepEntry describes a deep entry of a key that was either written or
 // obtained through a hit during this build.
 type deepEntry[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
@@ -496,10 +501,10 @@ func (rc *RecursiveComputer[TReference, TMetadata]) computeCutLocked(ks *KeyStat
 		if entryStopSet == nil || !ok {
 			return nil, nil, 0, cutUnavailable
 		}
-		if entry.reference.Value.GetHeight() <= maximumCoveredDeepEntryHeight {
-			covered = append(covered, entry.reference)
-		} else {
+		if entry.reference.Value.GetHeight() > maximumCoveredDeepEntryHeight {
 			uncovered++
+		} else if coverDeepEntriesOfUnits {
+			covered = append(covered, entry.reference)
 		}
 		if entryStopSet == stopSet {
 			// The entry's cut is part of the cut.

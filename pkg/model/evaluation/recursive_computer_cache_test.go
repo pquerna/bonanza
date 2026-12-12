@@ -55,13 +55,71 @@ type cacheTestStorage struct {
 	// Tags that were updated since the last call to
 	// collectGarbage().
 	updatedTags map[[sha256.Size]byte]struct{}
+
+	// The decoding parameters with which objects were encoded by
+	// the keyed encoder, indexed by the SHA-256 hash of their
+	// encoded payload. Only LookupResult messages are encoded with
+	// the keyed encoder. This permits tests to decode the objects
+	// that tags refer to (see getLookupResultKind()).
+	keyedDecodingParameters map[[sha256.Size]byte][]byte
 }
 
 func newCacheTestStorage() *cacheTestStorage {
 	return &cacheTestStorage{
-		objects: map[object.LocalReference]*object.Contents{},
-		tags:    map[[sha256.Size]byte]object.LocalReference{},
+		objects:                 map[object.LocalReference]*object.Contents{},
+		tags:                    map[[sha256.Size]byte]object.LocalReference{},
+		keyedDecodingParameters: map[[sha256.Size]byte][]byte{},
 	}
+}
+
+// clone returns a copy of the storage, so that two builds can start
+// from the same state.
+func (s *cacheTestStorage) clone() *cacheTestStorage {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	c := newCacheTestStorage()
+	for reference, contents := range s.objects {
+		c.objects[reference] = contents
+	}
+	for keyHash, reference := range s.tags {
+		c.tags[keyHash] = reference
+	}
+	for payloadHash, parameters := range s.keyedDecodingParameters {
+		c.keyedDecodingParameters[payloadHash] = parameters
+	}
+	return c
+}
+
+// recordingKeyedEncoder is a KeyedBinaryEncoder that records the
+// decoding parameters of every object it encodes in a
+// cacheTestStorage.
+type recordingKeyedEncoder struct {
+	model_encoding.KeyedBinaryEncoder
+	storage *cacheTestStorage
+}
+
+func (e recordingKeyedEncoder) EncodeBinary(buf []byte, offset int, parameters []byte) ([]byte, error) {
+	encoded, err := e.KeyedBinaryEncoder.EncodeBinary(buf, offset, parameters)
+	if err == nil {
+		e.storage.lock.Lock()
+		e.storage.keyedDecodingParameters[sha256.Sum256(encoded[offset:])] = slices.Clone(parameters)
+		e.storage.lock.Unlock()
+	}
+	return encoded, err
+}
+
+// getKeyedDecodingParameters returns the decoding parameters of an
+// object that was encoded by the keyed encoder. False is returned if
+// the object does not exist, or was encoded by another encoder.
+func (s *cacheTestStorage) getKeyedDecodingParameters(reference object.LocalReference) ([]byte, bool) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	contents, ok := s.objects[reference]
+	if !ok {
+		return nil, false
+	}
+	parameters, ok := s.keyedDecodingParameters[sha256.Sum256(contents.GetPayload())]
+	return parameters, ok
 }
 
 type cacheTestMetadata struct{}
@@ -230,6 +288,8 @@ func (c *cacheTestComputer) ComputeValue(ctx context.Context, key model_core.Top
 		n = uint32(k.Value)
 	case *wrapperspb.Int32Value:
 		n = uint32(k.Value)
+	case *wrapperspb.DoubleValue:
+		n = uint32(k.Value)
 	default:
 		panic("unexpected key type")
 	}
@@ -304,15 +364,23 @@ type cacheTestHarness struct {
 const cacheTestIndirectionMaximumAge = time.Hour
 
 func newCacheTestHarness(t *testing.T) *cacheTestHarness {
-	storage := newCacheTestStorage()
+	return newCacheTestHarnessWithStorage(t, newCacheTestStorage())
+}
+
+// newCacheTestHarnessWithStorage creates a harness that uses existing
+// storage, such as a copy of the storage of another harness.
+func newCacheTestHarnessWithStorage(t *testing.T, storage *cacheTestStorage) *cacheTestHarness {
 	cacheDeterministicEncoder := util.Must(model_encoding.NewEncryptingDeterministicBinaryEncoder(
 		bytes.Repeat([]byte{0x42}, 32),
 		nil,
 	))
-	cacheKeyedEncoder := util.Must(model_encoding.NewEncryptingKeyedBinaryEncoder(
-		bytes.Repeat([]byte{0x43}, 32),
-		nil,
-	))
+	cacheKeyedEncoder := model_encoding.KeyedBinaryEncoder(recordingKeyedEncoder{
+		KeyedBinaryEncoder: util.Must(model_encoding.NewEncryptingKeyedBinaryEncoder(
+			bytes.Repeat([]byte{0x43}, 32),
+			nil,
+		)),
+		storage: storage,
+	})
 	return &cacheTestHarness{
 		maximumHoistedDependenciesCount: math.MaxInt,
 
@@ -398,7 +466,15 @@ var cacheTestDeepFrontier = model_evaluation.NewFrontier(
 	},
 )
 
+// cacheTestSourceKeyBase is the lowest key number for which keys are
+// encoded as google.protobuf.DoubleValue. This permits tests to
+// declare these keys as being part of a fourth tier of the frontier.
+const cacheTestSourceKeyBase = 4 << 24
+
 func cacheTestKeyMessage(n uint32) proto.Message {
+	if n >= cacheTestSourceKeyBase {
+		return &wrapperspb.DoubleValue{Value: float64(n)}
+	}
 	if n >= cacheTestTopKeyBase {
 		return &wrapperspb.Int32Value{Value: int32(n)}
 	}

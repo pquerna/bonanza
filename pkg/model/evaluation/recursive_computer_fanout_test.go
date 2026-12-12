@@ -48,12 +48,46 @@ func fanOutTestFunctions() map[uint32]func(get func(uint32) (uint32, bool)) (uin
 	}
 }
 
-// newFanOutTestFrontier returns a frontier of three tiers, in which
-// keys in the "high" tier have deep entries that stop at the "low"
-// tier, and keys in the "top" tier have a whole-build entry and deep
-// entries that stop at the "low" tier, and at both lower tiers.
+// fanOutTestFrontier is a frontier of four tiers, shaped like the
+// global frontier of pkg/model/analysis. Keys in the "source" tier have
+// no deep entries, so they are not delegated. Keys in the "low" tier
+// have deep entries that stop at the "source" tier and at their own
+// tier, like the execution tier. Keys in the "high" tier have deep
+// entries that stop at the "source" and "low" tiers, but not their own,
+// like the analysis tier. Keys in the "top" tier have a whole-build
+// entry, and entries for each tier below them.
+var fanOutTestFrontier = model_evaluation.NewFrontier(
+	[]model_evaluation.FrontierTier{
+		{
+			Name:     "source",
+			KeyTypes: []string{"google.protobuf.DoubleValue"},
+		},
+		{
+			Name:         "low",
+			KeyTypes:     []string{"google.protobuf.Int64Value"},
+			DeepStopSets: [][]string{{"source", "low"}},
+		},
+		{
+			Name:         "high",
+			KeyTypes:     []string{"google.protobuf.UInt64Value"},
+			DeepStopSets: [][]string{{"source", "low"}},
+		},
+		{
+			Name:     "top",
+			KeyTypes: []string{"google.protobuf.Int32Value"},
+			DeepStopSets: [][]string{
+				{},
+				{"source"},
+				{"source", "low"},
+				{"source", "low", "high"},
+			},
+		},
+	},
+)
+
+// newFanOutTestFrontier returns the frontier used by the fan-out tests.
 func newFanOutTestFrontier() *model_evaluation.Frontier {
-	return cacheTestDeepFrontier
+	return fanOutTestFrontier
 }
 
 // fanOutTestRouter delegates a fixed set of keys.
@@ -139,47 +173,23 @@ func TestRecursiveComputerWaitingKeys(t *testing.T) {
 	t.Run("NotDelegatedWithoutDeepEntries", func(t *testing.T) {
 		// Units are only delegated if their tier has deep
 		// entries, as a parent could otherwise not find the
-		// result (fanout-design-review.md, D5). L1 is part of
-		// the "low" tier, which has none.
+		// result (fanout-design-review.md, D5). S is part of
+		// the "source" tier, which has none.
+		const keyS = cacheTestSourceKeyBase + 1
+		functions := fanOutTestFunctions()
+		functions[keyS] = func(get func(uint32) (uint32, bool)) (uint32, bool) {
+			v, ok := get(1)
+			return v + 5, ok
+		}
+		functions[fanOutTestL1] = func(get func(uint32) (uint32, bool)) (uint32, bool) {
+			v, ok := get(keyS)
+			return v + 10, ok
+		}
 		h := newCacheTestHarness(t)
 		h.frontier = newFanOutTestFrontier()
-		h.fanOutRouter = fanOutTestRouter{cacheTestKeyReference(fanOutTestL1): true}
-		value, evaluations := h.build(ctx, t, fanOutTestFunctions(), overrides, fanOutTestRoot)
-		require.Equal(t, uint32(1000+100+(1+10+1)+(20+2)), value)
-		require.NotZero(t, evaluations[fanOutTestL1])
+		h.fanOutRouter = fanOutTestRouter{cacheTestKeyReference(keyS): true}
+		value, evaluations := h.build(ctx, t, functions, overrides, fanOutTestRoot)
+		require.Equal(t, uint32(1000+100+(1+10+5+1)+(20+2)), value)
+		require.NotZero(t, evaluations[keyS])
 	})
-}
-
-// TestRecursiveComputerDeepEntryLeases checks that a hit on a deep
-// entry keeps alive what it skips (f6-design.md §4.4). After a no-op
-// build that only resolves the whole-build entry, storage removes every
-// object that cannot be reached from the tags that were resolved or
-// updated, as an expiring lease would. A subsequent edit must still
-// obtain the keys that did not change from the cache.
-func TestRecursiveComputerDeepEntryLeases(t *testing.T) {
-	t.Skip("Replaced by TestDeepEntryCoverage, which needs a frontier whose lowest tier has deep entries")
-	ctx := context.Background()
-	h := newCacheTestHarness(t)
-	h.frontier = newFanOutTestFrontier()
-
-	_, evaluations := h.build(ctx, t, fanOutTestFunctions(), map[uint32]uint32{1: 1, 2: 2}, fanOutTestRoot)
-	require.NotZero(t, evaluations[fanOutTestM])
-	h.storage.collectGarbage()
-
-	// No-op build: one resolve of the whole-build entry.
-	tagResolvesFound := h.storage.tagResolvesFound
-	_, evaluations = h.build(ctx, t, fanOutTestFunctions(), map[uint32]uint32{1: 1, 2: 2}, fanOutTestRoot)
-	require.Empty(t, evaluations)
-	require.Equal(t, 1, h.storage.tagResolvesFound-tagResolvesFound)
-	require.NotZero(t, h.storage.collectGarbage())
-
-	// Edit build: L2 changes, and so do H and the root. L1 and M
-	// were skipped by the no-op build, but are still found.
-	value, evaluations := h.build(ctx, t, fanOutTestFunctions(), map[uint32]uint32{1: 1, 2: 3}, fanOutTestRoot)
-	require.Equal(t, uint32(1000+100+(1+10+1)+(20+3)), value)
-	require.Equal(t, map[uint32]int{
-		fanOutTestL2:   1,
-		fanOutTestH:    1,
-		fanOutTestRoot: 1,
-	}, evaluations)
 }

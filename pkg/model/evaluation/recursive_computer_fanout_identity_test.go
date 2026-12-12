@@ -21,14 +21,15 @@ import (
 // fanOutIdentityGraph returns a graph of 111 keys: 30 units in the
 // "low" tier depending on eight overridden keys and each other, 60
 // keys that are not units, 20 units in the "high" tier depending on
-// all of these, and a root depending on every unit in the "high" tier.
+// all of these, and a root in the "top" tier depending on every unit
+// in the "high" tier.
 func fanOutIdentityGraph() (map[uint32]func(get func(uint32) (uint32, bool)) (uint32, bool), map[uint32]uint32, uint32) {
 	const (
 		lowCount, plainCount, highCount = 30, 60, 20
 		firstLow                        = cacheTestFrontierKeyBase + 100
 		firstPlain                      = 1000
 		firstHigh                       = cacheTestDeepFrontierKeyBase + 100
-		root                            = 100
+		root                            = cacheTestTopKeyBase + 100
 	)
 	sum := func(offset uint32, dependencies ...uint32) func(get func(uint32) (uint32, bool)) (uint32, bool) {
 		return func(get func(uint32) (uint32, bool)) (uint32, bool) {
@@ -87,6 +88,21 @@ type fanOutBuildOutcome struct {
 	// The number of keys of the coordinator's RecursiveComputer.
 	keys       uint64
 	statistics model_evaluation.FanOutCoordinatorStatistics
+	// The number of key states created by the RecursiveComputers
+	// of all task runs.
+	taskKeyStates uint64
+	// Summed over all RecursiveComputers: the number of deep
+	// entries of units that written deep entries do not refer to,
+	// and the largest height of a deep entry written.
+	uncoveredDeepEntryReferences uint64
+	maximumDeepEntryHeight       int
+}
+
+// addStatistics adds the statistics of a RecursiveComputer that took
+// part in a build to its outcome.
+func (o *fanOutBuildOutcome) addStatistics(statistics model_evaluation.RecursiveComputerStatistics) {
+	o.uncoveredDeepEntryReferences += statistics.UncoveredDeepEntryReferences
+	o.maximumDeepEntryHeight = max(o.maximumDeepEntryHeight, statistics.MaximumDeepEntryHeight)
 }
 
 // fanOutBuild performs a build with a coordinator, whose
@@ -122,6 +138,9 @@ func (h *cacheTestHarness) fanOutBuild(
 		OnCompletion: func(rc *model_evaluation.RecursiveComputer[object.LocalReference, model_core.ReferenceMetadata]) {
 			lock.Lock()
 			outcome.storedResults = append(outcome.storedResults, rc.GetStoredResults())
+			statistics := rc.GetStatistics()
+			outcome.taskKeyStates += statistics.Keys
+			outcome.addStatistics(statistics)
 			lock.Unlock()
 		},
 	}
@@ -136,7 +155,9 @@ func (h *cacheTestHarness) fanOutBuild(
 	}))
 	h.afterUpload = func(rc *model_evaluation.RecursiveComputer[object.LocalReference, model_core.ReferenceMetadata]) {
 		outcome.storedResults = append(outcome.storedResults, rc.GetStoredResults())
-		outcome.keys = rc.GetStatistics().Keys
+		statistics := rc.GetStatistics()
+		outcome.keys = statistics.Keys
+		outcome.addStatistics(statistics)
 	}
 	value, evaluations := b.finish(ctx, t)
 	h.afterUpload = nil
@@ -241,11 +262,9 @@ func TestFanOutIdentity(t *testing.T) {
 			mismatches, missing := countStoredResultMismatches(expected, outcome.storedResults)
 			require.Zero(t, mismatches)
 			require.Zero(t, missing)
-			// Only the 20 units of the "high" tier are
-			// delegated. Units of the "low" tier have no deep
-			// entries, so they are evaluated by whichever
-			// task needs them.
-			require.Equal(t, uint64(20), outcome.statistics.Tasks)
+			// Every unit is delegated: 30 in the "low"
+			// tier, 20 in the "high" tier and the root.
+			require.Equal(t, uint64(51), outcome.statistics.Tasks)
 			t.Logf(
 				"force, %d evaluators, batches of up to %d units: %d mismatches, duplication factor %.2f (%d/%d evaluations yielding a value; %.2f counting calls that returned missing dependencies, %d/%d), %d task runs (%d unit runs) for %d units, %.0f task runs per 1,000 keys, %d tags stored against %d",
 				concurrency,
@@ -279,7 +298,7 @@ func TestFanOutIdentity(t *testing.T) {
 		mismatches, missing := countStoredResultMismatches(expected, outcome.storedResults)
 		require.Zero(t, mismatches)
 		require.Zero(t, missing)
-		require.Less(t, outcome.statistics.Tasks, uint64(20))
+		require.Less(t, outcome.statistics.Tasks, uint64(51))
 		t.Logf("escalated, keeping half: %d tasks, %d task runs, duplication factor %.2f (%.2f counting calls)", outcome.statistics.Tasks, outcome.statistics.TaskRuns, float64(outcome.computeCompletions)/float64(single.computeCompletions), float64(outcome.computeCalls)/float64(single.computeCalls))
 	})
 
@@ -304,6 +323,31 @@ func TestFanOutIdentity(t *testing.T) {
 		require.Equal(t, hSingle.storage.tagUpdates, h.storage.tagUpdates)
 		t.Logf("collapsed: evaluations %d against %d, resolves %d against %d, tags written %d against %d", outcome.computeCompletions, single.computeCompletions, h.storage.tagResolves, hSingle.storage.tagResolves, h.storage.tagUpdates, hSingle.storage.tagUpdates)
 	})
+
+	t.Run("NoOp", func(t *testing.T) {
+		// Building the same inputs again, with a single builder
+		// and in collapsed mode, only resolves the whole-build
+		// entry of the root, as without fan-out
+		// (TestRecursiveComputerCacheDeepEntries). Every build
+		// uses another probe key, which is never found.
+		for _, collapsed := range []bool{false, true} {
+			h := newCacheTestHarness(t)
+			h.frontier = newFanOutTestFrontier()
+			h.build(ctx, t, functions, overrides, root)
+			resolvesFound, updates := h.storage.tagResolvesFound, h.storage.tagUpdates
+			var outcome fanOutBuildOutcome
+			if collapsed {
+				outcome = h.fanOutBuild(ctx, t, functions, overrides, root, model_evaluation.NewEscalatingFanOutRouter(2), 2, 64)
+			} else {
+				var evaluations map[uint32]int
+				outcome.value, evaluations = h.build(ctx, t, functions, overrides, root)
+				require.Empty(t, evaluations)
+			}
+			require.Equal(t, single.value, outcome.value)
+			require.Equal(t, 1, h.storage.tagResolvesFound-resolvesFound)
+			t.Logf("no-op, collapsed %t: %d tags resolved successfully, %d written", collapsed, h.storage.tagResolvesFound-resolvesFound, h.storage.tagUpdates-updates)
+		}
+	})
 }
 
 // TestFanOutNotInTagKey checks that Action.fan_out does not affect the
@@ -326,60 +370,26 @@ func TestFanOutNotInTagKey(t *testing.T) {
 	)
 }
 
-// storedTags returns the keys of the tags in a harness' storage.
-func (h *cacheTestHarness) storedTags() map[[32]byte]struct{} {
-	h.storage.lock.Lock()
-	defer h.storage.lock.Unlock()
-	tags := make(map[[32]byte]struct{}, len(h.storage.tags))
-	for keyHash := range h.storage.tags {
-		tags[keyHash] = struct{}{}
-	}
-	return tags
-}
-
-// countTagDifferences returns the number of tags that are in only one
-// of two sets.
-func countTagDifferences(a, b map[[32]byte]struct{}) (int, int) {
-	onlyA, onlyB := 0, 0
-	for keyHash := range a {
-		if _, ok := b[keyHash]; !ok {
-			onlyA++
-		}
-	}
-	for keyHash := range b {
-		if _, ok := a[keyHash]; !ok {
-			onlyB++
-		}
-	}
-	return onlyA, onlyB
-}
-
-// TestFanOutStoredTags checks that the set of tags that a build stores
-// does not depend on scheduling, or on which entries yielded hits: a
-// cold build by a single RecursiveComputer, a build by a single
-// RecursiveComputer that obtains some units through their whole-input
-// entries, and builds whose units are all delegated store the same
-// tags. Deep entries of keys whose cuts pass through units obtained
-// through whole-input entries are computed from the cut summaries in
-// those entries.
+// TestFanOutStoredTags (P1) checks that what a build stores does not
+// depend on scheduling, or on which entries yielded hits: a cold build
+// by a single RecursiveComputer, a build by a single RecursiveComputer
+// that obtains some units through their deep entries, and builds whose
+// units are all delegated store the same tags, and the tags of content
+// results refer to the same objects.
 func TestFanOutStoredTags(t *testing.T) {
 	ctx := context.Background()
 	functions, overrides, root := fanOutIdentityGraph()
 	newHarness := func() *cacheTestHarness {
-		h := newCacheTestHarness(t)
-		h.frontier = newFanOutTestFrontier()
-		h.probeName = "probe"
-		return h
+		return newFanOutPrinciplesHarness(t, newCacheTestStorage())
 	}
 
 	hCold := newHarness()
 	coldValue, _ := hCold.build(ctx, t, functions, overrides, root)
-	coldTags := hCold.storedTags()
+	cold := hCold.getStoredLookupResults(ctx, t, nil)
 
 	t.Run("UnitsHitBefore", func(t *testing.T) {
 		// Evaluate two units of the "high" tier first, so that
-		// the build obtains them, and the units below them,
-		// through whole-input entries.
+		// the build obtains them through their deep entries.
 		prebuilds := []uint32{cacheTestDeepFrontierKeyBase + 100 + 13, cacheTestDeepFrontierKeyBase + 100 + 7}
 		prebuild := func(h *cacheTestHarness) {
 			for i, prebuildRoot := range prebuilds {
@@ -391,9 +401,9 @@ func TestFanOutStoredTags(t *testing.T) {
 
 		hPrebuildsOnly := newHarness()
 		prebuild(hPrebuildsOnly)
-		expectedTags := hPrebuildsOnly.storedTags()
-		for keyHash := range coldTags {
-			expectedTags[keyHash] = struct{}{}
+		expected := hPrebuildsOnly.getStoredLookupResults(ctx, t, nil)
+		for keyHash, result := range cold {
+			expected[keyHash] = result
 		}
 
 		h := newHarness()
@@ -403,25 +413,15 @@ func TestFanOutStoredTags(t *testing.T) {
 		require.Equal(t, coldValue, value)
 		require.NotZero(t, h.storage.tagResolvesFound-tagResolvesFound)
 		require.Zero(t, evaluations[cacheTestDeepFrontierKeyBase+100+13])
-
-		onlyExpected, onlyActual := countTagDifferences(expectedTags, h.storedTags())
-		t.Logf("units hit before: %d tags, %d missing, %d extra", len(expectedTags), onlyExpected, onlyActual)
-		require.Zero(t, onlyExpected)
-		require.Zero(t, onlyActual)
+		requireIdenticalStoredLookupResults(t, expected, h.getStoredLookupResults(ctx, t, nil), "units hit before")
 	})
 
 	t.Run("Force", func(t *testing.T) {
 		for _, configuration := range []struct{ concurrency, maximumBatchSize int }{{2, 1}, {4, 1}, {2, 64}, {4, 64}} {
 			h := newHarness()
-			router := model_evaluation.NewEscalatingFanOutRouter(1)
-			router.Escalate("test")
-			outcome := h.fanOutBuild(ctx, t, functions, overrides, root, router, configuration.concurrency, configuration.maximumBatchSize)
+			outcome := h.fanOutBuild(ctx, t, functions, overrides, root, forceRouter(), configuration.concurrency, configuration.maximumBatchSize)
 			require.Equal(t, coldValue, outcome.value)
-
-			onlyCold, onlyForce := countTagDifferences(coldTags, h.storedTags())
-			t.Logf("force, %d evaluators, batches of up to %d units: %d tags, %d missing, %d extra", configuration.concurrency, configuration.maximumBatchSize, len(coldTags), onlyCold, onlyForce)
-			require.Zero(t, onlyCold)
-			require.Zero(t, onlyForce)
+			requireIdenticalStoredLookupResults(t, cold, h.getStoredLookupResults(ctx, t, nil), "force, %d evaluators, batches of up to %d units", configuration.concurrency, configuration.maximumBatchSize)
 		}
 	})
 }
