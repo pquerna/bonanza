@@ -157,7 +157,7 @@ func TestRecursiveComputerWaitingKeys(t *testing.T) {
 // updated, as an expiring lease would. A subsequent edit must still
 // obtain the keys that did not change from the cache.
 func TestRecursiveComputerDeepEntryLeases(t *testing.T) {
-	t.Skip("Disabled until deep entries cover the entries of units below them")
+	t.Skip("Replaced by TestDeepEntryCoverage, which needs a frontier whose lowest tier has deep entries")
 	ctx := context.Background()
 	h := newCacheTestHarness(t)
 	h.frontier = newFanOutTestFrontier()

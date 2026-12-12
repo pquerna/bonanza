@@ -152,6 +152,13 @@ type RecursiveComputer[TReference object.BasicReference, TMetadata model_core.Re
 	waitingKeys  keyStateList[TReference, TMetadata]
 	stalled      bool
 	stalledWait  chan struct{}
+
+	// PROTOTYPE: the number of deep entries of units that deep
+	// entries written by this RecursiveComputer do not refer to, as
+	// they are too tall, and the largest height of a deep entry
+	// written (fanout-design-review.md, D6).
+	uncoveredDeepEntryReferences uint64
+	maximumDeepEntryHeight       int
 }
 
 // depthFirstAdmission is the default value of
@@ -1778,7 +1785,7 @@ type keyStateEvaluation[TReference object.BasicReference, TMetadata model_core.R
 	// the cut computed while writing deep entries is identical, the
 	// list does not need to be written. Protected by the
 	// RecursiveComputer's lock.
-	cutsRead map[*StopSet][]*KeyState[TReference, TMetadata]
+	cutsRead map[*StopSet]cutRead[TReference, TMetadata]
 }
 
 func sortedKeyStates[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](keyStates map[*KeyState[TReference, TMetadata]]struct{}) []*KeyState[TReference, TMetadata] {

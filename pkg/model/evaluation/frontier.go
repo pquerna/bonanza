@@ -240,11 +240,12 @@ func (rc *RecursiveComputer[TReference, TMetadata]) SetFrontier(frontier *Fronti
 // frontierKeyState contains the properties of a key that pertain to
 // the frontier.
 type frontierKeyState[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {
-	// Cuts of the key, per stop set, that have been computed while
-	// writing deep entries. These are used to compute cuts of
-	// parents more efficiently. Protected by the
-	// RecursiveComputer's lock.
-	cuts map[*StopSet][]*KeyState[TReference, TMetadata]
+	// Deep entries of the key, per stop set, that have been
+	// written or obtained through a hit. Walks of parents continue
+	// from their cuts, and deep entries of parents refer to them
+	// (fanout-design-review.md, D6). Only keys having deep entries
+	// have them. Protected by the RecursiveComputer's lock.
+	deepEntries map[*StopSet]deepEntry[TReference, TMetadata]
 
 	// The tier of the key's type, or -1 if the key's type is not
 	// part of the frontier.
