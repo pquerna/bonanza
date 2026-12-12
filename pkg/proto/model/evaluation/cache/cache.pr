@@ -204,45 +204,40 @@ message LookupResult {
     // tag covers the graphlet.
     bonanza.model.core.DecodableReference graphlet_lookup_result_reference = 1;
 
-    // PROTOTYPE: references to the objects that lookups of the keys
-    // between the key and its cut need, sorted by reference
-    // (f6-design.md §4.4). A hit on the deep entry skips these
-    // lookups, so they are no longer renewed by being read. As these
-    // are outgoing references, the lease of the deep entry's tag
+    // PROTOTYPE: reference to the LookupResult containing the list of
+    // keys in the cut of this entry (deep_cut_keys), if the entry's
+    // stop set is not empty. As this is an outgoing reference, the
+    // lease of the deep entry's tag covers the list, which a lookup
+    // of the entry needs.
+    bonanza.model.core.DecodableReference cut_keys_lookup_result_reference = 4;
+
+    // PROTOTYPE: reference to the key's deep entry for the next finer
+    // stop set, if the key has one. Only keys of tiers having
+    // multiple stop sets have one.
+    bonanza.model.core.DecodableReference finer_deep_entry_reference = 5;
+
+    // PROTOTYPE: references to deep entries of units below the key,
+    // sorted by reference (fanout-design-review.md, D6). A hit on
+    // this entry skips the lookups of the units between the key and
+    // its cut, so their entries are no longer renewed by being read.
+    // As these are outgoing references, the lease of this entry's tag
     // covers them instead.
     //
-    // For every key between the key and its cut, these are the
-    // lookup results along the chain leading to its graphlet (the
-    // initial lookup result, lookup results returning missing
-    // dependencies, and the graphlet), or the LookupResult of a deep
-    // entry of that key, if the stop set of that entry contains the
-    // stop set of this entry. Keys in the cut, and keys below it,
-    // are not covered, so that everything referenced is a function
-    // of the values of the keys in the cut.
-    bonanza.encoding.protorecord.list.List<LookupResultReferences> covered_lookup_results = 2;
+    // For every unit that a walk from the key meets strictly between
+    // the key and its cut, this holds the unit's coarsest deep entry
+    // whose stop set contains this entry's, provided that the height
+    // of that entry is at most a global bound. If that entry's stop
+    // set equals this entry's, the walk stops at the unit. Otherwise,
+    // it continues from that entry's cut. The walk starts at the cut
+    // of the finer deep entry, if any, and at the key otherwise.
+    //
+    // Only objects that are functions of the values of the keys in the
+    // cut are referenced: no initial entries, entries returning
+    // missing dependencies, or lookup results of keys that are not
+    // units.
+    bonanza.encoding.protorecord.list.List<LookupResultReferences> covered_deep_entries = 2;
 
-    // PROTOTYPE: only set for whole-input entries of keys in the
-    // frontier. For every stop set that does not contain the key's
-    // tier, the key's cut for that stop set. A parent whose cut for
-    // such a stop set passes through this key, and that obtained this
-    // key through this entry, has not visited the keys below it. It
-    // uses this summary instead, so that the deep entries it stores
-    // do not depend on how this key was obtained.
-    repeated CutSummary cut_summaries = 3;
-  }
-
-  // PROTOTYPE: the cut of a key for a stop set.
-  message CutSummary {
-    // SHA-256 hash of the key types of the stop set, as used in
-    // LookupTagKeyData.SubsequentLookup.stop_set_hash.
-    bytes stop_set_hash = 1;
-
-    // The keys in the cut, sorted by key reference.
-    bonanza.encoding.protorecord.list.List<bonanza.model.evaluation.Keys> keys = 2;
-
-    // The references of the DependenciesHashRecord messages of the
-    // keys in the cut, concatenated in the same order as the keys.
-    bytes dependencies_hash_record_references = 3;
+    // Field 3 was used for cut summaries, which no longer exist.
   }
 }
 

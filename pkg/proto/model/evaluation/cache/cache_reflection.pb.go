@@ -16,7 +16,7 @@ import (
 )
 
 const rawCacheFileDescriptor = "" +
-	"\x1e\xa8\x13t\x14\x0e\x00\x9e\x01R\x02^\x03H\x04\xd2\x05f\a\xa2\b" +
+	"\x1eL\x12\x18\x13\f\x00\x9e\x01R\x02^\x03H\x04\xd2\x05f\a" +
 	"\f\xbe\x00bonanza.model.evaluation.cache.ActionTagKeyData\b\x00.\x00t\x00\xa6\x00\xee\x00" +
 	"\\@DHcommonTagKeyData\x01\r\a" +
 	"\x1cx|keyReferencesWithOverridesHash\x02\v" +
@@ -62,20 +62,14 @@ const rawCacheFileDescriptor = "" +
 	"\f\x04\x04\x04" +
 	"\x04\b" +
 	"\\`dhcontainsIndirectionSince\x03\r\t" +
-	"\f\xce\x00bonanza.model.evaluation.cache.LookupResult.HitDeep\x04N\x9e" +
+	"\f\xce\x00bonanza.model.evaluation.cache.LookupResult.HitDeep\x06\x00N\x00\x9a\x00\xdc\x00" +
 	"\xdc\x01tx|\x80graphletLookupResultReference\x01\r\x04\x01" +
-	"\xdc\bPTX\\coveredLookupResults\x02\r\x01" +
+	"\xdc\x01ptx|cutKeysLookupResultReference\x04\r\x04\x01" +
+	"\xdc\x01\\`dhfinerDeepEntryReference\x05\r\x04\x01" +
+	"\xdc\bHLPTcoveredDeepEntries\x02\r\x01" +
 	"$\x06\x03\x02\b" +
 	"\f\x04\x04\x01" +
 	"\x04\b" +
-	"\xbc\x01048<cutSummaries\x03\r\x01\a" +
-	"\f\xda\x00bonanza.model.evaluation.cache.LookupResult.CutSummary\x04 P" +
-	"\x1c,0stopSetHash\x01\v" +
-	"\xdc\b\x10\x14\x18\x1ckeys\x02\r\x01" +
-	"$\x06\x03\x02\b" +
-	"\f\x04\x04\x04" +
-	"\x04\b" +
-	"\x1c\x80\x84dependenciesHashRecordReferences\x03\v" +
 	"\x06\b\x10&6D" +
 	"\x04INVALID" +
 	"\f GRAPHLET\x01" +
