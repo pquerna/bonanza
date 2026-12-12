@@ -2,8 +2,10 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"syscall"
 
 	"bonanza.build/pkg/encoding/protorecord"
 	model_fetch_pb "bonanza.build/pkg/proto/model/fetch"
@@ -36,6 +38,11 @@ func (f *httpFetcher) Fetch(ctx context.Context, url string, headers protorecord
 	}
 
 	resp, err := f.client.Do(req)
+	// A peer may close an idle connection as we reuse it. Retry the
+	// bodyless GET once, before returning any bytes to the caller.
+	if ctx.Err() == nil && (errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)) {
+		resp, err = f.client.Do(req.Clone(ctx))
+	}
 	if err != nil {
 		return nil, 0, util.StatusWrapfWithCode(err, codes.Internal, "Failed to download file %#v", url)
 	}
