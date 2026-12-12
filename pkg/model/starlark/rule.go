@@ -284,6 +284,16 @@ func (r *rule[TReference, TMetadata]) CallInternal(thread *eval.Thread, args eva
 	ruleTarget := &model_starlark_pb.RuleTargetBuilder{}
 	publicAttrValues := make([]protorecord.Built[model_starlark_pb.RuleTarget_PublicAttrValueView], 0, len(attrNames))
 	patcher := model_core.NewReferencePatcher[TMetadata]()
+	// If any of the attributes cannot be encoded (e.g., because a
+	// dependency is missing and evaluation needs to be restarted),
+	// release the references of the values encoded up to that
+	// point. Ownership is transferred upon registration.
+	patcherOwned := true
+	defer func() {
+		if patcherOwned {
+			patcher.Discard()
+		}
+	}()
 	valueEncodingOptions := thread.Local(ValueEncodingOptionsKey).(*ValueEncodingOptions[TReference, TMetadata])
 	for i, attrName := range attrNames {
 		attr := attrs[attrName]
@@ -494,6 +504,7 @@ func (r *rule[TReference, TMetadata]) CallInternal(thread *eval.Thread, args eva
 			SetPackageMetadata(protorecord.BuildRepeatedString(packageMetadata...)).
 			SetTestonly(testOnly).
 			SetVisibility(visibilityPackageGroup.Message).Build())
+	patcherOwned = false
 	return eval.None, targetRegistrar.registerExplicitTarget(
 		name,
 		model_core.NewPatchedMessage(
