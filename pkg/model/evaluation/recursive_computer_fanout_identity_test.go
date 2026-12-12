@@ -266,7 +266,7 @@ func TestFanOutIdentity(t *testing.T) {
 			// tier, 20 in the "high" tier and the root.
 			require.Equal(t, uint64(51), outcome.statistics.Tasks)
 			t.Logf(
-				"force, %d evaluators, batches of up to %d units: %d mismatches, duplication factor %.2f (%d/%d evaluations yielding a value; %.2f counting calls that returned missing dependencies, %d/%d), %d task runs (%d unit runs) for %d units, %.0f task runs per 1,000 keys, %d tags stored against %d",
+				"force, %d evaluators, batches of up to %d units: %d mismatches, duplication factor %.2f (%d/%d evaluations yielding a value; %.2f counting calls that returned missing dependencies, %d/%d), %d task runs (%d unit runs) for %d units, %.0f task runs per 1,000 keys, %d tags stored against %d, %.2f key states of tasks per key of a single build",
 				concurrency,
 				configuration.maximumBatchSize,
 				mismatches,
@@ -282,6 +282,7 @@ func TestFanOutIdentity(t *testing.T) {
 				float64(outcome.statistics.TaskRuns)*1000/float64(single.keys),
 				len(h.storage.tags),
 				len(hSingle.storage.tags),
+				float64(outcome.taskKeyStates)/float64(single.keys),
 			)
 		}
 	})
