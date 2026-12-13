@@ -12,6 +12,8 @@ go_library(
         "local_path_extracting_module_dot_bazel_handler.go",
         "render.go",
         "repo_environment.go",
+        "repo_platforms.go",
+        "repo_strategy.go",
     ],
     importpath = "bonanza.build/pkg/bazelclient/commands/build",
     visibility = ["//visibility:public"],
@@ -89,6 +91,8 @@ go_test(
         "output_groups_internal_test.go",
         "render_test.go",
         "repo_environment_internal_test.go",
+        "repo_platforms_internal_test.go",
+        "repo_strategy_internal_test.go",
     ],
     embed = [":build"],
     deps = [

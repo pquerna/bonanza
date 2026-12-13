@@ -390,6 +390,10 @@
             "HTTPFileContents",
             "ModuleDotBazelContents",
             "RegisteredRepoPlatform",
+            "RegisteredRepoPlatformOperatingSystem",
+            "RepoEnvironmentVariable",
+            "RepoEnvironmentVariables",
+            "RepoStrategy",
             "RootModule",
             "SourceTree",
             "StableInputRootPath",
@@ -588,6 +592,12 @@
          ],
          "isLookup": true
       },
+      "RegisteredRepoPlatformOperatingSystem": {
+         "dependsOn": [
+            "RegisteredRepoPlatform"
+         ],
+         "isLookup": true
+      },
       "RegisteredToolchains": {
          "dependsOn": [
             "AnalysisEncoders",
@@ -620,6 +630,21 @@
             "StarlarkValueEncoders"
          ]
       },
+      "RepoEnvironmentVariable": {
+         "dependsOn": [
+            "ActionEncoders",
+            "RepoEnvironmentVariables"
+         ],
+         "isLookup": true
+      },
+      "RepoEnvironmentVariables": {
+         "dependsOn": [
+            "ActionEncoders",
+            "BuildSpecification",
+            "RegisteredRepoPlatform"
+         ],
+         "isLookup": true
+      },
       "RepoPlatformHostPath": {
          "dependsOn": [
             "ActionEncoders",
@@ -627,8 +652,15 @@
             "DirectoryCreationParameters",
             "FileCreationParameters",
             "RegisteredRepoPlatform",
+            "RepoEnvironmentVariables",
             "SuccessfulActionResult"
          ]
+      },
+      "RepoStrategy": {
+         "dependsOn": [
+            "BuildSpecification"
+         ],
+         "isLookup": true
       },
       "ResolvedToolchains": {
          "dependsOn": [
@@ -710,7 +742,11 @@
             "ModuleOverrideDefinition",
             "ModuleWithLocalOverrideRootDirectory",
             "RegisteredRepoPlatform",
+            "RegisteredRepoPlatformOperatingSystem",
+            "RepoEnvironmentVariable",
+            "RepoEnvironmentVariables",
             "RepoPlatformHostPath",
+            "RepoStrategy",
             "RootModule",
             "SourceTree",
             "StableInputRootPath",
@@ -726,6 +762,7 @@
             "FileAccessParameters",
             "FileCreationParameters",
             "RegisteredRepoPlatform",
+            "RepoEnvironmentVariables",
             "SuccessfulActionResult"
          ],
          "objectType": {
