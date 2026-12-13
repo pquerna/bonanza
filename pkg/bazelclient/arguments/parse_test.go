@@ -35,12 +35,13 @@ func TestParse(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, &arguments.BuildCommand{
 			CommonFlags: arguments.CommonFlags{
-				Color:                         arguments.Color_Auto,
-				CredentialHelperCacheDuration: "30m",
-				CredentialHelperTimeout:       "10s",
-				LockfileMode:                  arguments.LockfileMode_Update,
-				MessageFormat:                 arguments.MessageFormat_Pretty,
-				RemoteCacheCompression:        true,
+				Color:                                   arguments.Color_Auto,
+				CredentialHelperCacheDuration:           "30m",
+				CredentialHelperTimeout:                 "10s",
+				ExperimentalRemoteCacheCompressionCodec: arguments.RemoteCacheCompressionCodec_Zstd,
+				LockfileMode:                            arguments.LockfileMode_Update,
+				MessageFormat:                           arguments.MessageFormat_Pretty,
+				RemoteCacheCompression:                  true,
 			},
 			BuildFlags: arguments.BuildFlags{
 				HostPlatform: "@platforms//host",

@@ -209,7 +209,7 @@ func (b *BinaryEncoderBuilder) SetZstdCompressing(value protorecord.Built[wellkn
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofEncoderPayload = value.Untyped()
-		b.state = b.state&^0xc | 0x4
+		b.state = b.state&^0x1c | 0x4
 	} else {
 		b.state &^= 0x4
 	}
@@ -221,9 +221,21 @@ func (b *BinaryEncoderBuilder) SetEncrypting(value protorecord.Built[EncryptingB
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	if value.IsSet() {
 		b.oneofEncoderPayload = value.Untyped()
-		b.state = b.state&^0xc | 0x8
+		b.state = b.state&^0x1c | 0x8
 	} else {
 		b.state &^= 0x8
+	}
+	return b
+}
+
+// SetMinlzCompressing sets field minlz_compressing. Providing an unset value clears the field.
+func (b *BinaryEncoderBuilder) SetMinlzCompressing(value protorecord.Built[wellknown.EmptyView]) *BinaryEncoderBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	if value.IsSet() {
+		b.oneofEncoderPayload = value.Untyped()
+		b.state = b.state&^0x1c | 0x10
+	} else {
+		b.state &^= 0x10
 	}
 	return b
 }
@@ -238,9 +250,14 @@ func (b *BinaryEncoderBuilder) HasEncrypting() bool {
 	return b.state&0x8 != 0
 }
 
+// HasMinlzCompressing returns whether field minlz_compressing is set.
+func (b *BinaryEncoderBuilder) HasMinlzCompressing() bool {
+	return b.state&0x10 != 0
+}
+
 // WhichEncoder returns which member of oneof encoder is set.
 func (b *BinaryEncoderBuilder) WhichEncoder() case_BinaryEncoder_Encoder {
-	if members := uint64(b.state & 0xc); members != 0 {
+	if members := uint64(b.state & 0x1c); members != 0 {
 		return case_BinaryEncoder_Encoder(bits.TrailingZeros64(members) - 1)
 	}
 	return 0
@@ -252,7 +269,7 @@ func (b *BinaryEncoderBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) 
 	var mask uint64
 	var payloadsSize uint64
 	var flags protorecord.PayloadFlags
-	if members := b.state & 0xc; members != 0 {
+	if members := b.state & 0x1c; members != 0 {
 		mask |= uint64(members)
 		payloadsSize += uint64(b.oneofEncoderPayload.SizeBytes())
 		flags |= b.oneofEncoderPayload.Flags()
@@ -266,7 +283,7 @@ func (b *BinaryEncoderBuilder) AppendTo(dst []byte) []byte {
 	var sizes [1]int
 	var layouts [1]protorecord.FieldLayout
 	n := 0
-	if members := b.state & 0xc; members != 0 {
+	if members := b.state & 0x1c; members != 0 {
 		mask |= uint64(members)
 		sizes[n] = int(b.oneofEncoderPayload.SizeBytes())
 		if b.oneofEncoderPayload.ContainsLinks() {
@@ -278,7 +295,7 @@ func (b *BinaryEncoderBuilder) AppendTo(dst []byte) []byte {
 		return dst
 	}
 	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
-	if mask&0xc != 0 {
+	if mask&0x1c != 0 {
 		dst = b.oneofEncoderPayload.AppendTo(dst)
 	}
 	return dst
@@ -309,6 +326,8 @@ func NewBinaryEncoderBuilderFromProto(m *BinaryEncoder) *BinaryEncoderBuilder {
 		b.SetZstdCompressing(protorecord.OrEmptyBuilder(wellknown.NewEmptyBuilderFromProto(m.GetZstdCompressing())).Build())
 	case BinaryEncoder_Encrypting_case:
 		b.SetEncrypting(protorecord.OrEmptyBuilder(NewEncryptingBinaryEncoderBuilderFromProto(m.GetEncrypting())).Build())
+	case BinaryEncoder_MinlzCompressing_case:
+		b.SetMinlzCompressing(protorecord.OrEmptyBuilder(wellknown.NewEmptyBuilderFromProto(m.GetMinlzCompressing())).Build())
 	}
 	return b
 }
