@@ -138,11 +138,13 @@ message TargetDependencies {
   string target_name = 1;
   repeated string explicit_dependencies = 2;   // canonical labels, sorted
   repeated string implicit_dependencies = 3;   // those not in the field above
+  repeated UnresolvedDependency unresolved_dependencies = 4;   // label text and message, sorted
 }
 ```
 
 - **Computed from** `Package(package)` and the rule definitions of the rules it uses, with the code of `TargetDirectDependencies`. One function call per package.
 - **Both kinds of dependencies in one value.** Computing an edge does not load the package it points to, so including implicit edges cannot fail where a query without them would succeed. Switching `--[no]implicit_deps` then computes nothing again (measured today: 12,274 function calls).
+- **A label that cannot be made canonical does not fail the table.** An attribute may hold a label into a repository that does not exist. Today that fails the computation of the target's dependencies. In a table it would fail every target of the package, so it is recorded per target as an unresolved dependency. The search fails when it reaches such a target, as today, unless `--keep_going` is set (`docs/query-keep-going.md` §4.4).
 - **The search stays** (`queryDeps`), reading tables: for the labels of a level it requests the tables of their packages. It still restarts once per level. It keeps its set of seen labels, so cycles between targets are tolerated as today, and as Bazel does (§4.8). Nothing is added to the evaluation environment.
 - **Per-target keys leave the query path altogether.** `kind`, `attr`, `tag`, `rules`, `labels`, `visible` and `QueryTargets` read the definition of a target from the `Package` value, grouped by package, and no longer request `Target` per label. `Target` and `TargetDirectDependencies` remain for builds and for other callers.
 - **`rdeps(u, x)`** does one search over the tables of the closure of u and inverts in memory, as today without its second pass.
