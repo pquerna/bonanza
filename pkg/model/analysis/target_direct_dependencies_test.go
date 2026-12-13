@@ -182,6 +182,33 @@ func TestTargetDirectDependencies(t *testing.T) {
 		require.Equal(t, []string{"@@main+//:actual"}, getTargetLabels(t, testBuilderView[model_analysis_pb.TargetDirectDependencies_ValueView](value.Message).GetTargetLabels()))
 	})
 
+	t.Run("AliasTargetCompatibleWith", func(t *testing.T) {
+		// Like for rule targets, the constraint values and
+		// select() conditions of target_compatible_with are
+		// dependencies of the alias.
+		e := NewMockTargetDirectDependenciesEnvironmentForTesting(ctrl)
+		e.EXPECT().GetAnalysisEncodersObject(gomock.Any()).Return(bct.newAnalysisEncoders(), true).AnyTimes()
+		e.EXPECT().GetStarlarkValueEncodersObject(gomock.Any()).Return(bct.newStarlarkValueEncoders(), true).AnyTimes()
+		e.EXPECT().GetTargetValue(
+			eqKey((&model_analysis_pb.Target_KeyBuilder{}).SetLabel("@@main+//:alias")),
+		).Return(testMessageBuilderView[model_analysis_pb.Target_ValueView](model_core.NewSimpleMessage[model_core.CreatedObjectTree]((&model_analysis_pb.Target_ValueBuilder{}).
+			SetDefinition((&model_starlark_pb.Target_DefinitionBuilder{}).
+				SetAlias((&model_starlark_pb.AliasBuilder{}).
+					SetActual(valueSelectGroup(labelValue("@@main+//:actual")).Build()).
+					SetTargetCompatibleWith(protorecord.BuildRepeatedMessage((&model_starlark_pb.Select_GroupBuilder{}).
+						SetConditions(protorecord.BuildRepeatedMessage((&model_starlark_pb.Select_ConditionBuilder{}).
+							SetConditionIdentifier("@@main+//:linux").
+							SetValue(labelListValue().Build()).Build())).
+						SetNoMatchValue(labelListValue("@@platforms+//:incompatible").Build()).Build())).Build()).Build()))))
+		value, err := bct.computer.ComputeTargetDirectDependenciesValue(ctx, testBuilderView[model_analysis_pb.TargetDirectDependencies_KeyView]((&model_analysis_pb.TargetDirectDependencies_KeyBuilder{}).SetLabel("@@main+//:alias")), e)
+		require.NoError(t, err)
+		require.Equal(t, []string{
+			"@@main+//:actual",
+			"@@main+//:linux",
+			"@@platforms+//:incompatible",
+		}, getTargetLabels(t, testBuilderView[model_analysis_pb.TargetDirectDependencies_ValueView](value.Message).GetTargetLabels()))
+	})
+
 	t.Run("DoesNotExist", func(t *testing.T) {
 		e := NewMockTargetDirectDependenciesEnvironmentForTesting(ctrl)
 		e.EXPECT().GetAnalysisEncodersObject(gomock.Any()).Return(bct.newAnalysisEncoders(), true).AnyTimes()

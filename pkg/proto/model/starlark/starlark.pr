@@ -97,6 +97,11 @@ message Alias {
   // The visibility of the alias, which may differ from the visibility
   // of the target to which the alias expands.
   PackageGroup visibility = 2;
+
+  // A list of constraint_values that must be present in the target
+  // platform for this alias to be considered compatible, as for
+  // RuleTarget.target_compatible_with. Empty if not provided.
+  repeated Select.Group target_compatible_with = 3;
 }
 
 message Aspect {

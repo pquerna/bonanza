@@ -52,10 +52,18 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTargetDirectDependenciesVal
 	kind := target.Message.GetDefinition()
 	switch kind.WhichKind() {
 	case model_starlark_pb.Target_Definition_Alias_case:
-		var attr queryAttr[TReference]
-		attr.appendSelectGroup(model_core.Nested(target, kind.GetAlias().GetActual()))
-		if err := visitQueryAttrLabels(ctx, valueReaders, &attr, true, addDependency); err != nil {
+		alias := kind.GetAlias()
+		var actual queryAttr[TReference]
+		actual.appendSelectGroup(model_core.Nested(target, alias.GetActual()))
+		if err := visitQueryAttrLabels(ctx, valueReaders, &actual, true, addDependency); err != nil {
 			return PatchedTargetDirectDependenciesValue[TMetadata]{}, err
+		}
+		var targetCompatibleWith queryAttr[TReference]
+		for selectGroup := range alias.GetTargetCompatibleWith().Values() {
+			targetCompatibleWith.appendSelectGroup(model_core.Nested(target, selectGroup))
+		}
+		if err := visitQueryAttrLabels(ctx, valueReaders, &targetCompatibleWith, true, addDependency); err != nil {
+			return PatchedTargetDirectDependenciesValue[TMetadata]{}, fmt.Errorf("attr \"target_compatible_with\": %w", err)
 		}
 	case model_starlark_pb.Target_Definition_LabelSetting_case:
 		if l := kind.GetLabelSetting().GetBuildSettingDefault(); l != "" {
