@@ -221,6 +221,7 @@ Six findings of the session that fixed the failures of `docs/query-measurements.
 | KD17 | **A query with a tolerated failure exits with 3, wherever in the expression the failure lies.** The design does not try to prove that a failure cannot affect the result. Bazel does not either. |
 | KD18 | **`PackageLoadError(p)` is built, as step K4, right after the gate of K3** (user's decision). A query function that reads an error from it is not tainted, so partial results that rest on errors of `BUILD` evaluation are stored, and the targets defined before the error are in the result. |
 | KD19 | **Stored failures are designed if repeats of failing queries take more than 10% of query CPU, or if any repeated failing query takes more than 60 s** (confirmed by the user). Step K5 supplies the numbers. |
+| KD20 | **A modelled crossing of the CI line may start the design of stored failures. Building them waits for numbers:** counters of a cluster past the threshold of §6.1 (1,000 query actions from at least three clients), or the result of the replay (user's decision). |
 | KD15 | **`--keep_going` for builds is a follow-up**, on the same two calls, to be designed only after the query version has passed its gate. It is not started here. |
 
 ## 6. Plan and gate
@@ -299,7 +300,7 @@ A failed threshold blocks the step. It is not a reason to change the threshold.
    - The replay replaces the assumptions for the CI model with numbers for bb-storage. The interactive model stays an assumption.
 2. *Later, counted.* When the counters of a cluster show at least 1,000 query actions from at least three clients, the rule is applied to them, and the modelled result is dropped.
 
-The modelled result is reported as modelled. If it crosses a line, that is reason to design stored failures only together with a statement of which assumption carried it.
+The modelled result is reported as modelled, with the assumption that carried it. What it may start (KD20): a crossing of the line in the CI model may start the design of stored failures. Building them waits for the counted numbers of stage 2, or for the result of the replay. A crossing in the interactive model alone starts nothing.
 
 ### 6.2 Gate of step K4
 
@@ -327,6 +328,7 @@ All questions of the first version are answered by the user.
 | 1 | Exit codes | 3 and 7 for query, as in Bazel. Failures of the machinery keep 1. Other commands unchanged. | KD8 |
 | 2 | A package that fails part of the way | Leaving the whole package out is accepted for now. `Package` is not changed for this. Bazel's behaviour was checked in its source (§3.1): it keeps the targets defined before the error. The difference is a known limitation with a possible later fix (§4.10). | KD12 |
 | 3 | Storing failures | Not now. First measure how often failing queries are repeated. The rule for acting on the numbers is confirmed: more than 10% of query CPU in repeats, or a repeated failing query over 60 s. | KD10, KD19, step K5 |
+| 10 | What a modelled result may start | A modelled crossing of the CI line may start the design of stored failures. Building waits for counted numbers or the replay result. | KD20, §6.1 |
 | 9 | Stored partial results through `PackageLoadError` | Build it, right after the gate of `--keep_going`, with its own gate. | KD18, step K4, §6.2 |
 | 4 | Early output without `--keep_going` | None. A failed query prints no results. | KD9 |
 | 5 | Which errors to tolerate | Every error not on the list of machinery codes. | KD11 |
@@ -334,6 +336,4 @@ All questions of the first version are answered by the user.
 | 7 | Cap on reported failures | 100, plus the total count. | KD13 |
 | 8 | `--keep_going` for builds | Yes, on the same two calls, after the query version is gated. Not started now. | KD15 |
 
-Open:
-
-1. **The interactive model of §6.1** rests on an assumption about how often a failing query is repeated on an unchanged tree. Until counters exist, a result of the rule that depends on it is a modelled result. Is a decision on stored failures to wait for counted numbers, or may a modelled crossing of the CI line start the design?
+No question is open.
