@@ -32,6 +32,7 @@ go_test(
     name = "grpc_test",
     srcs = [
         "mocks_tag_test.go",
+        "operation_stream_client_internal_test.go",
         "resolver_test.go",
         "streaming_test.go",
         "updater_test.go",

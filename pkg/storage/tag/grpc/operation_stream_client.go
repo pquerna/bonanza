@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"io"
+	"math"
 	"runtime"
 	"sync"
 	"time"
@@ -113,6 +114,37 @@ func newOperationStreamClient[TOperation, TResult any](
 	}
 }
 
+// operationTimeoutGranularity is the granularity at which timeouts of
+// operations are sent to the server.
+//
+// The exact remaining time of a caller's deadline reveals more than the
+// server needs, such as when the caller started waiting and how long
+// the operation spent queued in the client. The server only needs the
+// timeout to stop processing operations nobody waits for, so that they
+// don't occupy workers indefinitely. Whole seconds suffice for that:
+// deadlines of RPCs are commonly seconds or more, and an operation
+// whose caller has given up occupies its worker for less than a second
+// longer than it would have with an exact timeout.
+const operationTimeoutGranularity = time.Second
+
+// roundUpOperationTimeout rounds the timeout of an operation up to a
+// multiple of operationTimeoutGranularity. Rounding up ensures that the
+// server never gives up on an operation before its caller does. A
+// deadline that has already passed yields a zero timeout, causing the
+// server to fail the operation immediately.
+func roundUpOperationTimeout(timeout time.Duration) time.Duration {
+	if timeout <= 0 {
+		return 0
+	}
+	if remainder := timeout % operationTimeoutGranularity; remainder != 0 {
+		if timeout > math.MaxInt64-operationTimeoutGranularity {
+			return timeout - remainder
+		}
+		timeout += operationTimeoutGranularity - remainder
+	}
+	return timeout
+}
+
 // pendingOperation is an operation that has been queued for
 // transmission over a stream, and for which no result has been received
 // yet.
@@ -153,10 +185,10 @@ func (c *operationStreamClient[TOperation, TResult]) perform(ctx context.Context
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		// The timeout is computed before the operation is
-		// queued, so the server may give up slightly later than
-		// the caller. That is harmless, as the caller stops
-		// waiting at its own deadline.
-		c.setTimeout(operation, durationpb.New(time.Until(deadline)))
+		// queued, and rounded up, so the server may give up
+		// slightly later than the caller. That is harmless, as
+		// the caller stops waiting at its own deadline.
+		c.setTimeout(operation, durationpb.New(roundUpOperationTimeout(time.Until(deadline))))
 	}
 
 	c.lock.Lock()
