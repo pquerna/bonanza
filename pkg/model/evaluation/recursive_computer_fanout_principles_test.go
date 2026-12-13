@@ -273,6 +273,15 @@ func TestFanOutStoredTagsEdit(t *testing.T) {
 			}
 		}
 		t.Logf("edit: %d initial lookup results updated", initialUpdates)
+		// Each update of an initial lookup result belongs to a
+		// key that was recomputed, which stores a new graphlet.
+		newGraphlets := 0
+		for _, result := range expected {
+			if result.kind == int(model_evaluation_cache_pb.LookupResult_HitGraphlet_case) {
+				newGraphlets++
+			}
+		}
+		require.LessOrEqual(t, initialUpdates, newGraphlets)
 		requireIdenticalStoredLookupResults(t, expected, writtenContentResults, "edit against content results new to a cold build")
 		require.Equal(t, len(expected)+initialUpdates, single.writes)
 	})
