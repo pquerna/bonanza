@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
 
 	model_core "bonanza.build/pkg/model/core"
@@ -679,5 +681,125 @@ func TestFanOutDelegatedLookup(t *testing.T) {
 		}
 		statistics := compare(t, nil, functions, before, nil)
 		require.Equal(t, uint64(5), statistics.Tasks)
+	})
+}
+
+// TestDeepCutListsWithTagCache checks that lists of keys in cuts that
+// a tag cache serves after they were replaced in storage do not cause
+// units to be recomputed, or their deep entries to be written again.
+//
+// H depends on L2 only while override 3 is odd, so its cut changes
+// when override 3 changes, while L1, M, H2 and the extra units do not.
+// Override 4 only feeds R, so that changing it causes R's entries to
+// miss, and R to visit every unit below it.
+func TestDeepCutListsWithTagCache(t *testing.T) {
+	ctx := context.Background()
+	newFunctions := func(extraUnits int) map[uint32]func(get func(uint32) (uint32, bool)) (uint32, bool) {
+		functions := fanOutEditGraph(extraUnits)
+		functions[fanOutEditH] = func(get func(uint32) (uint32, bool)) (uint32, bool) {
+			v3, ok3 := get(3)
+			vM, okM := get(fanOutEditM)
+			v := 100 + vM
+			if v3%2 == 1 {
+				vL2, okL2 := get(fanOutEditL2)
+				v += vL2
+				okM = okM && okL2
+			}
+			return v, ok3 && okM
+		}
+		root := functions[fanOutEditR]
+		functions[fanOutEditR] = func(get func(uint32) (uint32, bool)) (uint32, bool) {
+			v, ok := root(get)
+			v4, ok4 := get(4)
+			return v + v4, ok && ok4
+		}
+		return functions
+	}
+	stateX := map[uint32]uint32{1: 1, 2: 2, 3: 1, 4: 1}
+	stateY := map[uint32]uint32{1: 1, 2: 2, 3: 2, 4: 1}
+	stateZ := map[uint32]uint32{1: 1, 2: 2, 3: 2, 4: 2}
+	snapshotTags := func(h *cacheTestHarness) map[[sha256.Size]byte]object.LocalReference {
+		h.storage.lock.Lock()
+		defer h.storage.lock.Unlock()
+		tags := make(map[[sha256.Size]byte]object.LocalReference, len(h.storage.tags))
+		for keyHash, reference := range h.storage.tags {
+			tags[keyHash] = reference
+		}
+		return tags
+	}
+
+	type outcome struct {
+		evaluations map[uint32]int
+		written     map[[sha256.Size]byte]storedLookupResult
+		resolves    int
+	}
+
+	// run builds X and Y, so that the list of keys in the cut of H
+	// in storage differs from the one of X. It then builds Z, which
+	// changes R but not H, optionally with a tag cache that still
+	// holds every tag as it was after building X.
+	run := func(t *testing.T, extraUnits int, staleCache bool) outcome {
+		functions := newFunctions(extraUnits)
+		h := newFanOutPrinciplesHarness(t, newCacheTestStorage())
+		h.build(ctx, t, functions, stateX, fanOutEditR)
+		tagsAfterX := snapshotTags(h)
+		h.build(ctx, t, functions, stateY, fanOutEditR)
+		if staleCache {
+			h.storage.cachedTags = tagsAfterX
+		}
+		h.takeUpdatedTags()
+		resolves := h.storage.tagResolves
+		_, evaluations := h.build(ctx, t, functions, stateZ, fanOutEditR)
+		return outcome{
+			evaluations: evaluations,
+			written:     h.getStoredLookupResults(ctx, t, h.takeUpdatedTags()),
+			resolves:    h.storage.tagResolves - resolves,
+		}
+	}
+
+	t.Run("StaleListsAreReadAgain", func(t *testing.T) {
+		const extraUnits = 4
+		withoutCache := run(t, extraUnits, false)
+		withCache := run(t, extraUnits, true)
+		t.Logf("without cache: %d resolves, %d tags written; with stale cache: %d resolves, %d tags written", withoutCache.resolves, len(withoutCache.written), withCache.resolves, len(withCache.written))
+
+		// Only R is recomputed. H obtains a hit on its deep
+		// entry, after reading its list of keys in the cut
+		// from storage.
+		require.Equal(t, []uint32{fanOutEditR}, slices.Collect(maps.Keys(withoutCache.evaluations)))
+		require.Equal(t, []uint32{fanOutEditR}, slices.Collect(maps.Keys(withCache.evaluations)))
+		requireIdenticalStoredLookupResults(t, withoutCache.written, withCache.written, "tags written with a stale cache against without")
+
+		// Units that did not change cost two resolves each,
+		// with or without the cache.
+		fewerUnits := run(t, 0, true)
+		require.Equal(t, 2*extraUnits, withCache.resolves-fewerUnits.resolves)
+		require.Equal(t, len(fewerUnits.written), len(withCache.written))
+	})
+
+	t.Run("ReplacedListsLeaveCache", func(t *testing.T) {
+		// The cache holds every tag as it was after building
+		// X while Y is built. Building Y replaces the list of
+		// keys in the cut of H, which must remove the outdated
+		// list from the cache.
+		functions := newFunctions(0)
+		h := newFanOutPrinciplesHarness(t, newCacheTestStorage())
+		h.build(ctx, t, functions, stateX, fanOutEditR)
+		h.storage.cachedTags = snapshotTags(h)
+		h.takeUpdatedTags()
+		h.build(ctx, t, functions, stateY, fanOutEditR)
+		written := h.getStoredLookupResults(ctx, t, h.takeUpdatedTags())
+		cutListsWritten := 0
+		h.storage.lock.Lock()
+		for keyHash, result := range written {
+			if result.kind == int(model_evaluation_cache_pb.LookupResult_DeepCutKeys_case) {
+				cutListsWritten++
+			}
+			if cached, ok := h.storage.cachedTags[keyHash]; ok {
+				require.Equal(t, h.storage.tags[keyHash], cached, "The cache retains a value of a tag that was replaced")
+			}
+		}
+		h.storage.lock.Unlock()
+		require.NotZero(t, cutListsWritten)
 	})
 }

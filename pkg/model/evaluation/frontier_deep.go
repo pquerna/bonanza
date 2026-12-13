@@ -17,6 +17,7 @@ import (
 	model_evaluation_pb "bonanza.build/pkg/proto/model/evaluation"
 	model_evaluation_cache_pb "bonanza.build/pkg/proto/model/evaluation/cache"
 	"bonanza.build/pkg/storage/object"
+	"bonanza.build/pkg/storage/tag"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -134,12 +135,36 @@ type deepLookingUpValueState[TReference object.BasicReference, TMetadata model_c
 	// evaluated by another builder. If none of its deep entries
 	// yield a hit, it waits instead of being evaluated.
 	delegated bool
+	// Whether the list of keys in the cut for the current stop set
+	// was served by a tag resolver that caches results, meaning
+	// that it may be outdated.
+	cutFromTagCache bool
 }
 
 func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.Context, rc *RecursiveComputer[TReference, TMetadata], ks *KeyState[TReference, TMetadata]) (valueState[TReference, TMetadata], []*KeyState[TReference, TMetadata]) {
 	stopSets := rc.getDeepStopSets(ks)
-	stopSetIndex, cut := vs.stopSetIndex, vs.cut
+	stopSetIndex, cut, cutFromTagCache := vs.stopSetIndex, vs.cut, vs.cutFromTagCache
 	keyLabel := rc.getMetricsKeyLabel(ks)
+
+	// Lists of keys in cuts are rewritten when the cut of a key
+	// changes, so a list served from a tag cache may be outdated.
+	// If a deep entry cannot be used with such a list, the list is
+	// read once more from storage (see retryWithoutTagCache).
+	bypassTagCacheAt := -1
+	var cachedCutListReference model_core.Decodable[TReference]
+	retryWithoutTagCache := func() bool {
+		if !cutFromTagCache || bypassTagCacheAt == stopSetIndex {
+			return false
+		}
+		rc.lock.RLock()
+		cachedCutListReference = ks.cutsRead[stopSets[stopSetIndex]].reference
+		rc.lock.RUnlock()
+		bypassTagCacheAt = stopSetIndex
+		// Compensate for the increment of the loop.
+		stopSetIndex--
+		frontierDeepLookupsTotal.WithLabelValues(keyLabel, stopSets[stopSetIndex+1].name, "RetryWithoutTagCache").Inc()
+		return true
+	}
 
 	// PROTOTYPE: units of fan-out that the router delegates are
 	// looked up through the deep entries of their tier, like any
@@ -150,7 +175,7 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 		delegated = rc.shouldDelegate(ks)
 	}
 
-	for ; stopSetIndex < len(stopSets); stopSetIndex, cut = stopSetIndex+1, nil {
+	for ; stopSetIndex < len(stopSets); stopSetIndex, cut, cutFromTagCache = stopSetIndex+1, nil, false {
 		stopSet := stopSets[stopSetIndex]
 		if cut == nil {
 			if stopSet.isEmpty() {
@@ -165,7 +190,12 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 				if err != nil {
 					return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
 				}
-				cutLookupResult, cutListReference, found, err := rc.readLookupResult(ctx, cutTagKeyHash)
+				bypassTagCache := bypassTagCacheAt == stopSetIndex
+				cutLookupResult, cutListReference, found, servedFromTagCache, err := rc.readLookupResultWithCacheControl(
+					ctx,
+					cutTagKeyHash,
+					tag.CacheControl{Bypass: bypassTagCache, NoStore: bypassTagCache},
+				)
 				if err != nil {
 					return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
 				}
@@ -173,9 +203,31 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 					frontierDeepLookupsTotal.WithLabelValues(keyLabel, stopSet.name, "NoCut").Inc()
 					continue
 				}
+				if bypassTagCache && cutListReference.Value.GetLocalReference() == cachedCutListReference.Value.GetLocalReference() {
+					// The list served from the cache
+					// was up to date, so the miss
+					// stands.
+					continue
+				}
+				cutFromTagCache = servedFromTagCache
+
+				// Record that a list was read, even if it
+				// turns out to be unusable, so that it is
+				// resolved against storage before it is
+				// replaced.
+				rc.lock.Lock()
+				if ks.cutsRead == nil {
+					ks.cutsRead = map[*StopSet]cutRead[TReference, TMetadata]{}
+				}
+				ks.cutsRead[stopSet] = cutRead[TReference, TMetadata]{
+					reference: cutListReference,
+				}
+				rc.lock.Unlock()
+
 				cutKeys := cutLookupResult.Message.GetDeepCutKeys()
 				if !cutKeys.IsSet() {
 					frontierDeepLookupsTotal.WithLabelValues(keyLabel, stopSet.name, "NoCut").Inc()
+					retryWithoutTagCache()
 					continue
 				}
 				var ok bool
@@ -186,12 +238,10 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 				if !ok || len(cut) == 0 {
 					frontierDeepLookupsTotal.WithLabelValues(keyLabel, stopSet.name, "NoCut").Inc()
 					cut = nil
+					retryWithoutTagCache()
 					continue
 				}
 				rc.lock.Lock()
-				if ks.cutsRead == nil {
-					ks.cutsRead = map[*StopSet]cutRead[TReference, TMetadata]{}
-				}
 				ks.cutsRead[stopSet] = cutRead[TReference, TMetadata]{
 					cut:       cut,
 					reference: cutListReference,
@@ -225,14 +275,16 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 		rc.lock.RUnlock()
 		if !usable {
 			frontierDeepLookupsTotal.WithLabelValues(keyLabel, stopSet.name, "Unusable").Inc()
+			retryWithoutTagCache()
 			continue
 		}
 		if len(unevaluatedDependencies) > 0 {
 			return &deepLookingUpValueState[TReference, TMetadata]{
-				stopSetIndex: stopSetIndex,
-				cut:          cut,
-				started:      true,
-				delegated:    delegated,
+				stopSetIndex:    stopSetIndex,
+				cut:             cut,
+				started:         true,
+				delegated:       delegated,
+				cutFromTagCache: cutFromTagCache,
 			}, unevaluatedDependencies
 		}
 
@@ -240,12 +292,16 @@ func (vs *deepLookingUpValueState[TReference, TMetadata]) evaluate(ctx context.C
 		if err != nil {
 			return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
 		}
+		// Deep entries are keyed by the values of the keys in
+		// the cut, so an entry served from a tag cache is never
+		// outdated.
 		lookupResult, deepEntryReference, found, err := rc.readLookupResult(ctx, tagKeyHash)
 		if err != nil {
 			return &earlyFailedValueState[TReference, TMetadata]{err: err}, nil
 		}
 		if !found {
 			frontierDeepLookupsTotal.WithLabelValues(keyLabel, stopSet.name, "Miss").Inc()
+			retryWithoutTagCache()
 			continue
 		}
 		hitDeep := lookupResult.Message.GetHitDeep()
@@ -628,6 +684,40 @@ func (rc *RecursiveComputer[TReference, TMetadata]) uploadDeepEntries(ctx contex
 			if hasCutRead && slices.Equal(cut, existingCut.cut) {
 				cutListReference = &existingCut.reference
 			} else {
+				cutTagKeyHash, err := rc.getDeepTagKeyHash(ks, model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_DEEP_CUT, stopSet, nil)
+				if err != nil {
+					return err
+				}
+				if hasCutRead {
+					// The list that was read may have
+					// been served from a tag cache.
+					// Resolve the tag against storage,
+					// so that the cache does not retain
+					// the list that is about to be
+					// replaced, and so that a list that
+					// is already up to date is not
+					// written again.
+					storedCutList, storedCutListReference, found, err := rc.readLookupResultForUpdate(ctx, cutTagKeyHash)
+					if err != nil {
+						return err
+					}
+					if found {
+						if cutKeys := storedCutList.Message.GetDeepCutKeys(); cutKeys.IsSet() {
+							storedKeyReferences, ok, err := rc.getCachedKeyReferences(ctx, model_core.Nested(storedCutList, cutKeys.GetElements()))
+							if err != nil {
+								return err
+							}
+							if ok && len(storedKeyReferences) == len(cut) && !slices.ContainsFunc(cut, func(ksCut *KeyState[TReference, TMetadata]) bool {
+								_, ok := storedKeyReferences[ksCut.keyReference]
+								return !ok
+							}) {
+								cutListReference = &storedCutListReference
+							}
+						}
+					}
+				}
+			}
+			if cutListReference == nil {
 				cutTagKeyHash, err := rc.getDeepTagKeyHash(ks, model_evaluation_cache_pb.LookupTagKeyData_SubsequentLookup_DEEP_CUT, stopSet, nil)
 				if err != nil {
 					return err
