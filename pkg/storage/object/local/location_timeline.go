@@ -1,6 +1,7 @@
 package local
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -101,16 +102,19 @@ func (lt *locationTimeline) record(location uint64, now time.Time) {
 		}
 	}
 	if len(lt.entries) >= locationTimelineMaximumEntries {
-		// Halve the resolution of the oldest half of the
-		// timeline.
-		half := len(lt.entries) / 2
-		kept := 0
-		for i := 0; i < half; i += 2 {
-			lt.entries[kept] = lt.entries[i]
-			kept++
+		// Keep recent samples for estimating the write rate. In
+		// the older half, remove the sample that leaves the
+		// smallest gap in bytes between its neighbors. Repeatedly
+		// halving this half would eventually leave a single gap
+		// spanning almost the entire ring.
+		remove := 1
+		smallestGap := lt.entries[2].location - lt.entries[0].location
+		for i := 2; i < len(lt.entries)/2; i++ {
+			if gap := lt.entries[i+1].location - lt.entries[i-1].location; gap < smallestGap {
+				remove, smallestGap = i, gap
+			}
 		}
-		kept += copy(lt.entries[kept:], lt.entries[half:])
-		lt.entries = lt.entries[:kept]
+		lt.entries = slices.Delete(lt.entries, remove, remove+1)
 	}
 	lt.entries = append(lt.entries, locationTimelineEntry{
 		location: location,
