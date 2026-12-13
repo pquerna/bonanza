@@ -23149,6 +23149,7 @@ func (b *VisibleTarget_KeyBuilder) Build() protorecord.Built[VisibleTarget_KeyVi
 // VisibleTarget_ValueBuilder constructs message bonanza.model.analysis.VisibleTarget.Value.
 type VisibleTarget_ValueBuilder struct {
 	f1    string
+	f2    protorecord.Built[protorecord.RepeatedMessage[ConstraintView]]
 	state uint8
 }
 
@@ -23158,6 +23159,14 @@ var _ protorecord.PayloadBuilder = (*VisibleTarget_ValueBuilder)(nil)
 func (b *VisibleTarget_ValueBuilder) SetLabel(value string) *VisibleTarget_ValueBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.f1 = value
+	return b
+}
+
+// SetTargetCompatibleWith sets repeated field target_compatible_with. Providing an
+// unset value clears the field.
+func (b *VisibleTarget_ValueBuilder) SetTargetCompatibleWith(value protorecord.Built[protorecord.RepeatedMessage[ConstraintView]]) *VisibleTarget_ValueBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f2 = value
 	return b
 }
 
@@ -23176,18 +23185,30 @@ func (b *VisibleTarget_ValueBuilder) ComputeSize() (uint32, protorecord.PayloadF
 		mask |= 0x4
 		payloadsSize += uint64(len(b.f1))
 	}
+	if b.f2.IsSet() {
+		mask |= 0x8
+		elementsSize, _ := b.f2.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f2.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *VisibleTarget_ValueBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [1]int
-	var layouts [1]protorecord.FieldLayout
+	var sizes [2]int
+	var layouts [2]protorecord.FieldLayout
 	n := 0
 	if !(len(b.f1) == 0) {
 		mask |= 0x4
 		sizes[n] = len(b.f1)
+		n++
+	}
+	if b.f2.IsSet() {
+		mask |= 0x8
+		size, layout := b.f2.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
 		n++
 	}
 	if mask == 0 {
@@ -23196,6 +23217,9 @@ func (b *VisibleTarget_ValueBuilder) AppendTo(dst []byte) []byte {
 	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
 	if mask&0x4 != 0 {
 		dst = append(dst, b.f1...)
+	}
+	if mask&0x8 != 0 {
+		dst = b.f2.AppendTo(dst)
 	}
 	return dst
 }

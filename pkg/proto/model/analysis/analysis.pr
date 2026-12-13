@@ -3276,8 +3276,9 @@ message VisibleTarget {
     string to_label = 2;
 
     // Don't fail if the target is an alias() that contains a select()
-    // expression that does not many any of the conditions. In that case the
-    // resulting label will be set to the empty string.
+    // expression that does not many any of the conditions, or whose
+    // target_compatible_with is not satisfied by the target platform.
+    // In that case the resulting label will be set to the empty string.
     //
     // This may be used to suppress errors in case the provided label
     // was obtained by expanding a target pattern, and any incompatible
@@ -3288,7 +3289,9 @@ message VisibleTarget {
     // Platform constraints and build settings that are currently active.
     //
     // If this reference is not set, the alias is resolved without any
-    // platform constraints and build settings into account.
+    // platform constraints and build settings into account. The
+    // target_compatible_with of aliases is then not checked, but
+    // returned through Value.target_compatible_with.
     bonanza.model.core.DecodableReference configuration_reference = 4
         [(bonanza.model.core.object_type) = bonanza.encoding.protorecord.list.List<bonanza.model.starlark.BuildSettingOverrideList>];
 
@@ -3306,5 +3309,18 @@ message VisibleTarget {
     // empty if the target is a label setting for which no explicit
     // default value is set.
     string label = 1;
+
+    // If configuration_reference is not set, the constraints that the
+    // target platform needs to satisfy for the label to be used, as
+    // specified by the target_compatible_with attributes of the
+    // aliases that were expanded. Constraints are sorted by setting,
+    // and there is at most one constraint per setting. Constraints for
+    // which the value is equal to the default value of the setting
+    // have their value set to the empty string.
+    //
+    // If configuration_reference is set, these constraints have
+    // already been checked against the target platform, and this
+    // field is left empty.
+    repeated Constraint target_compatible_with = 2;
   }
 }

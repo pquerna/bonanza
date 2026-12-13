@@ -242,6 +242,7 @@ go_test(
         "target_providers_test.go",
         "target_test.go",
         "test_suite_tests_test.go",
+        "visible_target_test.go",
     ],
     embed = [":analysis"],
     deps = [
@@ -319,6 +320,7 @@ gomock(
         "TargetIncomingEdgeTransitionEnvironmentForTesting",
         "TargetProvidersEnvironmentForTesting",
         "TestSuiteTestsEnvironmentForTesting",
+        "VisibleTargetEnvironmentForTesting",
     ],
     library = "//pkg/model/analysis",
     mockgen_model_library = "@org_uber_go_mock//mockgen/model",

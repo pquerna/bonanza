@@ -3,6 +3,7 @@ package analysis
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"bonanza.build/pkg/encoding/protorecord"
@@ -187,5 +188,58 @@ func TestEncodeRegisteredToolchains(t *testing.T) {
 				require.Equal(t, util.Must(protorecord.Marshal(expectedToolchains[i].Build())), toolchain.leaf.Raw(), "Toolchain %d of type %#v", i, toolchainType.leaf.GetToolchainType())
 			}
 		}
+	})
+}
+
+func TestMergeConstraints(t *testing.T) {
+	newConstraints := func(settingsAndValues ...string) []*model_analysis_pb.ConstraintBuilder {
+		var constraints []*model_analysis_pb.ConstraintBuilder
+		for c := range slices.Chunk(settingsAndValues, 2) {
+			constraints = append(constraints, (&model_analysis_pb.ConstraintBuilder{}).SetSetting(c[0]).SetValue(c[1]))
+		}
+		return constraints
+	}
+	requireMerged := func(t *testing.T, expected, a, b []*model_analysis_pb.ConstraintBuilder) {
+		merged, ok := mergeConstraints(slices.Values(a), slices.Values(b))
+		require.True(t, ok)
+		require.Equal(t, len(expected), len(merged))
+		for i := range expected {
+			require.Equal(t, expected[i].GetSetting(), merged[i].GetSetting())
+			require.Equal(t, expected[i].GetValue(), merged[i].GetValue())
+		}
+	}
+
+	t.Run("Disjoint", func(t *testing.T) {
+		// Registering a toolchain() through an alias
+		// requires the target platform to satisfy the
+		// constraints of both, sorted by setting.
+		requireMerged(
+			t,
+			newConstraints("@@platforms//cpu:cpu", "@@platforms//cpu:x86_64", "@@platforms//os:os", "@@platforms//os:linux"),
+			newConstraints("@@platforms//os:os", "@@platforms//os:linux"),
+			newConstraints("@@platforms//cpu:cpu", "@@platforms//cpu:x86_64"),
+		)
+	})
+
+	t.Run("Overlapping", func(t *testing.T) {
+		// Constraints that are required by both should only
+		// be reported once, including ones that require the
+		// default value.
+		requireMerged(
+			t,
+			newConstraints("@@platforms//cpu:cpu", "", "@@platforms//os:os", "@@platforms//os:linux"),
+			newConstraints("@@platforms//cpu:cpu", "", "@@platforms//os:os", "@@platforms//os:linux"),
+			newConstraints("@@platforms//cpu:cpu", "", "@@platforms//os:os", "@@platforms//os:linux"),
+		)
+	})
+
+	t.Run("Conflicting", func(t *testing.T) {
+		// No platform can satisfy constraints requiring
+		// different values for the same setting.
+		_, ok := mergeConstraints(
+			slices.Values(newConstraints("@@platforms//os:os", "@@platforms//os:linux")),
+			slices.Values(newConstraints("@@platforms//os:os", "")),
+		)
+		require.False(t, ok)
 	})
 }
