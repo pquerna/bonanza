@@ -6,6 +6,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"iter"
 	"sync"
 	"testing"
@@ -257,6 +258,40 @@ func TestCachingClient(t *testing.T) {
 		}
 	})
 
+	t.Run("IgnoredProperties", func(t *testing.T) {
+		// The stable fingerprint is only used by the scheduler
+		// to keep track of performance characteristics of
+		// actions. It does not affect the result of the action,
+		// so it should not be part of the key.
+		executionsBefore := baseClient.executions
+		for _, stableFingerprint := range [][]byte{
+			[]byte("fingerprint 1"),
+			[]byte("fingerprint 2"),
+		} {
+			var resultReference *model_core.Decodable[object.LocalReference]
+			var errRun error
+			for range client.RunAction(
+				ctx,
+				baseRequest.platformPrivateKey.PublicKey(),
+				&executewithstorage.Action[object.LocalReference]{
+					Reference: baseRequest.actionReference,
+					Encoders:  newEncoders(baseRequest.compress),
+					Type:      baseRequest.actionType,
+				},
+				encryptedaction_pb.Action_AdditionalData_builder{
+					StableFingerprint: stableFingerprint,
+					ExecutionTimeout:  &durationpb.Duration{Seconds: baseRequest.timeoutSeconds},
+				}.Build(),
+				&resultReference,
+				&errRun,
+			) {
+			}
+			require.NoError(t, errRun)
+			require.Equal(t, &cachingClientTestResultReference, resultReference)
+		}
+		require.Equal(t, executionsBefore, baseClient.executions)
+	})
+
 	t.Run("FailuresAreNotCached", func(t *testing.T) {
 		r := baseRequest
 		r.timeoutSeconds = 120
@@ -500,6 +535,63 @@ type cachingClientTestErrorLogger struct {
 
 func (l *cachingClientTestErrorLogger) Log(err error) {
 	l.errors = append(l.errors, err.Error())
+}
+
+func TestTagBackedActionCacheKey(t *testing.T) {
+	// The key of a tag is derived from the properties of the
+	// action that are sent to the worker, and the parameters of the
+	// cache. Changing which fields are part of the key, or how they
+	// are encoded, causes all existing entries to be missed. This
+	// test pins the key that is computed for a fixed action, so
+	// that such changes are made deliberately.
+	ctx := context.Background()
+	storage := &cachingClientTestStorage{
+		objects: map[object.LocalReference]*object.Contents{},
+		tags:    map[[sha256.Size]byte]object.LocalReference{},
+	}
+	keyedEncoder := util.Must(model_encoding.NewEncryptingKeyedBinaryEncoder(bytes.Repeat([]byte{0x43}, 32), nil))
+	cache := executewithstorage.NewTagBackedActionCache[object.LocalReference, model_core.ReferenceMetadata](
+		storage,
+		storage,
+		object.SHA256V1ReferenceFormat,
+		[]byte("signature public key"),
+		model_core.MustBuildRepeatedMessage[model_encoding_pb.BinaryEncoderView, *model_encoding_pb.BinaryEncoderBuilder](),
+		keyedEncoder,
+		model_parser.NewParsedObjectReader(
+			storage,
+			model_parser.NewChainedObjectParser(
+				model_parser.NewEncodedObjectParser[object.LocalReference](keyedEncoder),
+				model_parser.NewProtoObjectParser[object.LocalReference, model_executewithstorage_pb.ActionResultCacheEntryView](),
+			),
+		),
+	)
+	platformPrivateKey, err := ecdh.X25519().NewPrivateKey(bytes.Repeat([]byte{0x01}, 32))
+	require.NoError(t, err)
+	actionReference := util.Must(model_core.NewDecodable(
+		object.MustNewSHA256V1LocalReference("1111111111111111111111111111111111111111111111111111111111111111", 100, 0, 0, 0),
+		[]byte("action params 01"),
+	))
+	require.NoError(t, cache.UpdateActionResult(
+		ctx,
+		platformPrivateKey.PublicKey(),
+		&executewithstorage.Action[object.LocalReference]{
+			Reference: &actionReference,
+			Encoders: model_core.MustBuildRepeatedMessage[model_encoding_pb.BinaryEncoderView](
+				(&model_encoding_pb.BinaryEncoderBuilder{}).SetZstdCompressing((&wellknown.EmptyBuilder{}).Build()),
+			),
+			Type: util.Must(protorecord.NewKey(messagetype_pb.NewType("foo", messagetype_pb.NewMessage("Action")))),
+		},
+		encryptedaction_pb.Action_AdditionalData_builder{
+			StableFingerprint: []byte("fingerprint"),
+			ExecutionTimeout:  &durationpb.Duration{Seconds: 60},
+		}.Build(),
+		&cachingClientTestResultReference,
+	))
+
+	require.Len(t, storage.tags, 1)
+	for keyHash := range storage.tags {
+		require.Equal(t, "6ec342fc0a601fcd4784a3c05d1ffd1e5702142b4230993f30c7a509a62c8180", hex.EncodeToString(keyHash[:]))
+	}
 }
 
 type brokenActionCache struct{}
