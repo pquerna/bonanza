@@ -1,0 +1,194 @@
+package analysis_test
+
+import (
+	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/x509"
+	"iter"
+	"testing"
+	"time"
+
+	"bonanza.build/pkg/encoding/protorecord"
+	"bonanza.build/pkg/encoding/protorecord/wellknown"
+	model_analysis "bonanza.build/pkg/model/analysis"
+	model_core "bonanza.build/pkg/model/core"
+	model_executewithstorage "bonanza.build/pkg/model/executewithstorage"
+	model_parser "bonanza.build/pkg/model/parser"
+	encryptedaction_pb "bonanza.build/pkg/proto/encryptedaction"
+	model_analysis_pb "bonanza.build/pkg/proto/model/analysis"
+	model_command_pb "bonanza.build/pkg/proto/model/command"
+	model_encoding_pb "bonanza.build/pkg/proto/model/encoding"
+	model_filesystem_pb "bonanza.build/pkg/proto/model/filesystem"
+	"bonanza.build/pkg/remoteexecution"
+
+	"github.com/buildbarn/bb-storage/pkg/util"
+	"github.com/stretchr/testify/require"
+
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	"go.uber.org/mock/gomock"
+)
+
+// newTestWorkerResult creates a Result message, as returned by a
+// worker, that has the provided exit code and outputs, and fields that
+// differ between runs set to values that are specific to the worker
+// thread that ran the action.
+func newTestWorkerResult(
+	exitCode int64,
+	outputs model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]],
+	thread string,
+	userTime time.Duration,
+) model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]] {
+	return newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
+		return (&model_command_pb.ResultBuilder{}).
+			SetExitCode(exitCode).
+			SetOutputsReference(attachObject(patcher, outputs).Build()).
+			SetAuxiliaryMetadata(protorecord.BuildRepeatedMessage(
+				wellknown.NewAnyBuilderFromProto(util.Must(anypb.New(durationpb.New(userTime)))).Build(),
+			)).
+			SetWorkerId(protorecord.BuildRepeatedMessage(
+				(&model_command_pb.WorkerIdPropertyBuilder{}).
+					SetKey("thread").
+					SetValue(thread).
+					Build(),
+			)).
+			SetLogTimings(protorecord.BuildRepeatedMessage(
+				(&model_command_pb.LogTimingBuilder{}).
+					SetTotalDelay(wellknown.NewDurationBuilderFromProto(durationpb.New(userTime)).Build()).
+					Build(),
+			))
+	})
+}
+
+func TestComputeRawActionResultValue(t *testing.T) {
+	ctrl, ctx := gomock.WithContext(context.Background(), t)
+	bct := newBaseComputerTester(ctrl)
+
+	platformPrivateKey, err := ecdh.P256().GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	platformPKIXPublicKey, err := x509.MarshalPKIXPublicKey(platformPrivateKey.PublicKey())
+	require.NoError(t, err)
+
+	actionEncodersValue := newBuilderView[model_analysis_pb.ActionEncoders_ValueView](func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) *model_analysis_pb.ActionEncoders_ValueBuilder {
+		return (&model_analysis_pb.ActionEncoders_ValueBuilder{}).
+			SetActionEncoders(protorecord.BuildRepeatedMessage[model_encoding_pb.BinaryEncoderView]())
+	})
+	actionEncoders, err := bct.computer.ComputeActionEncodersObject(actionEncodersValue)
+	require.NoError(t, err)
+
+	command := newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
+		return (&model_command_pb.CommandBuilder{}).SetWorkingDirectory("work")
+	})
+	action := newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
+		return (&model_command_pb.ActionBuilder{}).
+			SetCommandReference(attachObject(patcher, command).Build()).
+			SetInputRootReference((&model_filesystem_pb.DirectoryReferenceBuilder{}).Build())
+	})
+	key := newBuilderView[model_analysis_pb.RawActionResult_KeyView](func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) *model_analysis_pb.RawActionResult_KeyBuilder {
+		return (&model_analysis_pb.RawActionResult_KeyBuilder{}).
+			SetExecuteRequest((&model_analysis_pb.ExecuteRequestBuilder{}).
+				SetPlatformPkixPublicKey(platformPKIXPublicKey).
+				SetActionReference(attachObject(patcher, action).Build()).
+				Build())
+	})
+
+	outputs := newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
+		return (&model_command_pb.OutputsBuilder{}).
+			SetLogs(protorecord.BuildRepeatedMessage(
+				(&model_command_pb.LogBuilder{}).SetName("stdout").Build(),
+			))
+	})
+
+	// computeWithWorkerResult runs ComputeRawActionResultValue(),
+	// letting the action complete with the provided Result.
+	computeWithWorkerResult := func(t *testing.T, workerResult model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]]) model_core.Message[model_analysis_pb.RawActionResult_ValueView, model_core.CreatedObjectTree] {
+		e := NewMockRawActionResultEnvironmentForTesting(ctrl)
+		e.EXPECT().GetActionEncodersValue(eqKey(&model_analysis_pb.ActionEncoders_KeyBuilder{})).
+			Return(actionEncodersValue).AnyTimes()
+		e.EXPECT().GetActionEncodersObject(eqKey(&model_analysis_pb.ActionEncoders_KeyBuilder{})).
+			Return(actionEncoders, true).AnyTimes()
+		capturer := createdObjectTreeCapturer{}
+		e.EXPECT().CaptureCreatedObject(gomock.Any(), gomock.Any()).
+			DoAndReturn(capturer.CaptureCreatedObject).AnyTimes()
+		e.EXPECT().CaptureExistingObject(gomock.Any()).
+			DoAndReturn(capturer.CaptureExistingObject).AnyTimes()
+		e.EXPECT().ReferenceObject(gomock.Any()).
+			DoAndReturn(capturer.ReferenceObject).AnyTimes()
+		e.EXPECT().ReportRawActionResultProgress(gomock.Any()).AnyTimes()
+
+		bct.executionClient.EXPECT().RunAction(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(
+				ctx context.Context,
+				platformECDHPublicKey *ecdh.PublicKey,
+				action *model_executewithstorage.Action[model_core.CreatedObjectTree],
+				actionAdditionalData *encryptedaction_pb.Action_AdditionalData,
+				result **model_core.Decodable[model_core.CreatedObjectTree],
+				errOut *error,
+			) iter.Seq[remoteexecution.ExecutionUpdate[*model_core.Decodable[model_core.CreatedObjectTree]]] {
+				return func(yield func(remoteexecution.ExecutionUpdate[*model_core.Decodable[model_core.CreatedObjectTree]]) bool) {
+					resultReference := model_core.CopyDecodable(workerResult, model_core.CreatedObjectTree(workerResult.Value))
+					*result = &resultReference
+				}
+			})
+
+		value, err := bct.computer.ComputeRawActionResultValue(ctx, key, e)
+		require.NoError(t, err)
+		return model_core.Unpatch(capturer, model_core.BuildPatched(value)).Decay()
+	}
+
+	// readResult returns the Result message that is referenced by a
+	// RawActionResult value.
+	readResult := func(t *testing.T, value model_core.Message[model_analysis_pb.RawActionResult_ValueView, model_core.CreatedObjectTree]) model_core.Message[model_command_pb.ResultView, model_core.CreatedObjectTree] {
+		result, err := model_parser.Dereference(ctx, actionEncoders.Readers.CommandResult, model_core.Nested(value, value.Message.GetResultReference()))
+		require.NoError(t, err)
+		return result
+	}
+
+	t.Run("WorkerMetadataIsNotStored", func(t *testing.T) {
+		// Two runs of the same action that produced the same
+		// outcome, but ran on different worker threads and
+		// consumed different amounts of resources, should yield
+		// the same value. Otherwise everything that depends on
+		// the action would need to be recomputed.
+		value1 := computeWithWorkerResult(t, newTestWorkerResult(0, outputs, "1", time.Second))
+		value2 := computeWithWorkerResult(t, newTestWorkerResult(0, outputs, "2", 2*time.Second))
+
+		require.Equal(t, value1.Message.Raw(), value2.Message.Raw())
+		result1 := readResult(t, value1)
+		result2 := readResult(t, value2)
+		reference1, err := model_core.FlattenDecodableReference(model_core.Nested(value1, value1.Message.GetResultReference()))
+		require.NoError(t, err)
+		reference2, err := model_core.FlattenDecodableReference(model_core.Nested(value2, value2.Message.GetResultReference()))
+		require.NoError(t, err)
+		require.Equal(t, reference1.Value.GetLocalReference(), reference2.Value.GetLocalReference())
+		require.Equal(t, reference1.GetDecodingParameters(), reference2.GetDecodingParameters())
+
+		require.Equal(t, int64(0), result1.Message.GetExitCode())
+		require.Empty(t, result1.Message.GetAuxiliaryMetadata().ToSlice())
+		require.Empty(t, result1.Message.GetWorkerId().ToSlice())
+		require.Empty(t, result1.Message.GetLogTimings().ToSlice())
+		require.Empty(t, result2.Message.GetWorkerId().ToSlice())
+
+		outputsReference, err := model_core.FlattenDecodableReference(model_core.Nested(result1, result1.Message.GetOutputsReference()))
+		require.NoError(t, err)
+		require.Equal(t, outputs.Value.GetLocalReference(), outputsReference.Value.GetLocalReference())
+	})
+
+	t.Run("DifferentOutcome", func(t *testing.T) {
+		// Results that differ in their outcome must remain
+		// distinguishable.
+		value1 := computeWithWorkerResult(t, newTestWorkerResult(0, outputs, "1", time.Second))
+		value2 := computeWithWorkerResult(t, newTestWorkerResult(1, outputs, "1", time.Second))
+
+		reference1, err := model_core.FlattenDecodableReference(model_core.Nested(value1, value1.Message.GetResultReference()))
+		require.NoError(t, err)
+		reference2, err := model_core.FlattenDecodableReference(model_core.Nested(value2, value2.Message.GetResultReference()))
+		require.NoError(t, err)
+		require.NotEqual(t, reference1.Value.GetLocalReference(), reference2.Value.GetLocalReference())
+		require.Equal(t, int64(1), readResult(t, value2).Message.GetExitCode())
+	})
+}
+
+var _ model_analysis.RawActionResultEnvironmentForTesting = (*MockRawActionResultEnvironmentForTesting)(nil)

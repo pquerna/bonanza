@@ -40,6 +40,7 @@ type baseComputerTester struct {
 	computer                 model_analysis.Computer[model_core.CreatedObjectTree, model_core.CreatedObjectTree]
 	parsedObjectPoolIngester *model_parser.ParsedObjectPoolIngester[model_core.CreatedObjectTree]
 	filePool                 *MockFilePool
+	executionClient          *MockExecutionClientForTesting
 }
 
 // newBaseComputerTester creates a new instance of BaseComputer that has
@@ -76,6 +77,7 @@ func newBaseComputerTester(ctrl *gomock.Controller) *baseComputerTester {
 		),
 		parsedObjectPoolIngester: parsedObjectPoolIngester,
 		filePool:                 filePool,
+		executionClient:          executionClient,
 	}
 }
 
