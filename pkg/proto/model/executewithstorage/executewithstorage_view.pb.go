@@ -5,9 +5,11 @@ package executewithstorage
 
 import (
 	protorecord "bonanza.build/pkg/encoding/protorecord"
+	wellknown "bonanza.build/pkg/encoding/protorecord/wellknown"
 	messagetype "bonanza.build/pkg/proto/encoding/protorecord/messagetype"
 	core "bonanza.build/pkg/proto/model/core"
 	encoding "bonanza.build/pkg/proto/model/encoding"
+	tag "bonanza.build/pkg/proto/model/tag"
 	object "bonanza.build/pkg/proto/storage/object"
 )
 
@@ -344,6 +346,249 @@ func (v ResultView) HasUnknownFields() bool {
 		switch num {
 		case 1:
 			return core.WeakDecodableReferenceView{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
+}
+
+// ActionResultTagKeyDataView is a read-only view of message bonanza.model.executewithstorage.ActionResultTagKeyData.
+type ActionResultTagKeyDataView struct {
+	protorecord.Message
+}
+
+// FromValidatedRegion creates a view of a message contained in a
+// region of a buffer that has already been validated. It is
+// provided, so that generic code can create views of a given type.
+func (ActionResultTagKeyDataView) FromValidatedRegion(r protorecord.Region) ActionResultTagKeyDataView {
+	return ActionResultTagKeyDataView{Message: r.ValidatedMessage()}
+}
+
+// Type returns the type of message bonanza.model.executewithstorage.ActionResultTagKeyData. It is provided,
+// so that generic code can describe the format of payloads
+// containing views of a given type.
+func (ActionResultTagKeyDataView) Type() protorecord.Built[messagetype.TypeView] {
+	return (&messagetype.TypeBuilder{}).SetPackage("bonanza.model.executewithstorage").SetMessages(protorecord.BuildRepeatedMessage((&messagetype.Type_MessageBuilder{}).SetName("ActionResultTagKeyData").Build())).Build()
+}
+
+// Parse validates the marshaled form of message bonanza.model.executewithstorage.ActionResultTagKeyData
+// contained in a region of a buffer, and returns a view of it. The
+// view refers to the data in the buffer, which must therefore not be
+// modified while the view is in use. As it has a value receiver, it can
+// be called against the zero value of the view.
+//
+// The message may contain up to maximumDepth levels of nested
+// messages. All links contained in the message must have an index
+// below linkTableSize, which is the number of entries in the table
+// that links refer to.
+func (v ActionResultTagKeyDataView) Parse(r protorecord.Region, maximumDepth, linkTableSize int) (ActionResultTagKeyDataView, error) {
+	if err := v.validate(r, maximumDepth, linkTableSize); err != nil {
+		return ActionResultTagKeyDataView{}, err
+	}
+	return ActionResultTagKeyDataView{Message: r.ValidatedMessage()}, nil
+}
+
+// validate validates the marshaled form of message bonanza.model.executewithstorage.ActionResultTagKeyData.
+func (ActionResultTagKeyDataView) validate(r protorecord.Region, maximumDepth, linkTableSize int) error {
+	if err := protorecord.CheckDepth(maximumDepth); err != nil {
+		return err
+	}
+	record, err := protorecord.ParseRecord(r)
+	if err != nil {
+		return err
+	}
+	for num, field := range record.Fields() {
+		switch num {
+		case 1:
+			if err := protorecord.ValidateMessageField[tag.CommonKeyDataView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.executewithstorage.ActionResultTagKeyData", "common_tag_key_data", err)
+			}
+		case 2:
+			if err := protorecord.ValidateFieldElements(field.Region, field.Layout, func(_ int, element protorecord.Region, flagged bool) error {
+				if flagged {
+					return protorecord.ErrLinkFlagMismatch
+				}
+				return nil
+			}); err != nil {
+				return protorecord.FieldError("bonanza.model.executewithstorage.ActionResultTagKeyData", "platform_pkix_public_key", err)
+			}
+		case 3:
+			if err := protorecord.ValidateMessageField[encoding.BinaryEncoderView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.executewithstorage.ActionResultTagKeyData", "action_encoders", err)
+			}
+		case 4:
+			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.executewithstorage.ActionResultTagKeyData", "action_reference", err)
+			}
+		case 5:
+			if err := protorecord.ValidateMessageField[messagetype.TypeView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.executewithstorage.ActionResultTagKeyData", "action_type", err)
+			}
+		case 6:
+			if err := protorecord.ValidateMessageField[wellknown.DurationView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.executewithstorage.ActionResultTagKeyData", "execution_timeout", err)
+			}
+		default:
+			// Unknown fields can only be validated to the extent needed to locate
+			// the links contained in them.
+			if err := protorecord.ValidateLinksOfLayout(field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// GetCommonTagKeyData returns the value of field common_tag_key_data.
+func (v ActionResultTagKeyDataView) GetCommonTagKeyData() tag.CommonKeyDataView {
+	return tag.CommonKeyDataView{Message: protorecord.GetRecordMessage(v.Message, 1)}
+}
+
+// GetPlatformPkixPublicKey returns the value of field platform_pkix_public_key.
+func (v ActionResultTagKeyDataView) GetPlatformPkixPublicKey() []byte {
+	payload, _ := protorecord.GetRecordSingularField(v.Region(), 2)
+	return payload
+}
+
+// GetActionEncoders returns the value of field action_encoders.
+func (v ActionResultTagKeyDataView) GetActionEncoders() protorecord.RepeatedMessage[encoding.BinaryEncoderView] {
+	return protorecord.NewRepeatedMessageFromValidatedField[encoding.BinaryEncoderView](v.Message, 3)
+}
+
+// GetActionReference returns the value of field action_reference.
+func (v ActionResultTagKeyDataView) GetActionReference() core.DecodableReferenceView {
+	return core.DecodableReferenceView{Message: protorecord.GetRecordMessage(v.Message, 4)}
+}
+
+// GetActionType returns the value of field action_type.
+func (v ActionResultTagKeyDataView) GetActionType() messagetype.TypeView {
+	return messagetype.TypeView{Message: protorecord.GetRecordMessage(v.Message, 5)}
+}
+
+// GetExecutionTimeout returns the value of field execution_timeout.
+func (v ActionResultTagKeyDataView) GetExecutionTimeout() wellknown.DurationView {
+	return wellknown.DurationView{Message: protorecord.GetRecordMessage(v.Message, 6)}
+}
+
+// AppendLinkSlots appends the locations of the indices of all links
+// contained in the message.
+func (v ActionResultTagKeyDataView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
+	return protorecord.AppendRecordLinkSlots(dst, v.Region(), offset)
+}
+
+// ContainsLinks returns whether the message contains any links,
+// including those contained in fields that are unknown to the schema.
+func (v ActionResultTagKeyDataView) ContainsLinks() bool {
+	return protorecord.RecordHasLinks(v.Region())
+}
+
+// HasUnknownFields returns whether the message contains fields that
+// are unknown to the schema, either directly or in messages nested in
+// it.
+func (v ActionResultTagKeyDataView) HasUnknownFields() bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0xfc, 0xf4, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 1:
+			return tag.CommonKeyDataView{Message: element}.HasUnknownFields()
+		case 3:
+			return encoding.BinaryEncoderView{Message: element}.HasUnknownFields()
+		case 4:
+			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
+		case 5:
+			return messagetype.TypeView{Message: element}.HasUnknownFields()
+		case 6:
+			return wellknown.DurationView{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
+}
+
+// ActionResultCacheEntryView is a read-only view of message bonanza.model.executewithstorage.ActionResultCacheEntry.
+type ActionResultCacheEntryView struct {
+	protorecord.Message
+}
+
+// FromValidatedRegion creates a view of a message contained in a
+// region of a buffer that has already been validated. It is
+// provided, so that generic code can create views of a given type.
+func (ActionResultCacheEntryView) FromValidatedRegion(r protorecord.Region) ActionResultCacheEntryView {
+	return ActionResultCacheEntryView{Message: r.ValidatedMessage()}
+}
+
+// Type returns the type of message bonanza.model.executewithstorage.ActionResultCacheEntry. It is provided,
+// so that generic code can describe the format of payloads
+// containing views of a given type.
+func (ActionResultCacheEntryView) Type() protorecord.Built[messagetype.TypeView] {
+	return (&messagetype.TypeBuilder{}).SetPackage("bonanza.model.executewithstorage").SetMessages(protorecord.BuildRepeatedMessage((&messagetype.Type_MessageBuilder{}).SetName("ActionResultCacheEntry").Build())).Build()
+}
+
+// Parse validates the marshaled form of message bonanza.model.executewithstorage.ActionResultCacheEntry
+// contained in a region of a buffer, and returns a view of it. The
+// view refers to the data in the buffer, which must therefore not be
+// modified while the view is in use. As it has a value receiver, it can
+// be called against the zero value of the view.
+//
+// The message may contain up to maximumDepth levels of nested
+// messages. All links contained in the message must have an index
+// below linkTableSize, which is the number of entries in the table
+// that links refer to.
+func (v ActionResultCacheEntryView) Parse(r protorecord.Region, maximumDepth, linkTableSize int) (ActionResultCacheEntryView, error) {
+	if err := v.validate(r, maximumDepth, linkTableSize); err != nil {
+		return ActionResultCacheEntryView{}, err
+	}
+	return ActionResultCacheEntryView{Message: r.ValidatedMessage()}, nil
+}
+
+// validate validates the marshaled form of message bonanza.model.executewithstorage.ActionResultCacheEntry.
+func (ActionResultCacheEntryView) validate(r protorecord.Region, maximumDepth, linkTableSize int) error {
+	if err := protorecord.CheckDepth(maximumDepth); err != nil {
+		return err
+	}
+	record, err := protorecord.ParseRecord(r)
+	if err != nil {
+		return err
+	}
+	for num, field := range record.Fields() {
+		switch num {
+		case 1:
+			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.executewithstorage.ActionResultCacheEntry", "result_reference", err)
+			}
+		default:
+			// Unknown fields can only be validated to the extent needed to locate
+			// the links contained in them.
+			if err := protorecord.ValidateLinksOfLayout(field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// GetResultReference returns the value of field result_reference.
+func (v ActionResultCacheEntryView) GetResultReference() core.DecodableReferenceView {
+	return core.DecodableReferenceView{Message: protorecord.GetRecordMessage(v.Message, 1)}
+}
+
+// AppendLinkSlots appends the locations of the indices of all links
+// contained in the message.
+func (v ActionResultCacheEntryView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
+	return protorecord.AppendRecordLinkSlots(dst, v.Region(), offset)
+}
+
+// ContainsLinks returns whether the message contains any links,
+// including those contained in fields that are unknown to the schema.
+func (v ActionResultCacheEntryView) ContainsLinks() bool {
+	return protorecord.RecordHasLinks(v.Region())
+}
+
+// HasUnknownFields returns whether the message contains fields that
+// are unknown to the schema, either directly or in messages nested in
+// it.
+func (v ActionResultCacheEntryView) HasUnknownFields() bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x4, 0x4, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 1:
+			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
 		}
 		return false
 	})

@@ -205,3 +205,6 @@ npm.npm_translate_lock(
     pnpm_lock = "//:pnpm-lock.yaml",
 )
 use_repo(npm, "build_bonanza_npm")
+
+# Local self-host setup only.
+register_execution_platforms("//tools/selfhost:demo_worker")

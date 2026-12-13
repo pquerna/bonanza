@@ -123,7 +123,7 @@ func main() {
 
 			previousExecutionStatsStore = model_tag.NewStorageBackedMutableProtoStore[initialsizeclass.PreviousExecutionStats, *initialsizeclass.PreviousExecutionStats, model_initialsizeclass_pb.PreviousExecutionStatsView](
 				tag_namespacemapping.NewNamespaceAddingResolver(
-					tag_grpc.NewResolver(tag_pb.NewResolverClient(grpcClient) /* leaseValidationContextSource = */, nil),
+					tag_grpc.NewResolver(tag_pb.NewResolverClient(grpcClient) /* leaseValidationContextSource = */, nil /* verifySignatures = */, true),
 					namespace,
 				),
 				tagSignaturePrivateKey,

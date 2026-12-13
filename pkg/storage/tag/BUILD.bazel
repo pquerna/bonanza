@@ -3,7 +3,10 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "tag",
     srcs = [
+        "cache_control.go",
         "key.go",
+        "operation_stream_server.go",
+        "prototype_verification.go",
         "resolver.go",
         "resolver_server.go",
         "signed_value.go",
@@ -15,9 +18,11 @@ go_library(
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/crypto",
+        "//pkg/proto/storage/object",
         "//pkg/proto/storage/tag",
         "//pkg/storage/object",
         "@com_github_buildbarn_bb_storage//pkg/util",
+        "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//proto",
@@ -28,13 +33,23 @@ go_library(
 
 go_test(
     name = "tag_test",
-    srcs = ["resolver_server_test.go"],
+    srcs = [
+        "operation_stream_server_internal_test.go",
+        "resolver_server_test.go",
+        "updater_server_test.go",
+    ],
+    embed = [":tag"],
     deps = [
-        ":tag",
+        "//pkg/crypto",
         "//pkg/proto/storage/object",
         "//pkg/proto/storage/tag",
+        "//pkg/storage/object",
+        "@com_github_buildbarn_bb_storage//pkg/clock",
         "@com_github_buildbarn_bb_storage//pkg/testutil",
+        "@com_github_buildbarn_bb_storage//pkg/util",
+        "@com_github_stretchr_testify//require",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//types/known/timestamppb",
     ],
 )

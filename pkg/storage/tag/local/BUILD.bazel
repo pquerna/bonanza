@@ -28,6 +28,7 @@ go_library(
 go_test(
     name = "local_test",
     srcs = [
+        "block_device_backed_tag_record_array_test.go",
         "filtering_tag_record_array_factory_test.go",
         "store_test.go",
     ],

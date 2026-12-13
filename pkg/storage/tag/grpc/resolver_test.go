@@ -2,6 +2,8 @@ package grpc_test
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
 	"testing"
 	"time"
 
@@ -26,7 +28,7 @@ func TestResolver(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
 	client := NewMockResolverClient(ctrl)
-	updater := grpc.NewResolver(client, nil)
+	updater := grpc.NewResolver(client, nil /* verifySignatures = */, true)
 
 	t.Run("BackendFailure", func(t *testing.T) {
 		// Errors reported by the backend should be propagated.
@@ -340,5 +342,67 @@ func TestResolver(t *testing.T) {
 			signedValue,
 		)
 		require.True(t, complete)
+	})
+}
+
+func TestResolverWithoutVerification(t *testing.T) {
+	// Storage frontends may be configured not to verify the
+	// signatures of values returned by storage shards. Values must
+	// then be returned as is, but still be well formed.
+	ctrl, ctx := gomock.WithContext(context.Background(), t)
+
+	client := NewMockResolverClient(ctrl)
+	resolver := grpc.NewResolver(client, nil /* verifySignatures = */, false)
+
+	publicKey, privateKey, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	key := tag.Key{
+		SignaturePublicKey: *(*[ed25519.PublicKeySize]byte)(publicKey),
+		Hash:               sha256.Sum256([]byte("key")),
+	}
+	value := tag.Value{
+		Reference: object.MustNewSHA256V1LocalReference("185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969", 100, 0, 0, 0),
+		Timestamp: time.Unix(1000, 0).UTC(),
+	}
+	signedValue, err := value.Sign(privateKey, key.Hash)
+	require.NoError(t, err)
+	signedValue.Signature[0] ^= 1
+	namespace := util.Must(object.NewNamespace(object_pb.Namespace_builder{
+		InstanceName:    "hello/world",
+		ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
+	}.Build()))
+
+	t.Run("InvalidSignature", func(t *testing.T) {
+		client.EXPECT().ResolveTag(ctx, gomock.Any()).Return(tag_pb.ResolveTagResponse_builder{
+			SignedValue: signedValue.ToProto(),
+			Complete:    true,
+		}.Build(), nil)
+
+		resolvedValue, complete, err := resolver.ResolveTag(ctx, namespace, key, nil)
+		require.NoError(t, err)
+		require.Equal(t, signedValue, resolvedValue)
+		require.True(t, complete)
+	})
+
+	t.Run("MalformedSignature", func(t *testing.T) {
+		client.EXPECT().ResolveTag(ctx, gomock.Any()).Return(tag_pb.ResolveTagResponse_builder{
+			SignedValue: tag_pb.SignedValue_builder{
+				Value:     value.ToProto(),
+				Signature: []byte{1, 2, 3},
+			}.Build(),
+			Complete: true,
+		}.Build(), nil)
+
+		_, _, err := resolver.ResolveTag(ctx, namespace, key, nil)
+		testutil.RequireEqualStatus(t, status.Error(codes.Internal, "Received invalid signed value from server: Signature is 3 bytes in size, while 64 bytes were expected"), err)
+	})
+
+	t.Run("MissingSignedValue", func(t *testing.T) {
+		client.EXPECT().ResolveTag(ctx, gomock.Any()).Return(tag_pb.ResolveTagResponse_builder{
+			Complete: true,
+		}.Build(), nil)
+
+		_, _, err := resolver.ResolveTag(ctx, namespace, key, nil)
+		testutil.RequireEqualStatus(t, status.Error(codes.Internal, "Received invalid signed value from server: No signed value provided"), err)
 	})
 }

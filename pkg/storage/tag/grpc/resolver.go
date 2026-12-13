@@ -18,6 +18,7 @@ import (
 type resolver struct {
 	client                       tag_pb.ResolverClient
 	leaseValidationContextSource object.LeaseValidationContextSource
+	verifySignatures             bool
 }
 
 // NewResolver creates a tag resolver that forwards all requests to
@@ -27,10 +28,16 @@ type resolver struct {
 // all requests. This should only be done by storage frontends, as it
 // allows storage shards to validate leases of objects against the
 // watermark of the cluster they are part of.
-func NewResolver(client tag_pb.ResolverClient, leaseValidationContextSource object.LeaseValidationContextSource) tag.Resolver[object.Namespace] {
+//
+// If verifySignatures is false, signatures of values returned by the
+// server are not verified. This may only be done by storage frontends
+// that trust their storage shards, and whose clients verify the
+// signatures of all values they consume.
+func NewResolver(client tag_pb.ResolverClient, leaseValidationContextSource object.LeaseValidationContextSource, verifySignatures bool) tag.Resolver[object.Namespace] {
 	return &resolver{
 		client:                       client,
 		leaseValidationContextSource: leaseValidationContextSource,
+		verifySignatures:             verifySignatures,
 	}
 }
 
@@ -63,7 +70,12 @@ func (d *resolver) ResolveTag(ctx context.Context, namespace object.Namespace, k
 		return badSignedValue, false, err
 	}
 
-	signedValue, err := tag.NewSignedValueFromProto(response.GetSignedValue(), namespace.ReferenceFormat, key)
+	var signedValue tag.SignedValue
+	if d.verifySignatures {
+		signedValue, err = tag.NewSignedValueFromProto(response.GetSignedValue(), namespace.ReferenceFormat, key)
+	} else {
+		signedValue, err = tag.NewSignedValueFromProtoWithoutVerification(response.GetSignedValue(), namespace.ReferenceFormat)
+	}
 	if err != nil {
 		var badSignedValue tag.SignedValue
 		return badSignedValue, false, util.StatusWrapWithCode(err, codes.Internal, "Received invalid signed value from server")

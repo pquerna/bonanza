@@ -34,7 +34,6 @@ var ErrMissingDependency = errors.New("missing dependency")
 type Computer[TReference any, TMetadata model_core.ReferenceMetadata] interface {
 	ComputeValue(ctx context.Context, key model_core.TopLevelMessage[model_core_pb.TopLevelAnyView, TReference], e Environment[TReference, TMetadata]) (model_core.PatchedMessage[protorecord.Built[protorecord.Message], TMetadata], error)
 	ComputeObject(keyTypeName string, value model_core.TopLevelMessage[[]byte, TReference]) (any, error)
-	IsLookup(keyTypeName string) bool
 }
 
 // ComputerForTesting is used to generate mocks that are used by

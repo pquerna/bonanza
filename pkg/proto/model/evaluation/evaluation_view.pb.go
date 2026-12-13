@@ -636,6 +636,10 @@ func (ActionView) validate(r protorecord.Region, maximumDepth, linkTableSize int
 			if err := protorecord.ValidateMessageField[chunking.ParametersView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.Action", "chunking_parameters", err)
 			}
+		case 4:
+			if err := protorecord.ValidateMessageField[FanOutView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.Action", "fan_out", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -662,6 +666,11 @@ func (v ActionView) GetChunkingParameters() chunking.ParametersView {
 	return chunking.ParametersView{Message: protorecord.GetRecordMessage(v.Message, 3)}
 }
 
+// GetFanOut returns the value of field fan_out.
+func (v ActionView) GetFanOut() FanOutView {
+	return FanOutView{Message: protorecord.GetRecordMessage(v.Message, 4)}
+}
+
 // AppendLinkSlots appends the locations of the indices of all links
 // contained in the message.
 func (v ActionView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
@@ -678,7 +687,7 @@ func (v ActionView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v ActionView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x1c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x3c, 0x3c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
@@ -686,6 +695,214 @@ func (v ActionView) HasUnknownFields() bool {
 			return btree.NodeView[core.AnyView, wellknown.EmptyView]{Message: element}.HasUnknownFields()
 		case 3:
 			return chunking.ParametersView{Message: element}.HasUnknownFields()
+		case 4:
+			return FanOutView{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
+}
+
+// FanOutView is a read-only view of message bonanza.model.evaluation.FanOut.
+type FanOutView struct {
+	protorecord.Message
+}
+
+// FromValidatedRegion creates a view of a message contained in a
+// region of a buffer that has already been validated. It is
+// provided, so that generic code can create views of a given type.
+func (FanOutView) FromValidatedRegion(r protorecord.Region) FanOutView {
+	return FanOutView{Message: r.ValidatedMessage()}
+}
+
+// Type returns the type of message bonanza.model.evaluation.FanOut. It is provided,
+// so that generic code can describe the format of payloads
+// containing views of a given type.
+func (FanOutView) Type() protorecord.Built[messagetype.TypeView] {
+	return (&messagetype.TypeBuilder{}).SetPackage("bonanza.model.evaluation").SetMessages(protorecord.BuildRepeatedMessage((&messagetype.Type_MessageBuilder{}).SetName("FanOut").Build())).Build()
+}
+
+// Parse validates the marshaled form of message bonanza.model.evaluation.FanOut
+// contained in a region of a buffer, and returns a view of it. The
+// view refers to the data in the buffer, which must therefore not be
+// modified while the view is in use. As it has a value receiver, it can
+// be called against the zero value of the view.
+//
+// The message may contain up to maximumDepth levels of nested
+// messages. All links contained in the message must have an index
+// below linkTableSize, which is the number of entries in the table
+// that links refer to.
+func (v FanOutView) Parse(r protorecord.Region, maximumDepth, linkTableSize int) (FanOutView, error) {
+	if err := v.validate(r, maximumDepth, linkTableSize); err != nil {
+		return FanOutView{}, err
+	}
+	return FanOutView{Message: r.ValidatedMessage()}, nil
+}
+
+// validate validates the marshaled form of message bonanza.model.evaluation.FanOut.
+func (FanOutView) validate(r protorecord.Region, maximumDepth, linkTableSize int) error {
+	if err := protorecord.CheckDepth(maximumDepth); err != nil {
+		return err
+	}
+	record, err := protorecord.ParseRecord(r)
+	if err != nil {
+		return err
+	}
+	for num, field := range record.Fields() {
+		switch num {
+		case 1:
+			if err := protorecord.ValidateMessageField[FanOut_FailedKeyView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.FanOut", "failed_keys", err)
+			}
+		case 2:
+			if err := protorecord.ValidateMessageField[core.AnyView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.FanOut", "local_keys", err)
+			}
+		default:
+			// Unknown fields can only be validated to the extent needed to locate
+			// the links contained in them.
+			if err := protorecord.ValidateLinksOfLayout(field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// GetFailedKeys returns the value of field failed_keys.
+func (v FanOutView) GetFailedKeys() protorecord.RepeatedMessage[FanOut_FailedKeyView] {
+	return protorecord.NewRepeatedMessageFromValidatedField[FanOut_FailedKeyView](v.Message, 1)
+}
+
+// GetLocalKeys returns the value of field local_keys.
+func (v FanOutView) GetLocalKeys() protorecord.RepeatedMessage[core.AnyView] {
+	return protorecord.NewRepeatedMessageFromValidatedField[core.AnyView](v.Message, 2)
+}
+
+// AppendLinkSlots appends the locations of the indices of all links
+// contained in the message.
+func (v FanOutView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
+	return protorecord.AppendRecordLinkSlots(dst, v.Region(), offset)
+}
+
+// ContainsLinks returns whether the message contains any links,
+// including those contained in fields that are unknown to the schema.
+func (v FanOutView) ContainsLinks() bool {
+	return protorecord.RecordHasLinks(v.Region())
+}
+
+// HasUnknownFields returns whether the message contains fields that
+// are unknown to the schema, either directly or in messages nested in
+// it.
+func (v FanOutView) HasUnknownFields() bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0xc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 1:
+			return FanOut_FailedKeyView{Message: element}.HasUnknownFields()
+		case 2:
+			return core.AnyView{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
+}
+
+// FanOut_FailedKeyView is a read-only view of message bonanza.model.evaluation.FanOut.FailedKey.
+type FanOut_FailedKeyView struct {
+	protorecord.Message
+}
+
+// FromValidatedRegion creates a view of a message contained in a
+// region of a buffer that has already been validated. It is
+// provided, so that generic code can create views of a given type.
+func (FanOut_FailedKeyView) FromValidatedRegion(r protorecord.Region) FanOut_FailedKeyView {
+	return FanOut_FailedKeyView{Message: r.ValidatedMessage()}
+}
+
+// Type returns the type of message bonanza.model.evaluation.FanOut.FailedKey. It is provided,
+// so that generic code can describe the format of payloads
+// containing views of a given type.
+func (FanOut_FailedKeyView) Type() protorecord.Built[messagetype.TypeView] {
+	return (&messagetype.TypeBuilder{}).SetPackage("bonanza.model.evaluation").SetMessages(protorecord.BuildRepeatedMessage((&messagetype.Type_MessageBuilder{}).SetName("FanOut").Build(), (&messagetype.Type_MessageBuilder{}).SetName("FailedKey").Build())).Build()
+}
+
+// Parse validates the marshaled form of message bonanza.model.evaluation.FanOut.FailedKey
+// contained in a region of a buffer, and returns a view of it. The
+// view refers to the data in the buffer, which must therefore not be
+// modified while the view is in use. As it has a value receiver, it can
+// be called against the zero value of the view.
+//
+// The message may contain up to maximumDepth levels of nested
+// messages. All links contained in the message must have an index
+// below linkTableSize, which is the number of entries in the table
+// that links refer to.
+func (v FanOut_FailedKeyView) Parse(r protorecord.Region, maximumDepth, linkTableSize int) (FanOut_FailedKeyView, error) {
+	if err := v.validate(r, maximumDepth, linkTableSize); err != nil {
+		return FanOut_FailedKeyView{}, err
+	}
+	return FanOut_FailedKeyView{Message: r.ValidatedMessage()}, nil
+}
+
+// validate validates the marshaled form of message bonanza.model.evaluation.FanOut.FailedKey.
+func (FanOut_FailedKeyView) validate(r protorecord.Region, maximumDepth, linkTableSize int) error {
+	if err := protorecord.CheckDepth(maximumDepth); err != nil {
+		return err
+	}
+	record, err := protorecord.ParseRecord(r)
+	if err != nil {
+		return err
+	}
+	for num, field := range record.Fields() {
+		switch num {
+		case 1:
+			if err := protorecord.ValidateMessageField[core.AnyView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.FanOut.FailedKey", "key", err)
+			}
+		case 2:
+			if err := protorecord.ValidateMessageField[Result_FailureView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.FanOut.FailedKey", "failure", err)
+			}
+		default:
+			// Unknown fields can only be validated to the extent needed to locate
+			// the links contained in them.
+			if err := protorecord.ValidateLinksOfLayout(field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// GetKey returns the value of field key.
+func (v FanOut_FailedKeyView) GetKey() core.AnyView {
+	return core.AnyView{Message: protorecord.GetRecordMessage(v.Message, 1)}
+}
+
+// GetFailure returns the value of field failure.
+func (v FanOut_FailedKeyView) GetFailure() Result_FailureView {
+	return Result_FailureView{Message: protorecord.GetRecordMessage(v.Message, 2)}
+}
+
+// AppendLinkSlots appends the locations of the indices of all links
+// contained in the message.
+func (v FanOut_FailedKeyView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
+	return protorecord.AppendRecordLinkSlots(dst, v.Region(), offset)
+}
+
+// ContainsLinks returns whether the message contains any links,
+// including those contained in fields that are unknown to the schema.
+func (v FanOut_FailedKeyView) ContainsLinks() bool {
+	return protorecord.RecordHasLinks(v.Region())
+}
+
+// HasUnknownFields returns whether the message contains fields that
+// are unknown to the schema, either directly or in messages nested in
+// it.
+func (v FanOut_FailedKeyView) HasUnknownFields() bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0xc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 1:
+			return core.AnyView{Message: element}.HasUnknownFields()
+		case 2:
+			return Result_FailureView{Message: element}.HasUnknownFields()
 		}
 		return false
 	})
@@ -1077,6 +1294,10 @@ func (ResultView) validate(r protorecord.Region, maximumDepth, linkTableSize int
 			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.Result", "outcomes_reference", err)
 			}
+		case 3:
+			if err := protorecord.ValidateMessageField[Result_NeededKeyView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.Result", "needed_keys", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -1098,6 +1319,11 @@ func (v ResultView) GetOutcomesReference() core.DecodableReferenceView {
 	return core.DecodableReferenceView{Message: protorecord.GetRecordMessage(v.Message, 2)}
 }
 
+// GetNeededKeys returns the value of field needed_keys.
+func (v ResultView) GetNeededKeys() protorecord.RepeatedMessage[Result_NeededKeyView] {
+	return protorecord.NewRepeatedMessageFromValidatedField[Result_NeededKeyView](v.Message, 3)
+}
+
 // AppendLinkSlots appends the locations of the indices of all links
 // contained in the message.
 func (v ResultView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
@@ -1114,12 +1340,14 @@ func (v ResultView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v ResultView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0xc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x1c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return Result_FailureView{Message: element}.HasUnknownFields()
 		case 2:
 			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
+		case 3:
+			return Result_NeededKeyView{Message: element}.HasUnknownFields()
 		}
 		return false
 	})
@@ -1223,6 +1451,113 @@ func (v Result_FailureView) HasUnknownFields() bool {
 			return core.AnyView{Message: element}.HasUnknownFields()
 		case 2:
 			return wellknown.StatusView{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
+}
+
+// Result_NeededKeyView is a read-only view of message bonanza.model.evaluation.Result.NeededKey.
+type Result_NeededKeyView struct {
+	protorecord.Message
+}
+
+// FromValidatedRegion creates a view of a message contained in a
+// region of a buffer that has already been validated. It is
+// provided, so that generic code can create views of a given type.
+func (Result_NeededKeyView) FromValidatedRegion(r protorecord.Region) Result_NeededKeyView {
+	return Result_NeededKeyView{Message: r.ValidatedMessage()}
+}
+
+// Type returns the type of message bonanza.model.evaluation.Result.NeededKey. It is provided,
+// so that generic code can describe the format of payloads
+// containing views of a given type.
+func (Result_NeededKeyView) Type() protorecord.Built[messagetype.TypeView] {
+	return (&messagetype.TypeBuilder{}).SetPackage("bonanza.model.evaluation").SetMessages(protorecord.BuildRepeatedMessage((&messagetype.Type_MessageBuilder{}).SetName("Result").Build(), (&messagetype.Type_MessageBuilder{}).SetName("NeededKey").Build())).Build()
+}
+
+// Parse validates the marshaled form of message bonanza.model.evaluation.Result.NeededKey
+// contained in a region of a buffer, and returns a view of it. The
+// view refers to the data in the buffer, which must therefore not be
+// modified while the view is in use. As it has a value receiver, it can
+// be called against the zero value of the view.
+//
+// The message may contain up to maximumDepth levels of nested
+// messages. All links contained in the message must have an index
+// below linkTableSize, which is the number of entries in the table
+// that links refer to.
+func (v Result_NeededKeyView) Parse(r protorecord.Region, maximumDepth, linkTableSize int) (Result_NeededKeyView, error) {
+	if err := v.validate(r, maximumDepth, linkTableSize); err != nil {
+		return Result_NeededKeyView{}, err
+	}
+	return Result_NeededKeyView{Message: r.ValidatedMessage()}, nil
+}
+
+// validate validates the marshaled form of message bonanza.model.evaluation.Result.NeededKey.
+func (Result_NeededKeyView) validate(r protorecord.Region, maximumDepth, linkTableSize int) error {
+	if err := protorecord.CheckDepth(maximumDepth); err != nil {
+		return err
+	}
+	record, err := protorecord.ParseRecord(r)
+	if err != nil {
+		return err
+	}
+	for num, field := range record.Fields() {
+		switch num {
+		case 1:
+			if err := protorecord.ValidateMessageField[core.AnyView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.Result.NeededKey", "key", err)
+			}
+		case 2:
+			payload := field.Region.Raw()
+			if err := protorecord.ValidatePackedField(payload, field.Layout, protorecord.PackedWidthInteger, func(value []byte) error {
+				return protorecord.ValidateUint(value, 64)
+			}, func(value []byte) error {
+				return protorecord.ValidatePackedUint(value, 64)
+			}); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.Result.NeededKey", "route_hash", err)
+			}
+		default:
+			// Unknown fields can only be validated to the extent needed to locate
+			// the links contained in them.
+			if err := protorecord.ValidateLinksOfLayout(field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// GetKey returns the value of field key.
+func (v Result_NeededKeyView) GetKey() core.AnyView {
+	return core.AnyView{Message: protorecord.GetRecordMessage(v.Message, 1)}
+}
+
+// GetRouteHash returns the value of field route_hash.
+func (v Result_NeededKeyView) GetRouteHash() uint64 {
+	payload, _ := protorecord.GetRecordSingularField(v.Region(), 2)
+	return uint64(protorecord.DecodeUint(payload))
+}
+
+// AppendLinkSlots appends the locations of the indices of all links
+// contained in the message.
+func (v Result_NeededKeyView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
+	return protorecord.AppendRecordLinkSlots(dst, v.Region(), offset)
+}
+
+// ContainsLinks returns whether the message contains any links,
+// including those contained in fields that are unknown to the schema.
+func (v Result_NeededKeyView) ContainsLinks() bool {
+	return protorecord.RecordHasLinks(v.Region())
+}
+
+// HasUnknownFields returns whether the message contains fields that
+// are unknown to the schema, either directly or in messages nested in
+// it.
+func (v Result_NeededKeyView) HasUnknownFields() bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0x4, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 1:
+			return core.AnyView{Message: element}.HasUnknownFields()
 		}
 		return false
 	})

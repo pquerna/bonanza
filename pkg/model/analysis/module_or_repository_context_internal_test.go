@@ -225,7 +225,7 @@ func (e *repoPlatformTestEnvironment) GetStableInputRootPathObject(key *model_an
 	return e.stableInputRootPath, e.stableInputRootPath != nil
 }
 
-func (e *repoPlatformTestEnvironment) GetActionEncodersObject(key *model_analysis_pb.ActionEncoders_KeyBuilder) (*ActionEncoders[model_core.CreatedObjectTree], bool) {
+func (e *repoPlatformTestEnvironment) GetActionEncodersObject(key *model_analysis_pb.ActionEncoders_KeyBuilder) (*ActionEncoders[model_core.CreatedObjectTree, model_core.CreatedObjectTree], bool) {
 	e.requests = append(e.requests, "ActionEncoders")
 	return nil, false
 }

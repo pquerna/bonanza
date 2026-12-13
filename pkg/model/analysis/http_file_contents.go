@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -115,50 +116,47 @@ func (c *baseComputer[TReference, TMetadata]) ComputeHTTPFileContentsValue(ctx c
 		createdAction,
 		e.ReferenceObject(capturedAction),
 	)
-	var resultReference *model_core.Decodable[TReference]
-	var errExecution error
-	for update := range c.executionClient.RunAction(
-		ctx,
-		fetchPlatformECDHPublicKey,
-		&model_executewithstorage.Action[TReference]{
-			Reference: &actionReference,
-			Encoders:  actionEncodersValue.Message.GetActionEncoders(),
-			Type:      fetchActionObjectType,
+	action := &model_executewithstorage.Action[TReference]{
+		Reference: &actionReference,
+		Encoders:  actionEncodersValue.Message.GetActionEncoders(),
+		Type:      fetchActionObjectType,
 
-			CredentialGrant: credentialGrant,
-		},
-		encryptedaction_pb.Action_AdditionalData_builder{
-			StableFingerprint: stableFingerprint[:],
-			ExecutionTimeout:  &durationpb.Duration{Seconds: 3600},
-		}.Build(),
-		&resultReference,
-		&errExecution,
-	) {
-		// Report the number of bytes downloaded by the fetcher.
-		// The fetcher does not provide an event reference if
-		// the event message is empty.
-		if !update.HasEvent {
-			continue
-		}
-		var event model_fetch_pb.EventView
-		if update.Event != nil {
-			m, err := actionEncoders.Readers.FetchEvent.ReadObject(ctx, *update.Event)
-			if err != nil {
-				return PatchedHTTPFileContentsValue[TMetadata]{}, fmt.Errorf("failed to read execution event: %w", err)
-			}
-			event = m.Message
-		}
-		e.ReportHTTPFileContentsProgress((&model_analysis_pb.HttpFileContents_ProgressBuilder{}).
-			SetDownloaded((&model_evaluation_pb.ProgressCounterBuilder{}).
-				SetCurrent(event.GetDownloadedSizeBytes()).
-				SetTotal(event.GetTotalSizeBytes()).
-				SetUnit(model_evaluation_pb.ProgressCounter_BYTES).Build()))
+		CredentialGrant: credentialGrant,
 	}
-	if errExecution != nil {
-		return PatchedHTTPFileContentsValue[TMetadata]{}, errExecution
+	actionAdditionalData := encryptedaction_pb.Action_AdditionalData_builder{
+		StableFingerprint: stableFingerprint[:],
+		ExecutionTimeout:  &durationpb.Duration{Seconds: 3600},
+	}.Build()
+
+	// Fetches only yield a deterministic result if an integrity is
+	// provided, as the fetcher rejects files whose contents don't
+	// match. Only such fetches may be answered from the action
+	// cache. Failures are reported as part of the result, and are
+	// not cached, as they may be transient.
+	//
+	// Commands also report failures as part of the result, but
+	// these are cached by NewCachingClient(). This is consistent
+	// with the evaluation cache, which already stores
+	// RawActionResult values regardless of their outcome.
+	var resultReference *model_core.Decodable[TReference]
+	useActionCache := c.actionCache != nil && target.GetIntegrity().IsSet()
+	if useActionCache {
+		cachedResultReference, found, err := c.actionCache.GetActionResult(ctx, fetchPlatformECDHPublicKey, action, actionAdditionalData)
+		if err != nil {
+			return PatchedHTTPFileContentsValue[TMetadata]{}, fmt.Errorf("failed to look up cached fetch result: %w", err)
+		}
+		if found && cachedResultReference != nil {
+			resultReference = cachedResultReference
+			// The cached result is already stored.
+			useActionCache = false
+		}
 	}
 	if resultReference == nil {
-		return PatchedHTTPFileContentsValue[TMetadata]{}, errors.New("fetcher did not return a result")
+		var err error
+		resultReference, err = c.runFetch(ctx, fetchPlatformECDHPublicKey, action, actionAdditionalData, actionEncoders, e)
+		if err != nil {
+			return PatchedHTTPFileContentsValue[TMetadata]{}, err
+		}
 	}
 
 	result, err := actionEncoders.Readers.FetchResult.ReadObject(ctx, *resultReference)
@@ -168,6 +166,11 @@ func (c *baseComputer[TReference, TMetadata]) ComputeHTTPFileContentsValue(ctx c
 
 	switch result.Message.WhichOutcome() {
 	case model_fetch_pb.Result_Success_case:
+		if useActionCache {
+			if err := c.actionCache.UpdateActionResult(ctx, fetchPlatformECDHPublicKey, action, actionAdditionalData, resultReference); err != nil {
+				return PatchedHTTPFileContentsValue[TMetadata]{}, fmt.Errorf("failed to store fetch result in cache: %w", err)
+			}
+		}
 		success := model_core.Patch(e, model_core.Nested(result, result.Message.GetSuccess()))
 		return model_core.NewPatchedMessage(
 			(&model_analysis_pb.HttpFileContents_ValueBuilder{}).SetExists(success.Message),
@@ -184,4 +187,53 @@ func (c *baseComputer[TReference, TMetadata]) ComputeHTTPFileContentsValue(ctx c
 	default:
 		return PatchedHTTPFileContentsValue[TMetadata]{}, errors.New("unknown fetch result type")
 	}
+}
+
+// runFetch runs a fetch action on a fetcher, reporting the number of
+// bytes downloaded as progress. It returns a reference to the result.
+func (c *baseComputer[TReference, TMetadata]) runFetch(
+	ctx context.Context,
+	fetchPlatformECDHPublicKey *ecdh.PublicKey,
+	action *model_executewithstorage.Action[TReference],
+	actionAdditionalData *encryptedaction_pb.Action_AdditionalData,
+	actionEncoders *ActionEncoders[TReference, TMetadata],
+	e HTTPFileContentsEnvironment[TReference, TMetadata],
+) (*model_core.Decodable[TReference], error) {
+	var resultReference *model_core.Decodable[TReference]
+	var errExecution error
+	for update := range c.executionClient.RunAction(
+		ctx,
+		fetchPlatformECDHPublicKey,
+		action,
+		actionAdditionalData,
+		&resultReference,
+		&errExecution,
+	) {
+		// Report the number of bytes downloaded by the fetcher.
+		// The fetcher does not provide an event reference if
+		// the event message is empty.
+		if !update.HasEvent {
+			continue
+		}
+		var event model_fetch_pb.EventView
+		if update.Event != nil {
+			m, err := actionEncoders.Readers.FetchEvent.ReadObject(ctx, *update.Event)
+			if err != nil {
+				return nil, fmt.Errorf("failed to read execution event: %w", err)
+			}
+			event = m.Message
+		}
+		e.ReportHTTPFileContentsProgress((&model_analysis_pb.HttpFileContents_ProgressBuilder{}).
+			SetDownloaded((&model_evaluation_pb.ProgressCounterBuilder{}).
+				SetCurrent(event.GetDownloadedSizeBytes()).
+				SetTotal(event.GetTotalSizeBytes()).
+				SetUnit(model_evaluation_pb.ProgressCounter_BYTES).Build()))
+	}
+	if errExecution != nil {
+		return nil, errExecution
+	}
+	if resultReference == nil {
+		return nil, errors.New("fetcher did not return a result")
+	}
+	return resultReference, nil
 }

@@ -8,8 +8,10 @@ package tag
 
 import (
 	object "bonanza.build/pkg/proto/storage/object"
+	status "google.golang.org/genproto/googleapis/rpc/status"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
@@ -594,6 +596,65 @@ func (b0 ResolveTagResponse_builder) Build() *ResolveTagResponse {
 	return m0
 }
 
+type GetStorageStateResponse struct {
+	state               protoimpl.MessageState              `protogen:"opaque.v1"`
+	xxx_hidden_Replicas *[]*GetStorageStateResponse_Replica `protobuf:"bytes,1,rep,name=replicas"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *GetStorageStateResponse) Reset() {
+	*x = GetStorageStateResponse{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetStorageStateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetStorageStateResponse) ProtoMessage() {}
+
+func (x *GetStorageStateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *GetStorageStateResponse) GetReplicas() []*GetStorageStateResponse_Replica {
+	if x != nil {
+		if x.xxx_hidden_Replicas != nil {
+			return *x.xxx_hidden_Replicas
+		}
+	}
+	return nil
+}
+
+func (x *GetStorageStateResponse) SetReplicas(v []*GetStorageStateResponse_Replica) {
+	x.xxx_hidden_Replicas = &v
+}
+
+type GetStorageStateResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Replicas []*GetStorageStateResponse_Replica
+}
+
+func (b0 GetStorageStateResponse_builder) Build() *GetStorageStateResponse {
+	m0 := &GetStorageStateResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Replicas = &b.Replicas
+	return m0
+}
+
 type UpdateTagRequest struct {
 	state                             protoimpl.MessageState         `protogen:"opaque.v1"`
 	xxx_hidden_Namespace              *object.Namespace              `protobuf:"bytes,1,opt,name=namespace"`
@@ -607,7 +668,7 @@ type UpdateTagRequest struct {
 
 func (x *UpdateTagRequest) Reset() {
 	*x = UpdateTagRequest{}
-	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[6]
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -619,7 +680,7 @@ func (x *UpdateTagRequest) String() string {
 func (*UpdateTagRequest) ProtoMessage() {}
 
 func (x *UpdateTagRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[6]
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -754,29 +815,29 @@ func (b0 UpdateTagRequest_builder) Build() *UpdateTagRequest {
 	return m0
 }
 
-type KeyFilter struct {
-	state                protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Bits      []byte                 `protobuf:"bytes,1,opt,name=bits"`
-	xxx_hidden_HashCount uint32                 `protobuf:"varint,2,opt,name=hash_count,json=hashCount"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+type ResolveTagsRequest struct {
+	state                             protoimpl.MessageState           `protogen:"opaque.v1"`
+	xxx_hidden_LeaseValidationContext *object.LeaseValidationContext   `protobuf:"bytes,1,opt,name=lease_validation_context,json=leaseValidationContext"`
+	xxx_hidden_Operations             *[]*ResolveTagsRequest_Operation `protobuf:"bytes,2,rep,name=operations"`
+	unknownFields                     protoimpl.UnknownFields
+	sizeCache                         protoimpl.SizeCache
 }
 
-func (x *KeyFilter) Reset() {
-	*x = KeyFilter{}
-	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[7]
+func (x *ResolveTagsRequest) Reset() {
+	*x = ResolveTagsRequest{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *KeyFilter) String() string {
+func (x *ResolveTagsRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*KeyFilter) ProtoMessage() {}
+func (*ResolveTagsRequest) ProtoMessage() {}
 
-func (x *KeyFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[7]
+func (x *ResolveTagsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -787,44 +848,939 @@ func (x *KeyFilter) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-func (x *KeyFilter) GetBits() []byte {
+func (x *ResolveTagsRequest) GetLeaseValidationContext() *object.LeaseValidationContext {
 	if x != nil {
-		return x.xxx_hidden_Bits
+		return x.xxx_hidden_LeaseValidationContext
 	}
 	return nil
 }
 
-func (x *KeyFilter) GetHashCount() uint32 {
+func (x *ResolveTagsRequest) GetOperations() []*ResolveTagsRequest_Operation {
 	if x != nil {
-		return x.xxx_hidden_HashCount
+		if x.xxx_hidden_Operations != nil {
+			return *x.xxx_hidden_Operations
+		}
+	}
+	return nil
+}
+
+func (x *ResolveTagsRequest) SetLeaseValidationContext(v *object.LeaseValidationContext) {
+	x.xxx_hidden_LeaseValidationContext = v
+}
+
+func (x *ResolveTagsRequest) SetOperations(v []*ResolveTagsRequest_Operation) {
+	x.xxx_hidden_Operations = &v
+}
+
+func (x *ResolveTagsRequest) HasLeaseValidationContext() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_LeaseValidationContext != nil
+}
+
+func (x *ResolveTagsRequest) ClearLeaseValidationContext() {
+	x.xxx_hidden_LeaseValidationContext = nil
+}
+
+type ResolveTagsRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	LeaseValidationContext *object.LeaseValidationContext
+	Operations             []*ResolveTagsRequest_Operation
+}
+
+func (b0 ResolveTagsRequest_builder) Build() *ResolveTagsRequest {
+	m0 := &ResolveTagsRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_LeaseValidationContext = b.LeaseValidationContext
+	x.xxx_hidden_Operations = &b.Operations
+	return m0
+}
+
+type ResolveTagsResponse struct {
+	state              protoimpl.MessageState         `protogen:"opaque.v1"`
+	xxx_hidden_Results *[]*ResolveTagsResponse_Result `protobuf:"bytes,1,rep,name=results"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ResolveTagsResponse) Reset() {
+	*x = ResolveTagsResponse{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveTagsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveTagsResponse) ProtoMessage() {}
+
+func (x *ResolveTagsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *ResolveTagsResponse) GetResults() []*ResolveTagsResponse_Result {
+	if x != nil {
+		if x.xxx_hidden_Results != nil {
+			return *x.xxx_hidden_Results
+		}
+	}
+	return nil
+}
+
+func (x *ResolveTagsResponse) SetResults(v []*ResolveTagsResponse_Result) {
+	x.xxx_hidden_Results = &v
+}
+
+type ResolveTagsResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Results []*ResolveTagsResponse_Result
+}
+
+func (b0 ResolveTagsResponse_builder) Build() *ResolveTagsResponse {
+	m0 := &ResolveTagsResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Results = &b.Results
+	return m0
+}
+
+type UpdateTagsRequest struct {
+	state                             protoimpl.MessageState          `protogen:"opaque.v1"`
+	xxx_hidden_LeaseValidationContext *object.LeaseValidationContext  `protobuf:"bytes,1,opt,name=lease_validation_context,json=leaseValidationContext"`
+	xxx_hidden_Operations             *[]*UpdateTagsRequest_Operation `protobuf:"bytes,2,rep,name=operations"`
+	unknownFields                     protoimpl.UnknownFields
+	sizeCache                         protoimpl.SizeCache
+}
+
+func (x *UpdateTagsRequest) Reset() {
+	*x = UpdateTagsRequest{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTagsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTagsRequest) ProtoMessage() {}
+
+func (x *UpdateTagsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *UpdateTagsRequest) GetLeaseValidationContext() *object.LeaseValidationContext {
+	if x != nil {
+		return x.xxx_hidden_LeaseValidationContext
+	}
+	return nil
+}
+
+func (x *UpdateTagsRequest) GetOperations() []*UpdateTagsRequest_Operation {
+	if x != nil {
+		if x.xxx_hidden_Operations != nil {
+			return *x.xxx_hidden_Operations
+		}
+	}
+	return nil
+}
+
+func (x *UpdateTagsRequest) SetLeaseValidationContext(v *object.LeaseValidationContext) {
+	x.xxx_hidden_LeaseValidationContext = v
+}
+
+func (x *UpdateTagsRequest) SetOperations(v []*UpdateTagsRequest_Operation) {
+	x.xxx_hidden_Operations = &v
+}
+
+func (x *UpdateTagsRequest) HasLeaseValidationContext() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_LeaseValidationContext != nil
+}
+
+func (x *UpdateTagsRequest) ClearLeaseValidationContext() {
+	x.xxx_hidden_LeaseValidationContext = nil
+}
+
+type UpdateTagsRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	LeaseValidationContext *object.LeaseValidationContext
+	Operations             []*UpdateTagsRequest_Operation
+}
+
+func (b0 UpdateTagsRequest_builder) Build() *UpdateTagsRequest {
+	m0 := &UpdateTagsRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_LeaseValidationContext = b.LeaseValidationContext
+	x.xxx_hidden_Operations = &b.Operations
+	return m0
+}
+
+type UpdateTagsResponse struct {
+	state              protoimpl.MessageState        `protogen:"opaque.v1"`
+	xxx_hidden_Results *[]*UpdateTagsResponse_Result `protobuf:"bytes,1,rep,name=results"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *UpdateTagsResponse) Reset() {
+	*x = UpdateTagsResponse{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTagsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTagsResponse) ProtoMessage() {}
+
+func (x *UpdateTagsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *UpdateTagsResponse) GetResults() []*UpdateTagsResponse_Result {
+	if x != nil {
+		if x.xxx_hidden_Results != nil {
+			return *x.xxx_hidden_Results
+		}
+	}
+	return nil
+}
+
+func (x *UpdateTagsResponse) SetResults(v []*UpdateTagsResponse_Result) {
+	x.xxx_hidden_Results = &v
+}
+
+type UpdateTagsResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Results []*UpdateTagsResponse_Result
+}
+
+func (b0 UpdateTagsResponse_builder) Build() *UpdateTagsResponse {
+	m0 := &UpdateTagsResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Results = &b.Results
+	return m0
+}
+
+type GetStorageStateResponse_Replica struct {
+	state                       protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Watermark        *object.Watermark      `protobuf:"bytes,1,opt,name=watermark"`
+	xxx_hidden_IncarnationsHash []byte                 `protobuf:"bytes,2,opt,name=incarnations_hash,json=incarnationsHash"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
+}
+
+func (x *GetStorageStateResponse_Replica) Reset() {
+	*x = GetStorageStateResponse_Replica{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetStorageStateResponse_Replica) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetStorageStateResponse_Replica) ProtoMessage() {}
+
+func (x *GetStorageStateResponse_Replica) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *GetStorageStateResponse_Replica) GetWatermark() *object.Watermark {
+	if x != nil {
+		return x.xxx_hidden_Watermark
+	}
+	return nil
+}
+
+func (x *GetStorageStateResponse_Replica) GetIncarnationsHash() []byte {
+	if x != nil {
+		return x.xxx_hidden_IncarnationsHash
+	}
+	return nil
+}
+
+func (x *GetStorageStateResponse_Replica) SetWatermark(v *object.Watermark) {
+	x.xxx_hidden_Watermark = v
+}
+
+func (x *GetStorageStateResponse_Replica) SetIncarnationsHash(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_IncarnationsHash = v
+}
+
+func (x *GetStorageStateResponse_Replica) HasWatermark() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Watermark != nil
+}
+
+func (x *GetStorageStateResponse_Replica) ClearWatermark() {
+	x.xxx_hidden_Watermark = nil
+}
+
+type GetStorageStateResponse_Replica_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Watermark        *object.Watermark
+	IncarnationsHash []byte
+}
+
+func (b0 GetStorageStateResponse_Replica_builder) Build() *GetStorageStateResponse_Replica {
+	m0 := &GetStorageStateResponse_Replica{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Watermark = b.Watermark
+	x.xxx_hidden_IncarnationsHash = b.IncarnationsHash
+	return m0
+}
+
+type ResolveTagsRequest_Operation struct {
+	state                       protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Id               uint64                 `protobuf:"varint,1,opt,name=id"`
+	xxx_hidden_Namespace        *object.Namespace      `protobuf:"bytes,2,opt,name=namespace"`
+	xxx_hidden_Key              *Key                   `protobuf:"bytes,3,opt,name=key"`
+	xxx_hidden_MinimumTimestamp *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=minimum_timestamp,json=minimumTimestamp"`
+	xxx_hidden_Timeout          *durationpb.Duration   `protobuf:"bytes,5,opt,name=timeout"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
+}
+
+func (x *ResolveTagsRequest_Operation) Reset() {
+	*x = ResolveTagsRequest_Operation{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveTagsRequest_Operation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveTagsRequest_Operation) ProtoMessage() {}
+
+func (x *ResolveTagsRequest_Operation) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *ResolveTagsRequest_Operation) GetId() uint64 {
+	if x != nil {
+		return x.xxx_hidden_Id
 	}
 	return 0
 }
 
-func (x *KeyFilter) SetBits(v []byte) {
+func (x *ResolveTagsRequest_Operation) GetNamespace() *object.Namespace {
+	if x != nil {
+		return x.xxx_hidden_Namespace
+	}
+	return nil
+}
+
+func (x *ResolveTagsRequest_Operation) GetKey() *Key {
+	if x != nil {
+		return x.xxx_hidden_Key
+	}
+	return nil
+}
+
+func (x *ResolveTagsRequest_Operation) GetMinimumTimestamp() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_MinimumTimestamp
+	}
+	return nil
+}
+
+func (x *ResolveTagsRequest_Operation) GetTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.xxx_hidden_Timeout
+	}
+	return nil
+}
+
+func (x *ResolveTagsRequest_Operation) SetId(v uint64) {
+	x.xxx_hidden_Id = v
+}
+
+func (x *ResolveTagsRequest_Operation) SetNamespace(v *object.Namespace) {
+	x.xxx_hidden_Namespace = v
+}
+
+func (x *ResolveTagsRequest_Operation) SetKey(v *Key) {
+	x.xxx_hidden_Key = v
+}
+
+func (x *ResolveTagsRequest_Operation) SetMinimumTimestamp(v *timestamppb.Timestamp) {
+	x.xxx_hidden_MinimumTimestamp = v
+}
+
+func (x *ResolveTagsRequest_Operation) SetTimeout(v *durationpb.Duration) {
+	x.xxx_hidden_Timeout = v
+}
+
+func (x *ResolveTagsRequest_Operation) HasNamespace() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Namespace != nil
+}
+
+func (x *ResolveTagsRequest_Operation) HasKey() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Key != nil
+}
+
+func (x *ResolveTagsRequest_Operation) HasMinimumTimestamp() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_MinimumTimestamp != nil
+}
+
+func (x *ResolveTagsRequest_Operation) HasTimeout() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Timeout != nil
+}
+
+func (x *ResolveTagsRequest_Operation) ClearNamespace() {
+	x.xxx_hidden_Namespace = nil
+}
+
+func (x *ResolveTagsRequest_Operation) ClearKey() {
+	x.xxx_hidden_Key = nil
+}
+
+func (x *ResolveTagsRequest_Operation) ClearMinimumTimestamp() {
+	x.xxx_hidden_MinimumTimestamp = nil
+}
+
+func (x *ResolveTagsRequest_Operation) ClearTimeout() {
+	x.xxx_hidden_Timeout = nil
+}
+
+type ResolveTagsRequest_Operation_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id               uint64
+	Namespace        *object.Namespace
+	Key              *Key
+	MinimumTimestamp *timestamppb.Timestamp
+	Timeout          *durationpb.Duration
+}
+
+func (b0 ResolveTagsRequest_Operation_builder) Build() *ResolveTagsRequest_Operation {
+	m0 := &ResolveTagsRequest_Operation{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Id = b.Id
+	x.xxx_hidden_Namespace = b.Namespace
+	x.xxx_hidden_Key = b.Key
+	x.xxx_hidden_MinimumTimestamp = b.MinimumTimestamp
+	x.xxx_hidden_Timeout = b.Timeout
+	return m0
+}
+
+type ResolveTagsResponse_Result struct {
+	state           protoimpl.MessageState            `protogen:"opaque.v1"`
+	xxx_hidden_Id   uint64                            `protobuf:"varint,1,opt,name=id"`
+	xxx_hidden_Type isResolveTagsResponse_Result_Type `protobuf_oneof:"type"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ResolveTagsResponse_Result) Reset() {
+	*x = ResolveTagsResponse_Result{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveTagsResponse_Result) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveTagsResponse_Result) ProtoMessage() {}
+
+func (x *ResolveTagsResponse_Result) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *ResolveTagsResponse_Result) GetId() uint64 {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return 0
+}
+
+func (x *ResolveTagsResponse_Result) GetResolved() *ResolveTagResponse {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Type.(*resolveTagsResponse_Result_Resolved); ok {
+			return x.Resolved
+		}
+	}
+	return nil
+}
+
+func (x *ResolveTagsResponse_Result) GetError() *status.Status {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Type.(*resolveTagsResponse_Result_Error); ok {
+			return x.Error
+		}
+	}
+	return nil
+}
+
+func (x *ResolveTagsResponse_Result) SetId(v uint64) {
+	x.xxx_hidden_Id = v
+}
+
+func (x *ResolveTagsResponse_Result) SetResolved(v *ResolveTagResponse) {
+	if v == nil {
+		x.xxx_hidden_Type = nil
+		return
+	}
+	x.xxx_hidden_Type = &resolveTagsResponse_Result_Resolved{v}
+}
+
+func (x *ResolveTagsResponse_Result) SetError(v *status.Status) {
+	if v == nil {
+		x.xxx_hidden_Type = nil
+		return
+	}
+	x.xxx_hidden_Type = &resolveTagsResponse_Result_Error{v}
+}
+
+func (x *ResolveTagsResponse_Result) HasType() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Type != nil
+}
+
+func (x *ResolveTagsResponse_Result) HasResolved() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Type.(*resolveTagsResponse_Result_Resolved)
+	return ok
+}
+
+func (x *ResolveTagsResponse_Result) HasError() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Type.(*resolveTagsResponse_Result_Error)
+	return ok
+}
+
+func (x *ResolveTagsResponse_Result) ClearType() {
+	x.xxx_hidden_Type = nil
+}
+
+func (x *ResolveTagsResponse_Result) ClearResolved() {
+	if _, ok := x.xxx_hidden_Type.(*resolveTagsResponse_Result_Resolved); ok {
+		x.xxx_hidden_Type = nil
+	}
+}
+
+func (x *ResolveTagsResponse_Result) ClearError() {
+	if _, ok := x.xxx_hidden_Type.(*resolveTagsResponse_Result_Error); ok {
+		x.xxx_hidden_Type = nil
+	}
+}
+
+const ResolveTagsResponse_Result_Type_not_set_case case_ResolveTagsResponse_Result_Type = 0
+const ResolveTagsResponse_Result_Resolved_case case_ResolveTagsResponse_Result_Type = 2
+const ResolveTagsResponse_Result_Error_case case_ResolveTagsResponse_Result_Type = 3
+
+func (x *ResolveTagsResponse_Result) WhichType() case_ResolveTagsResponse_Result_Type {
+	if x == nil {
+		return ResolveTagsResponse_Result_Type_not_set_case
+	}
+	switch x.xxx_hidden_Type.(type) {
+	case *resolveTagsResponse_Result_Resolved:
+		return ResolveTagsResponse_Result_Resolved_case
+	case *resolveTagsResponse_Result_Error:
+		return ResolveTagsResponse_Result_Error_case
+	default:
+		return ResolveTagsResponse_Result_Type_not_set_case
+	}
+}
+
+type ResolveTagsResponse_Result_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id uint64
+	// Fields of oneof xxx_hidden_Type:
+	Resolved *ResolveTagResponse
+	Error    *status.Status
+	// -- end of xxx_hidden_Type
+}
+
+func (b0 ResolveTagsResponse_Result_builder) Build() *ResolveTagsResponse_Result {
+	m0 := &ResolveTagsResponse_Result{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Id = b.Id
+	if b.Resolved != nil {
+		x.xxx_hidden_Type = &resolveTagsResponse_Result_Resolved{b.Resolved}
+	}
+	if b.Error != nil {
+		x.xxx_hidden_Type = &resolveTagsResponse_Result_Error{b.Error}
+	}
+	return m0
+}
+
+type case_ResolveTagsResponse_Result_Type protoreflect.FieldNumber
+
+func (x case_ResolveTagsResponse_Result_Type) String() string {
+	md := file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[14].Descriptor()
+	if x == 0 {
+		return "not set"
+	}
+	return protoimpl.X.MessageFieldStringOf(md, protoreflect.FieldNumber(x))
+}
+
+type isResolveTagsResponse_Result_Type interface {
+	isResolveTagsResponse_Result_Type()
+}
+
+type resolveTagsResponse_Result_Resolved struct {
+	Resolved *ResolveTagResponse `protobuf:"bytes,2,opt,name=resolved,oneof"`
+}
+
+type resolveTagsResponse_Result_Error struct {
+	Error *status.Status `protobuf:"bytes,3,opt,name=error,oneof"`
+}
+
+func (*resolveTagsResponse_Result_Resolved) isResolveTagsResponse_Result_Type() {}
+
+func (*resolveTagsResponse_Result_Error) isResolveTagsResponse_Result_Type() {}
+
+type UpdateTagsRequest_Operation struct {
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Id          uint64                 `protobuf:"varint,1,opt,name=id"`
+	xxx_hidden_Namespace   *object.Namespace      `protobuf:"bytes,2,opt,name=namespace"`
+	xxx_hidden_Key         *Key                   `protobuf:"bytes,3,opt,name=key"`
+	xxx_hidden_SignedValue *SignedValue           `protobuf:"bytes,4,opt,name=signed_value,json=signedValue"`
+	xxx_hidden_Lease       []byte                 `protobuf:"bytes,5,opt,name=lease"`
+	xxx_hidden_Timeout     *durationpb.Duration   `protobuf:"bytes,6,opt,name=timeout"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *UpdateTagsRequest_Operation) Reset() {
+	*x = UpdateTagsRequest_Operation{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTagsRequest_Operation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTagsRequest_Operation) ProtoMessage() {}
+
+func (x *UpdateTagsRequest_Operation) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *UpdateTagsRequest_Operation) GetId() uint64 {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return 0
+}
+
+func (x *UpdateTagsRequest_Operation) GetNamespace() *object.Namespace {
+	if x != nil {
+		return x.xxx_hidden_Namespace
+	}
+	return nil
+}
+
+func (x *UpdateTagsRequest_Operation) GetKey() *Key {
+	if x != nil {
+		return x.xxx_hidden_Key
+	}
+	return nil
+}
+
+func (x *UpdateTagsRequest_Operation) GetSignedValue() *SignedValue {
+	if x != nil {
+		return x.xxx_hidden_SignedValue
+	}
+	return nil
+}
+
+func (x *UpdateTagsRequest_Operation) GetLease() []byte {
+	if x != nil {
+		return x.xxx_hidden_Lease
+	}
+	return nil
+}
+
+func (x *UpdateTagsRequest_Operation) GetTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.xxx_hidden_Timeout
+	}
+	return nil
+}
+
+func (x *UpdateTagsRequest_Operation) SetId(v uint64) {
+	x.xxx_hidden_Id = v
+}
+
+func (x *UpdateTagsRequest_Operation) SetNamespace(v *object.Namespace) {
+	x.xxx_hidden_Namespace = v
+}
+
+func (x *UpdateTagsRequest_Operation) SetKey(v *Key) {
+	x.xxx_hidden_Key = v
+}
+
+func (x *UpdateTagsRequest_Operation) SetSignedValue(v *SignedValue) {
+	x.xxx_hidden_SignedValue = v
+}
+
+func (x *UpdateTagsRequest_Operation) SetLease(v []byte) {
 	if v == nil {
 		v = []byte{}
 	}
-	x.xxx_hidden_Bits = v
+	x.xxx_hidden_Lease = v
 }
 
-func (x *KeyFilter) SetHashCount(v uint32) {
-	x.xxx_hidden_HashCount = v
+func (x *UpdateTagsRequest_Operation) SetTimeout(v *durationpb.Duration) {
+	x.xxx_hidden_Timeout = v
 }
 
-type KeyFilter_builder struct {
+func (x *UpdateTagsRequest_Operation) HasNamespace() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Namespace != nil
+}
+
+func (x *UpdateTagsRequest_Operation) HasKey() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Key != nil
+}
+
+func (x *UpdateTagsRequest_Operation) HasSignedValue() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_SignedValue != nil
+}
+
+func (x *UpdateTagsRequest_Operation) HasTimeout() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Timeout != nil
+}
+
+func (x *UpdateTagsRequest_Operation) ClearNamespace() {
+	x.xxx_hidden_Namespace = nil
+}
+
+func (x *UpdateTagsRequest_Operation) ClearKey() {
+	x.xxx_hidden_Key = nil
+}
+
+func (x *UpdateTagsRequest_Operation) ClearSignedValue() {
+	x.xxx_hidden_SignedValue = nil
+}
+
+func (x *UpdateTagsRequest_Operation) ClearTimeout() {
+	x.xxx_hidden_Timeout = nil
+}
+
+type UpdateTagsRequest_Operation_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Bits      []byte
-	HashCount uint32
+	Id          uint64
+	Namespace   *object.Namespace
+	Key         *Key
+	SignedValue *SignedValue
+	Lease       []byte
+	Timeout     *durationpb.Duration
 }
 
-func (b0 KeyFilter_builder) Build() *KeyFilter {
-	m0 := &KeyFilter{}
+func (b0 UpdateTagsRequest_Operation_builder) Build() *UpdateTagsRequest_Operation {
+	m0 := &UpdateTagsRequest_Operation{}
 	b, x := &b0, m0
 	_, _ = b, x
-	x.xxx_hidden_Bits = b.Bits
-	x.xxx_hidden_HashCount = b.HashCount
+	x.xxx_hidden_Id = b.Id
+	x.xxx_hidden_Namespace = b.Namespace
+	x.xxx_hidden_Key = b.Key
+	x.xxx_hidden_SignedValue = b.SignedValue
+	x.xxx_hidden_Lease = b.Lease
+	x.xxx_hidden_Timeout = b.Timeout
+	return m0
+}
+
+type UpdateTagsResponse_Result struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Id    uint64                 `protobuf:"varint,1,opt,name=id"`
+	xxx_hidden_Error *status.Status         `protobuf:"bytes,2,opt,name=error"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *UpdateTagsResponse_Result) Reset() {
+	*x = UpdateTagsResponse_Result{}
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateTagsResponse_Result) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateTagsResponse_Result) ProtoMessage() {}
+
+func (x *UpdateTagsResponse_Result) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *UpdateTagsResponse_Result) GetId() uint64 {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return 0
+}
+
+func (x *UpdateTagsResponse_Result) GetError() *status.Status {
+	if x != nil {
+		return x.xxx_hidden_Error
+	}
+	return nil
+}
+
+func (x *UpdateTagsResponse_Result) SetId(v uint64) {
+	x.xxx_hidden_Id = v
+}
+
+func (x *UpdateTagsResponse_Result) SetError(v *status.Status) {
+	x.xxx_hidden_Error = v
+}
+
+func (x *UpdateTagsResponse_Result) HasError() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Error != nil
+}
+
+func (x *UpdateTagsResponse_Result) ClearError() {
+	x.xxx_hidden_Error = nil
+}
+
+type UpdateTagsResponse_Result_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id    uint64
+	Error *status.Status
+}
+
+func (b0 UpdateTagsResponse_Result_builder) Build() *UpdateTagsResponse_Result {
+	m0 := &UpdateTagsResponse_Result{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Id = b.Id
+	x.xxx_hidden_Error = b.Error
 	return m0
 }
 
@@ -832,7 +1788,7 @@ var File_bonanza_build_pkg_proto_storage_tag_tag_proto protoreflect.FileDescript
 
 const file_bonanza_build_pkg_proto_storage_tag_tag_proto_rawDesc = "" +
 	"\n" +
-	"-bonanza.build/pkg/proto/storage/tag/tag.proto\x12\x13bonanza.storage.tag\x1a3bonanza.build/pkg/proto/storage/object/object.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"K\n" +
+	"-bonanza.build/pkg/proto/storage/tag/tag.proto\x12\x13bonanza.storage.tag\x1a3bonanza.build/pkg/proto/storage/object/object.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17google/rpc/status.proto\"K\n" +
 	"\x03Key\x120\n" +
 	"\x14signature_public_key\x18\x01 \x01(\fR\x12signaturePublicKey\x12\x12\n" +
 	"\x04hash\x18\x02 \x01(\fR\x04hash\"_\n" +
@@ -853,65 +1809,139 @@ const file_bonanza_build_pkg_proto_storage_tag_tag_proto_rawDesc = "" +
 	"\x18lease_validation_context\x18\x04 \x01(\v2..bonanza.storage.object.LeaseValidationContextR\x16leaseValidationContext\"u\n" +
 	"\x12ResolveTagResponse\x12C\n" +
 	"\fsigned_value\x18\x01 \x01(\v2 .bonanza.storage.tag.SignedValueR\vsignedValue\x12\x1a\n" +
-	"\bcomplete\x18\x02 \x01(\bR\bcomplete\"\xc4\x02\n" +
+	"\bcomplete\x18\x02 \x01(\bR\bcomplete\"\xe4\x01\n" +
+	"\x17GetStorageStateResponse\x12P\n" +
+	"\breplicas\x18\x01 \x03(\v24.bonanza.storage.tag.GetStorageStateResponse.ReplicaR\breplicas\x1aw\n" +
+	"\aReplica\x12?\n" +
+	"\twatermark\x18\x01 \x01(\v2!.bonanza.storage.object.WatermarkR\twatermark\x12+\n" +
+	"\x11incarnations_hash\x18\x02 \x01(\fR\x10incarnationsHash\"\xc4\x02\n" +
 	"\x10UpdateTagRequest\x12?\n" +
 	"\tnamespace\x18\x01 \x01(\v2!.bonanza.storage.object.NamespaceR\tnamespace\x12*\n" +
 	"\x03key\x18\x02 \x01(\v2\x18.bonanza.storage.tag.KeyR\x03key\x12C\n" +
 	"\fsigned_value\x18\x03 \x01(\v2 .bonanza.storage.tag.SignedValueR\vsignedValue\x12\x14\n" +
 	"\x05lease\x18\x04 \x01(\fR\x05lease\x12h\n" +
-	"\x18lease_validation_context\x18\x05 \x01(\v2..bonanza.storage.object.LeaseValidationContextR\x16leaseValidationContext\">\n" +
-	"\tKeyFilter\x12\x12\n" +
-	"\x04bits\x18\x01 \x01(\fR\x04bits\x12\x1d\n" +
+	"\x18lease_validation_context\x18\x05 \x01(\v2..bonanza.storage.object.LeaseValidationContextR\x16leaseValidationContext\"\xda\x03\n" +
+	"\x12ResolveTagsRequest\x12h\n" +
+	"\x18lease_validation_context\x18\x01 \x01(\v2..bonanza.storage.object.LeaseValidationContextR\x16leaseValidationContext\x12Q\n" +
 	"\n" +
-	"hash_count\x18\x02 \x01(\rR\thashCount2\xb1\x01\n" +
+	"operations\x18\x02 \x03(\v21.bonanza.storage.tag.ResolveTagsRequest.OperationR\n" +
+	"operations\x1a\x86\x02\n" +
+	"\tOperation\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12?\n" +
+	"\tnamespace\x18\x02 \x01(\v2!.bonanza.storage.object.NamespaceR\tnamespace\x12*\n" +
+	"\x03key\x18\x03 \x01(\v2\x18.bonanza.storage.tag.KeyR\x03key\x12G\n" +
+	"\x11minimum_timestamp\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x10minimumTimestamp\x123\n" +
+	"\atimeout\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\xf6\x01\n" +
+	"\x13ResolveTagsResponse\x12I\n" +
+	"\aresults\x18\x01 \x03(\v2/.bonanza.storage.tag.ResolveTagsResponse.ResultR\aresults\x1a\x93\x01\n" +
+	"\x06Result\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12E\n" +
+	"\bresolved\x18\x02 \x01(\v2'.bonanza.storage.tag.ResolveTagResponseH\x00R\bresolved\x12*\n" +
+	"\x05error\x18\x03 \x01(\v2\x12.google.rpc.StatusH\x00R\x05errorB\x06\n" +
+	"\x04type\"\xea\x03\n" +
+	"\x11UpdateTagsRequest\x12h\n" +
+	"\x18lease_validation_context\x18\x01 \x01(\v2..bonanza.storage.object.LeaseValidationContextR\x16leaseValidationContext\x12P\n" +
+	"\n" +
+	"operations\x18\x02 \x03(\v20.bonanza.storage.tag.UpdateTagsRequest.OperationR\n" +
+	"operations\x1a\x98\x02\n" +
+	"\tOperation\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12?\n" +
+	"\tnamespace\x18\x02 \x01(\v2!.bonanza.storage.object.NamespaceR\tnamespace\x12*\n" +
+	"\x03key\x18\x03 \x01(\v2\x18.bonanza.storage.tag.KeyR\x03key\x12C\n" +
+	"\fsigned_value\x18\x04 \x01(\v2 .bonanza.storage.tag.SignedValueR\vsignedValue\x12\x14\n" +
+	"\x05lease\x18\x05 \x01(\fR\x05lease\x123\n" +
+	"\atimeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\atimeout\"\xa2\x01\n" +
+	"\x12UpdateTagsResponse\x12H\n" +
+	"\aresults\x18\x01 \x03(\v2..bonanza.storage.tag.UpdateTagsResponse.ResultR\aresults\x1aB\n" +
+	"\x06Result\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12(\n" +
+	"\x05error\x18\x02 \x01(\v2\x12.google.rpc.StatusR\x05error2\xa8\x02\n" +
 	"\bResolver\x12]\n" +
 	"\n" +
-	"ResolveTag\x12&.bonanza.storage.tag.ResolveTagRequest\x1a'.bonanza.storage.tag.ResolveTagResponse\x12F\n" +
-	"\fGetKeyFilter\x12\x16.google.protobuf.Empty\x1a\x1e.bonanza.storage.tag.KeyFilter2U\n" +
+	"ResolveTag\x12&.bonanza.storage.tag.ResolveTagRequest\x1a'.bonanza.storage.tag.ResolveTagResponse\x12W\n" +
+	"\x0fGetStorageState\x12\x16.google.protobuf.Empty\x1a,.bonanza.storage.tag.GetStorageStateResponse\x12d\n" +
+	"\vResolveTags\x12'.bonanza.storage.tag.ResolveTagsRequest\x1a(.bonanza.storage.tag.ResolveTagsResponse(\x010\x012\xb8\x01\n" +
 	"\aUpdater\x12J\n" +
-	"\tUpdateTag\x12%.bonanza.storage.tag.UpdateTagRequest\x1a\x16.google.protobuf.EmptyB*Z#bonanza.build/pkg/proto/storage/tag\x92\x03\x02\b\x02b\beditionsp\xe9\a"
+	"\tUpdateTag\x12%.bonanza.storage.tag.UpdateTagRequest\x1a\x16.google.protobuf.Empty\x12a\n" +
+	"\n" +
+	"UpdateTags\x12&.bonanza.storage.tag.UpdateTagsRequest\x1a'.bonanza.storage.tag.UpdateTagsResponse(\x010\x01B*Z#bonanza.build/pkg/proto/storage/tag\x92\x03\x02\b\x02b\beditionsp\xe9\a"
 
-var file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_bonanza_build_pkg_proto_storage_tag_tag_proto_goTypes = []any{
-	(*Key)(nil),                           // 0: bonanza.storage.tag.Key
-	(*Value)(nil),                         // 1: bonanza.storage.tag.Value
-	(*SignedValue)(nil),                   // 2: bonanza.storage.tag.SignedValue
-	(*ValueSigningInput)(nil),             // 3: bonanza.storage.tag.ValueSigningInput
-	(*ResolveTagRequest)(nil),             // 4: bonanza.storage.tag.ResolveTagRequest
-	(*ResolveTagResponse)(nil),            // 5: bonanza.storage.tag.ResolveTagResponse
-	(*UpdateTagRequest)(nil),              // 6: bonanza.storage.tag.UpdateTagRequest
-	(*KeyFilter)(nil),                     // 7: bonanza.storage.tag.KeyFilter
-	(*timestamppb.Timestamp)(nil),         // 8: google.protobuf.Timestamp
-	(object.ReferenceFormat_Value)(0),     // 9: bonanza.storage.object.ReferenceFormat.Value
-	(*object.Namespace)(nil),              // 10: bonanza.storage.object.Namespace
-	(*object.LeaseValidationContext)(nil), // 11: bonanza.storage.object.LeaseValidationContext
-	(*emptypb.Empty)(nil),                 // 12: google.protobuf.Empty
+	(*Key)(nil),                             // 0: bonanza.storage.tag.Key
+	(*Value)(nil),                           // 1: bonanza.storage.tag.Value
+	(*SignedValue)(nil),                     // 2: bonanza.storage.tag.SignedValue
+	(*ValueSigningInput)(nil),               // 3: bonanza.storage.tag.ValueSigningInput
+	(*ResolveTagRequest)(nil),               // 4: bonanza.storage.tag.ResolveTagRequest
+	(*ResolveTagResponse)(nil),              // 5: bonanza.storage.tag.ResolveTagResponse
+	(*GetStorageStateResponse)(nil),         // 6: bonanza.storage.tag.GetStorageStateResponse
+	(*UpdateTagRequest)(nil),                // 7: bonanza.storage.tag.UpdateTagRequest
+	(*ResolveTagsRequest)(nil),              // 8: bonanza.storage.tag.ResolveTagsRequest
+	(*ResolveTagsResponse)(nil),             // 9: bonanza.storage.tag.ResolveTagsResponse
+	(*UpdateTagsRequest)(nil),               // 10: bonanza.storage.tag.UpdateTagsRequest
+	(*UpdateTagsResponse)(nil),              // 11: bonanza.storage.tag.UpdateTagsResponse
+	(*GetStorageStateResponse_Replica)(nil), // 12: bonanza.storage.tag.GetStorageStateResponse.Replica
+	(*ResolveTagsRequest_Operation)(nil),    // 13: bonanza.storage.tag.ResolveTagsRequest.Operation
+	(*ResolveTagsResponse_Result)(nil),      // 14: bonanza.storage.tag.ResolveTagsResponse.Result
+	(*UpdateTagsRequest_Operation)(nil),     // 15: bonanza.storage.tag.UpdateTagsRequest.Operation
+	(*UpdateTagsResponse_Result)(nil),       // 16: bonanza.storage.tag.UpdateTagsResponse.Result
+	(*timestamppb.Timestamp)(nil),           // 17: google.protobuf.Timestamp
+	(object.ReferenceFormat_Value)(0),       // 18: bonanza.storage.object.ReferenceFormat.Value
+	(*object.Namespace)(nil),                // 19: bonanza.storage.object.Namespace
+	(*object.LeaseValidationContext)(nil),   // 20: bonanza.storage.object.LeaseValidationContext
+	(*object.Watermark)(nil),                // 21: bonanza.storage.object.Watermark
+	(*durationpb.Duration)(nil),             // 22: google.protobuf.Duration
+	(*status.Status)(nil),                   // 23: google.rpc.Status
+	(*emptypb.Empty)(nil),                   // 24: google.protobuf.Empty
 }
 var file_bonanza_build_pkg_proto_storage_tag_tag_proto_depIdxs = []int32{
-	8,  // 0: bonanza.storage.tag.Value.timestamp:type_name -> google.protobuf.Timestamp
+	17, // 0: bonanza.storage.tag.Value.timestamp:type_name -> google.protobuf.Timestamp
 	1,  // 1: bonanza.storage.tag.SignedValue.value:type_name -> bonanza.storage.tag.Value
-	9,  // 2: bonanza.storage.tag.ValueSigningInput.reference_format:type_name -> bonanza.storage.object.ReferenceFormat.Value
+	18, // 2: bonanza.storage.tag.ValueSigningInput.reference_format:type_name -> bonanza.storage.object.ReferenceFormat.Value
 	1,  // 3: bonanza.storage.tag.ValueSigningInput.value:type_name -> bonanza.storage.tag.Value
-	10, // 4: bonanza.storage.tag.ResolveTagRequest.namespace:type_name -> bonanza.storage.object.Namespace
+	19, // 4: bonanza.storage.tag.ResolveTagRequest.namespace:type_name -> bonanza.storage.object.Namespace
 	0,  // 5: bonanza.storage.tag.ResolveTagRequest.key:type_name -> bonanza.storage.tag.Key
-	8,  // 6: bonanza.storage.tag.ResolveTagRequest.minimum_timestamp:type_name -> google.protobuf.Timestamp
-	11, // 7: bonanza.storage.tag.ResolveTagRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
+	17, // 6: bonanza.storage.tag.ResolveTagRequest.minimum_timestamp:type_name -> google.protobuf.Timestamp
+	20, // 7: bonanza.storage.tag.ResolveTagRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
 	2,  // 8: bonanza.storage.tag.ResolveTagResponse.signed_value:type_name -> bonanza.storage.tag.SignedValue
-	10, // 9: bonanza.storage.tag.UpdateTagRequest.namespace:type_name -> bonanza.storage.object.Namespace
-	0,  // 10: bonanza.storage.tag.UpdateTagRequest.key:type_name -> bonanza.storage.tag.Key
-	2,  // 11: bonanza.storage.tag.UpdateTagRequest.signed_value:type_name -> bonanza.storage.tag.SignedValue
-	11, // 12: bonanza.storage.tag.UpdateTagRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
-	4,  // 13: bonanza.storage.tag.Resolver.ResolveTag:input_type -> bonanza.storage.tag.ResolveTagRequest
-	12, // 14: bonanza.storage.tag.Resolver.GetKeyFilter:input_type -> google.protobuf.Empty
-	6,  // 15: bonanza.storage.tag.Updater.UpdateTag:input_type -> bonanza.storage.tag.UpdateTagRequest
-	5,  // 16: bonanza.storage.tag.Resolver.ResolveTag:output_type -> bonanza.storage.tag.ResolveTagResponse
-	7,  // 17: bonanza.storage.tag.Resolver.GetKeyFilter:output_type -> bonanza.storage.tag.KeyFilter
-	12, // 18: bonanza.storage.tag.Updater.UpdateTag:output_type -> google.protobuf.Empty
-	16, // [16:19] is the sub-list for method output_type
-	13, // [13:16] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	12, // 9: bonanza.storage.tag.GetStorageStateResponse.replicas:type_name -> bonanza.storage.tag.GetStorageStateResponse.Replica
+	19, // 10: bonanza.storage.tag.UpdateTagRequest.namespace:type_name -> bonanza.storage.object.Namespace
+	0,  // 11: bonanza.storage.tag.UpdateTagRequest.key:type_name -> bonanza.storage.tag.Key
+	2,  // 12: bonanza.storage.tag.UpdateTagRequest.signed_value:type_name -> bonanza.storage.tag.SignedValue
+	20, // 13: bonanza.storage.tag.UpdateTagRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
+	20, // 14: bonanza.storage.tag.ResolveTagsRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
+	13, // 15: bonanza.storage.tag.ResolveTagsRequest.operations:type_name -> bonanza.storage.tag.ResolveTagsRequest.Operation
+	14, // 16: bonanza.storage.tag.ResolveTagsResponse.results:type_name -> bonanza.storage.tag.ResolveTagsResponse.Result
+	20, // 17: bonanza.storage.tag.UpdateTagsRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
+	15, // 18: bonanza.storage.tag.UpdateTagsRequest.operations:type_name -> bonanza.storage.tag.UpdateTagsRequest.Operation
+	16, // 19: bonanza.storage.tag.UpdateTagsResponse.results:type_name -> bonanza.storage.tag.UpdateTagsResponse.Result
+	21, // 20: bonanza.storage.tag.GetStorageStateResponse.Replica.watermark:type_name -> bonanza.storage.object.Watermark
+	19, // 21: bonanza.storage.tag.ResolveTagsRequest.Operation.namespace:type_name -> bonanza.storage.object.Namespace
+	0,  // 22: bonanza.storage.tag.ResolveTagsRequest.Operation.key:type_name -> bonanza.storage.tag.Key
+	17, // 23: bonanza.storage.tag.ResolveTagsRequest.Operation.minimum_timestamp:type_name -> google.protobuf.Timestamp
+	22, // 24: bonanza.storage.tag.ResolveTagsRequest.Operation.timeout:type_name -> google.protobuf.Duration
+	5,  // 25: bonanza.storage.tag.ResolveTagsResponse.Result.resolved:type_name -> bonanza.storage.tag.ResolveTagResponse
+	23, // 26: bonanza.storage.tag.ResolveTagsResponse.Result.error:type_name -> google.rpc.Status
+	19, // 27: bonanza.storage.tag.UpdateTagsRequest.Operation.namespace:type_name -> bonanza.storage.object.Namespace
+	0,  // 28: bonanza.storage.tag.UpdateTagsRequest.Operation.key:type_name -> bonanza.storage.tag.Key
+	2,  // 29: bonanza.storage.tag.UpdateTagsRequest.Operation.signed_value:type_name -> bonanza.storage.tag.SignedValue
+	22, // 30: bonanza.storage.tag.UpdateTagsRequest.Operation.timeout:type_name -> google.protobuf.Duration
+	23, // 31: bonanza.storage.tag.UpdateTagsResponse.Result.error:type_name -> google.rpc.Status
+	4,  // 32: bonanza.storage.tag.Resolver.ResolveTag:input_type -> bonanza.storage.tag.ResolveTagRequest
+	24, // 33: bonanza.storage.tag.Resolver.GetStorageState:input_type -> google.protobuf.Empty
+	8,  // 34: bonanza.storage.tag.Resolver.ResolveTags:input_type -> bonanza.storage.tag.ResolveTagsRequest
+	7,  // 35: bonanza.storage.tag.Updater.UpdateTag:input_type -> bonanza.storage.tag.UpdateTagRequest
+	10, // 36: bonanza.storage.tag.Updater.UpdateTags:input_type -> bonanza.storage.tag.UpdateTagsRequest
+	5,  // 37: bonanza.storage.tag.Resolver.ResolveTag:output_type -> bonanza.storage.tag.ResolveTagResponse
+	6,  // 38: bonanza.storage.tag.Resolver.GetStorageState:output_type -> bonanza.storage.tag.GetStorageStateResponse
+	9,  // 39: bonanza.storage.tag.Resolver.ResolveTags:output_type -> bonanza.storage.tag.ResolveTagsResponse
+	24, // 40: bonanza.storage.tag.Updater.UpdateTag:output_type -> google.protobuf.Empty
+	11, // 41: bonanza.storage.tag.Updater.UpdateTags:output_type -> bonanza.storage.tag.UpdateTagsResponse
+	37, // [37:42] is the sub-list for method output_type
+	32, // [32:37] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_bonanza_build_pkg_proto_storage_tag_tag_proto_init() }
@@ -919,13 +1949,17 @@ func file_bonanza_build_pkg_proto_storage_tag_tag_proto_init() {
 	if File_bonanza_build_pkg_proto_storage_tag_tag_proto != nil {
 		return
 	}
+	file_bonanza_build_pkg_proto_storage_tag_tag_proto_msgTypes[14].OneofWrappers = []any{
+		(*resolveTagsResponse_Result_Resolved)(nil),
+		(*resolveTagsResponse_Result_Error)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_bonanza_build_pkg_proto_storage_tag_tag_proto_rawDesc), len(file_bonanza_build_pkg_proto_storage_tag_tag_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

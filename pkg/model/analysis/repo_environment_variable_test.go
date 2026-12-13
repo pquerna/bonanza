@@ -40,8 +40,8 @@ func TestRepoEnvironmentVariable(t *testing.T) {
 		}
 		return (&model_command_pb.EnvironmentVariableListBuilder{}).
 			SetParent((&model_command_pb.EnvironmentVariableList_ParentBuilder{}).
-				SetReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
-					return (&list_pb.ListBuilder[model_command_pb.EnvironmentVariableListView]{}).SetElements(protorecord.BuildAll[model_command_pb.EnvironmentVariableListView](children))
+				SetReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[list_pb.ListView[model_command_pb.EnvironmentVariableListView]] {
+					return (&list_pb.ListBuilder[model_command_pb.EnvironmentVariableListView]{}).SetElements(protorecord.BuildAll[model_command_pb.EnvironmentVariableListView](children)).Build()
 				})).Build()).
 				SetSummary((&model_command_pb.EnvironmentVariableListSummaryBuilder{}).SetFirstName(environmentVariables[0].GetName()).Build()).Build())
 	}

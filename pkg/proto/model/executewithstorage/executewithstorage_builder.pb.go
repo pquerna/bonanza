@@ -5,9 +5,11 @@ package executewithstorage
 
 import (
 	protorecord "bonanza.build/pkg/encoding/protorecord"
+	wellknown "bonanza.build/pkg/encoding/protorecord/wellknown"
 	messagetype "bonanza.build/pkg/proto/encoding/protorecord/messagetype"
 	core "bonanza.build/pkg/proto/model/core"
 	encoding "bonanza.build/pkg/proto/model/encoding"
+	tag "bonanza.build/pkg/proto/model/tag"
 	object "bonanza.build/pkg/proto/storage/object"
 )
 
@@ -353,4 +355,282 @@ func (b *ResultBuilder) Build() protorecord.Built[ResultView] {
 	}
 	b.state |= 0x1
 	return protorecord.BuildPayload[ResultView](b)
+}
+
+// ActionResultTagKeyDataBuilder constructs message bonanza.model.executewithstorage.ActionResultTagKeyData.
+type ActionResultTagKeyDataBuilder struct {
+	f1    protorecord.Built[tag.CommonKeyDataView]
+	f2    []byte
+	f3    protorecord.Built[protorecord.RepeatedMessage[encoding.BinaryEncoderView]]
+	f4    protorecord.Built[core.DecodableReferenceView]
+	f5    protorecord.Built[messagetype.TypeView]
+	f6    protorecord.Built[wellknown.DurationView]
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*ActionResultTagKeyDataBuilder)(nil)
+
+// SetCommonTagKeyData sets field common_tag_key_data. Providing an unset value clears the field.
+func (b *ActionResultTagKeyDataBuilder) SetCommonTagKeyData(value protorecord.Built[tag.CommonKeyDataView]) *ActionResultTagKeyDataBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// SetPlatformPkixPublicKey sets field platform_pkix_public_key.
+func (b *ActionResultTagKeyDataBuilder) SetPlatformPkixPublicKey(value []byte) *ActionResultTagKeyDataBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f2 = value
+	return b
+}
+
+// SetActionEncoders sets repeated field action_encoders. Providing an
+// unset value clears the field.
+func (b *ActionResultTagKeyDataBuilder) SetActionEncoders(value protorecord.Built[protorecord.RepeatedMessage[encoding.BinaryEncoderView]]) *ActionResultTagKeyDataBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f3 = value
+	return b
+}
+
+// SetActionReference sets field action_reference. Providing an unset value clears the field.
+func (b *ActionResultTagKeyDataBuilder) SetActionReference(value protorecord.Built[core.DecodableReferenceView]) *ActionResultTagKeyDataBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f4 = value
+	return b
+}
+
+// SetActionType sets field action_type. Providing an unset value clears the field.
+func (b *ActionResultTagKeyDataBuilder) SetActionType(value protorecord.Built[messagetype.TypeView]) *ActionResultTagKeyDataBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f5 = value
+	return b
+}
+
+// SetExecutionTimeout sets field execution_timeout. Providing an unset value clears the field.
+func (b *ActionResultTagKeyDataBuilder) SetExecutionTimeout(value protorecord.Built[wellknown.DurationView]) *ActionResultTagKeyDataBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f6 = value
+	return b
+}
+
+// HasCommonTagKeyData returns whether field common_tag_key_data is set.
+func (b *ActionResultTagKeyDataBuilder) HasCommonTagKeyData() bool {
+	return b.f1.IsSet()
+}
+
+// GetPlatformPkixPublicKey returns the value of field platform_pkix_public_key.
+func (b *ActionResultTagKeyDataBuilder) GetPlatformPkixPublicKey() []byte {
+	return b.f2
+}
+
+// HasActionReference returns whether field action_reference is set.
+func (b *ActionResultTagKeyDataBuilder) HasActionReference() bool {
+	return b.f4.IsSet()
+}
+
+// HasActionType returns whether field action_type is set.
+func (b *ActionResultTagKeyDataBuilder) HasActionType() bool {
+	return b.f5.IsSet()
+}
+
+// HasExecutionTimeout returns whether field execution_timeout is set.
+func (b *ActionResultTagKeyDataBuilder) HasExecutionTimeout() bool {
+	return b.f6.IsSet()
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *ActionResultTagKeyDataBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if b.f1.IsSet() {
+		mask |= 0x4
+		payloadsSize += uint64(b.f1.SizeBytes())
+		flags |= b.f1.Flags()
+	}
+	if !(len(b.f2) == 0) {
+		mask |= 0x8
+		payloadsSize += uint64(len(b.f2))
+	}
+	if b.f3.IsSet() {
+		mask |= 0x10
+		elementsSize, _ := b.f3.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f3.Flags()
+	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		payloadsSize += uint64(b.f4.SizeBytes())
+		flags |= b.f4.Flags()
+	}
+	if b.f5.IsSet() {
+		mask |= 0x40
+		payloadsSize += uint64(b.f5.SizeBytes())
+		flags |= b.f5.Flags()
+	}
+	if b.f6.IsSet() {
+		mask |= 0x80
+		payloadsSize += uint64(b.f6.SizeBytes())
+		flags |= b.f6.Flags()
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *ActionResultTagKeyDataBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [6]int
+	var layouts [6]protorecord.FieldLayout
+	n := 0
+	if b.f1.IsSet() {
+		mask |= 0x4
+		sizes[n] = int(b.f1.SizeBytes())
+		if b.f1.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if !(len(b.f2) == 0) {
+		mask |= 0x8
+		sizes[n] = len(b.f2)
+		n++
+	}
+	if b.f3.IsSet() {
+		mask |= 0x10
+		size, layout := b.f3.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		sizes[n] = int(b.f4.SizeBytes())
+		if b.f4.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if b.f5.IsSet() {
+		mask |= 0x40
+		sizes[n] = int(b.f5.SizeBytes())
+		if b.f5.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if b.f6.IsSet() {
+		mask |= 0x80
+		sizes[n] = int(b.f6.SizeBytes())
+		if b.f6.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = b.f1.AppendTo(dst)
+	}
+	if mask&0x8 != 0 {
+		dst = append(dst, b.f2...)
+	}
+	if mask&0x10 != 0 {
+		dst = b.f3.AppendTo(dst)
+	}
+	if mask&0x20 != 0 {
+		dst = b.f4.AppendTo(dst)
+	}
+	if mask&0x40 != 0 {
+		dst = b.f5.AppendTo(dst)
+	}
+	if mask&0x80 != 0 {
+		dst = b.f6.AppendTo(dst)
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *ActionResultTagKeyDataBuilder) Build() protorecord.Built[ActionResultTagKeyDataView] {
+	if b == nil {
+		return protorecord.Built[ActionResultTagKeyDataView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[ActionResultTagKeyDataView](b)
+}
+
+// ActionResultCacheEntryBuilder constructs message bonanza.model.executewithstorage.ActionResultCacheEntry.
+type ActionResultCacheEntryBuilder struct {
+	f1    protorecord.Built[core.DecodableReferenceView]
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*ActionResultCacheEntryBuilder)(nil)
+
+// SetResultReference sets field result_reference. Providing an unset value clears the field.
+func (b *ActionResultCacheEntryBuilder) SetResultReference(value protorecord.Built[core.DecodableReferenceView]) *ActionResultCacheEntryBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// HasResultReference returns whether field result_reference is set.
+func (b *ActionResultCacheEntryBuilder) HasResultReference() bool {
+	return b.f1.IsSet()
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *ActionResultCacheEntryBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if b.f1.IsSet() {
+		mask |= 0x4
+		payloadsSize += uint64(b.f1.SizeBytes())
+		flags |= b.f1.Flags()
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *ActionResultCacheEntryBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [1]int
+	var layouts [1]protorecord.FieldLayout
+	n := 0
+	if b.f1.IsSet() {
+		mask |= 0x4
+		sizes[n] = int(b.f1.SizeBytes())
+		if b.f1.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = b.f1.AppendTo(dst)
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *ActionResultCacheEntryBuilder) Build() protorecord.Built[ActionResultCacheEntryView] {
+	if b == nil {
+		return protorecord.Built[ActionResultCacheEntryView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[ActionResultCacheEntryView](b)
 }

@@ -15,7 +15,7 @@ source "${RUNFILES_DIR:-/dev/null}/$f" 2>/dev/null || \
 set -eu
 
 export STATE_PATH="${HOME}/bonanza_demo"
-rm -rf "${STATE_PATH}/bonanza_builder_filepool" "${STATE_PATH}/bonanza_worker_filepool"
+rm -rf "${STATE_PATH}"/bonanza_builder_filepool* "${STATE_PATH}/bonanza_worker_filepool"
 umount "${STATE_PATH}/bonanza_worker_mount" || true
 mkdir -p "${STATE_PATH}/bonanza_worker_mount" || true
 
@@ -33,10 +33,12 @@ export HOSTNAME=$(hostname)
 
 # Helper through which commands obtain credentials from bonanza_worker.
 export CREDENTIAL_HELPER_PATH="$(rlocation build_bonanza/cmd/bonanza_credential_helper/bonanza_credential_helper_/bonanza_credential_helper)"
+# PoC F3: set to 1 to enable the builder's tag resolution cache.
+export BONANZA_PROTO_F3="${BONANZA_PROTO_F3:-0}"
 
 # Launch processes that should be killed last.
 set -m
-for replica in a b; do
+for replica in a; do  # LOCAL SELF-BUILD SETUP: replica B disabled
   for shard in 0 1 2 3; do
     mkdir -p "${STATE_PATH}/bonanza_storage_shard_${replica}${shard}/persistent_state"
     REPLICA="${replica}" SHARD="${shard}" \
@@ -58,9 +60,15 @@ done
 
 # Launch processes that should be killed first.
 set +m
-"$(rlocation build_bonanza/cmd/bonanza_builder/bonanza_builder_/bonanza_builder)" \
-    "$(rlocation build_bonanza/deployments/demo/bonanza_builder.jsonnet)" &
-builder_pid=$!
+# PROTOTYPE: BONANZA_DEMO_BUILDERS sets the number of builders, so that
+# the evaluation of a build can be fanned out across them.
+builder_pids=""
+for builder_index in $(seq 0 $(( ${BONANZA_DEMO_BUILDERS:-1} - 1 ))); do
+  BUILDER_INDEX="${builder_index}" \
+  "$(rlocation build_bonanza/cmd/bonanza_builder/bonanza_builder_/bonanza_builder)" \
+      "$(rlocation build_bonanza/deployments/demo/bonanza_builder.jsonnet)" &
+  builder_pids="${builder_pids} $!"
+done
 "$(rlocation build_bonanza/cmd/bonanza_fetcher/bonanza_fetcher_/bonanza_fetcher)" \
     "$(rlocation build_bonanza/deployments/demo/bonanza_fetcher.jsonnet)" &
 fetcher_pid=$!
@@ -70,6 +78,6 @@ worker_pid=$!
 
 # Install trap handler that first kills the builder, fetcher and worker,
 # and only kills the rest afterwards.
-trap 'trap - EXIT INT TERM; wait ${builder_pid} ${fetcher_pid} ${worker_pid} || true; kill $(jobs -p); wait' EXIT INT TERM
+trap 'trap - EXIT INT TERM; wait ${builder_pids} ${fetcher_pid} ${worker_pid} || true; kill $(jobs -p); wait' EXIT INT TERM
 
 wait

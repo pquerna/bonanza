@@ -149,6 +149,40 @@ message Action {
   // may want to keep these stable, so that results of separate
   // evaluations can be compared.
   bonanza.model.chunking.Parameters chunking_parameters = 3;
+
+  // PROTOTYPE: if set, the action is a task of a build whose
+  // evaluation is fanned out across workers (fanout-design.md §4).
+  // The worker evaluates the requested keys without waiting for other
+  // workers. Units of fan-out that it needs and that have not been
+  // evaluated yet are not evaluated, but returned in
+  // Result.needed_keys, after which the task may be submitted again.
+  //
+  // This field only contains scheduling data. It affects which keys
+  // the worker evaluates, but never what is stored, and it is not
+  // part of any tag key.
+  FanOut fan_out = 4;
+}
+
+// PROTOTYPE: scheduling data of a task of a build whose evaluation is
+// fanned out across workers.
+message FanOut {
+  message FailedKey {
+    // The key of a unit of fan-out that another task failed to
+    // evaluate.
+    bonanza.model.core.Any key = 1;
+
+    // The failure that the other task reported.
+    Result.Failure failure = 2;
+  }
+
+  // Units of fan-out that other tasks failed to evaluate. Keys
+  // depending on them fail as well.
+  repeated FailedKey failed_keys = 1;
+
+  // Units of fan-out that the worker evaluates itself, as opposed to
+  // returning them in Result.needed_keys. This is used to break cycles
+  // between tasks that need each other's keys.
+  repeated bonanza.model.core.Any local_keys = 2;
 }
 
 message Progress {
@@ -233,4 +267,23 @@ message Result {
   // they depend on keys for which overrides are provided).
   bonanza.model.core.DecodableReference outcomes_reference = 2
       [(bonanza.model.core.object_type) = bonanza.encoding.protorecord.list.List<bonanza.model.evaluation.Evaluations>];
+
+  // PROTOTYPE: a unit of fan-out that a task needs, and that has not
+  // been evaluated yet.
+  message NeededKey {
+    // The key of the unit.
+    bonanza.model.core.Any key = 1;
+
+    // A hash that can be used to route the key to a worker. It is
+    // derived from the key's reference.
+    uint64 route_hash = 2;
+  }
+
+  // PROTOTYPE: if the action contained fan_out, the units of fan-out
+  // that need to be evaluated before the requested keys can be
+  // evaluated. If this list is non-empty and no failure is set, some
+  // of the requested keys were not evaluated. Everything that was
+  // evaluated has been stored, so that submitting the action again
+  // after the units have been evaluated only performs lookups.
+  repeated NeededKey needed_keys = 3;
 }

@@ -84,8 +84,8 @@ type repositoryOSAllVariablesTestEnvironment struct {
 // GetActionEncodersObject returns action encoders without any readers,
 // as the environment variables are stored in the value of
 // RepoEnvironmentVariables itself.
-func (*repositoryOSAllVariablesTestEnvironment) GetActionEncodersObject(key *model_analysis_pb.ActionEncoders_KeyBuilder) (*ActionEncoders[model_core.CreatedObjectTree], bool) {
-	return &ActionEncoders[model_core.CreatedObjectTree]{}, true
+func (*repositoryOSAllVariablesTestEnvironment) GetActionEncodersObject(key *model_analysis_pb.ActionEncoders_KeyBuilder) (*ActionEncoders[model_core.CreatedObjectTree, model_core.CreatedObjectTree], bool) {
+	return &ActionEncoders[model_core.CreatedObjectTree, model_core.CreatedObjectTree]{}, true
 }
 
 func (e *repositoryOSAllVariablesTestEnvironment) GetRepoEnvironmentVariablesValue(key *model_analysis_pb.RepoEnvironmentVariables_KeyBuilder) model_core.Message[model_analysis_pb.RepoEnvironmentVariables_ValueView, model_core.CreatedObjectTree] {

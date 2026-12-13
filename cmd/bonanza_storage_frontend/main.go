@@ -90,6 +90,32 @@ func main() {
 	})
 }
 
+// replicaWatermarkPollers contains the watermark pollers of all
+// replicas, so that the state of storage can be reported to clients
+// that cache resolved tags.
+//
+// TODO: This is a global in the prototype, to keep the change small.
+var replicaWatermarkPollers []*object_grpc.WatermarkPoller
+
+// getStorageState returns the watermark and the incarnations hash of
+// each replica.
+func getStorageState(ctx context.Context) (*tag_pb.GetStorageStateResponse, error) {
+	replicas := make([]*tag_pb.GetStorageStateResponse_Replica, 0, len(replicaWatermarkPollers))
+	for _, poller := range replicaWatermarkPollers {
+		watermark, incarnationsHash, err := poller.GetClusterState(ctx)
+		if err != nil {
+			return nil, err
+		}
+		replicas = append(replicas, tag_pb.GetStorageStateResponse_Replica_builder{
+			Watermark:        watermark,
+			IncarnationsHash: incarnationsHash,
+		}.Build())
+	}
+	return tag_pb.GetStorageStateResponse_builder{
+		Replicas: replicas,
+	}.Build(), nil
+}
+
 // serve exposes the provided object and tag stores via gRPC. It is
 // generic with respect to the type of lease, so that it can be used
 // both with a single replica and with mirrored replicas.
@@ -147,7 +173,7 @@ func serve[TLease any](
 			)
 			tag_pb.RegisterResolverServer(
 				s,
-				tag.NewResolverServer(tagResolver, nil, nil),
+				tag.NewResolverServerWithStorageState(tagResolver, nil, getStorageState),
 			)
 
 			// Services for uploading DAGs.
@@ -208,6 +234,7 @@ func createShardsForReplica(grpcClientFactory bb_grpc.ClientFactory, replicaName
 		watermarkPollInterval,
 		util.DefaultErrorLogger,
 	)
+	replicaWatermarkPollers = append(replicaWatermarkPollers, replicaWatermark)
 	dependenciesGroup.Go(func(ctx context.Context, siblingsGroup, dependenciesGroup program.Group) error {
 		replicaWatermark.Run(ctx)
 		return nil
@@ -235,11 +262,12 @@ func createShardsForReplica(grpcClientFactory bb_grpc.ClientFactory, replicaName
 			clock.SystemClock,
 			backend,
 		))
-		var tagResolver tag.Resolver[object.Namespace] = tag_grpc.NewResolver(
+		var tagResolver tag.Resolver[object.Namespace] = tag_grpc.NewStreamingResolver(
 			tag_pb.NewResolverClient(grpcClient),
 			replicaWatermark.GetLeaseValidationContextSource(i),
+			/* verifySignatures = */ tag.GetPrototypeVerificationMode().VerifySignaturesInFrontend(),
 		)
-		var tagUpdater tag.Updater[object.Namespace, []byte] = tag_grpc.NewUpdater(
+		var tagUpdater tag.Updater[object.Namespace, []byte] = tag_grpc.NewStreamingUpdater(
 			tag_pb.NewUpdaterClient(grpcClient),
 			replicaWatermark.GetLeaseValidationContextSource(i),
 		)

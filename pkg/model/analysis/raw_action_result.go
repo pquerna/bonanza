@@ -72,7 +72,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRawActionResultValue(ctx co
 
 	var resultReference *model_core.Decodable[TReference]
 	var errExecution error
-	for update := range c.executionClient.RunAction(
+	for update := range c.commandExecutionClient.RunAction(
 		ctx,
 		platformECDHPublicKey,
 		&model_executewithstorage.Action[TReference]{

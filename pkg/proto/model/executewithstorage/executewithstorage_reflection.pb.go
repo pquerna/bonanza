@@ -5,25 +5,35 @@ package executewithstorage
 
 import (
 	reflection "bonanza.build/pkg/encoding/protorecord/reflection"
+	wellknown "bonanza.build/pkg/encoding/protorecord/wellknown"
 	messagetype "bonanza.build/pkg/proto/encoding/protorecord/messagetype"
 	core "bonanza.build/pkg/proto/model/core"
 	encoding "bonanza.build/pkg/proto/model/encoding"
+	tag "bonanza.build/pkg/proto/model/tag"
 	object "bonanza.build/pkg/proto/storage/object"
 )
 
 const rawExecutewithstorageFileDescriptor = "" +
-	"\x16\x04\x05\x04\x00n\x01\xf0\x01" +
-	"\f\x9e\x00bonanza.model.executewithstorage.Action\n\x00&\x00Z\x00\x8c\x00\xae\x00\xd6\x00" +
-	"\xdc\x01$(,0namespace\x01\r\x04\x01" +
+	"\x16\xe0\b\b\x00\n\x01\x8c\x01\x12\x02\xb6\x03" +
+	"\f\x9e\x00bonanza.model.executewithstorage.Action\x06&Z\x8c" +
+	"\xdc\x01$(,0namespace\x01\r\x05\x01" +
 	"\xfc\x018<@DHactionEncoders\x02\r\x01\x03\x02" +
 	"\xdc\x01<@DHactionReference\x03\r\x02\x02" +
 	"\\(,0actionType\x04\r\x01" +
-	"\x1c<@credentialGrant\x05\v" +
-	"<<@DcredentialHosts\x06\n\x01" +
 	"\f\x98\x00bonanza.model.executewithstorage.Event" +
 	"\xdc\x018<@DeventReference\x01\r\x02\x02" +
 	"\f\x9c\x00bonanza.model.executewithstorage.Result" +
-	"\xdc\x01<@DHresultReference\x01\r\x02\x02bonanza.model.executewithstorage"
+	"\xdc\x01<@DHresultReference\x01\r\x02\x02" +
+	"\f\xde\x00bonanza.model.executewithstorage.ActionResultTagKeyData\n\x00.\x00b\x00" +
+	"\x96\x00\xc8\x00\xea\x00" +
+	"\\@DHcommonTagKeyData\x01\r\x04" +
+	"\x1cTXplatformPkixPublicKey\x02\v" +
+	"\xfc\x018<@DHactionEncoders\x03\r\x01\x03\x02" +
+	"\xdc\x01<@DHactionReference\x04\r\x02\x01" +
+	"\\(,0actionType\x05\r\x01" +
+	"\\@DHexecutionTimeout\x06\r\x06" +
+	"\f\xdc\x00bonanza.model.executewithstorage.ActionResultCacheEntry" +
+	"\xdc\x01<@DHresultReference\x01\r\x02\x01bonanza.model.executewithstorage"
 
 // ExecutewithstorageFileDescriptor contains the schema of bonanza.build/pkg/proto/model/executewithstorage/executewithstorage.pr.
-var ExecutewithstorageFileDescriptor = reflection.NewFileDescriptor(rawExecutewithstorageFileDescriptor, messagetype.MessagetypeFileDescriptor, core.CoreFileDescriptor, encoding.EncodingFileDescriptor, object.ObjectFileDescriptor)
+var ExecutewithstorageFileDescriptor = reflection.NewFileDescriptor(rawExecutewithstorageFileDescriptor, messagetype.MessagetypeFileDescriptor, core.CoreFileDescriptor, encoding.EncodingFileDescriptor, tag.TagFileDescriptor, object.ObjectFileDescriptor, wellknown.DurationFileDescriptor)

@@ -3,7 +3,9 @@ package bonanza.model.executewithstorage;
 import "bonanza.build/pkg/proto/encoding/protorecord/messagetype/messagetype.proto";
 import "bonanza.build/pkg/proto/model/core/core.pr";
 import "bonanza.build/pkg/proto/model/encoding/encoding.proto";
+import "bonanza.build/pkg/proto/model/tag/tag.proto";
 import "bonanza.build/pkg/proto/storage/object/object.proto";
+import "google/protobuf/duration.proto";
 
 // Unlike REv2, our remote execution and remote worker protocols are
 // completely decoupled from object storage. Actions and their results
@@ -76,4 +78,44 @@ message Result {
   // encoded using the action encoders. If not set, the result message
   // is empty.
   bonanza.model.core.WeakDecodableReference result_reference = 1;
+}
+
+// The key of a tag under which the result of an action is cached. It
+// contains everything that is sent to the worker, and nothing that
+// merely determines how the client arrived at the action. Notably,
+// parameters that only affect the shape of a client's evaluation graph
+// (e.g., the chunking parameters and hoisting limits of
+// bonanza_builder's evaluation cache) are not part of it. This allows
+// clients to reuse results of actions, even if their own cache needs to
+// be discarded.
+message ActionResultTagKeyData {
+  // Common parameters that need to be considered when computing a tag
+  // key hash. The object encoders are the ones that are used to encode
+  // ActionResultCacheEntry, not the action itself.
+  bonanza.model.tag.CommonKeyData common_tag_key_data = 1;
+
+  // The elliptic-curve public key of the platform on which the action
+  // was executed in PKIX, ASN.1 DER form.
+  bytes platform_pkix_public_key = 2;
+
+  // Encoders that were used to compress and/or encrypt the action, and
+  // that the worker uses to encode the result.
+  repeated bonanza.model.encoding.BinaryEncoder action_encoders = 3;
+
+  // Reference to the object in storage describing the action. If not
+  // set, the action message is empty.
+  bonanza.model.core.DecodableReference action_reference = 4;
+
+  // The type of the message contained in the action object.
+  bonanza.encoding.protorecord.messagetype.Type action_type = 5;
+
+  // The execution timeout that the worker had to enforce.
+  google.protobuf.Duration execution_timeout = 6;
+}
+
+// The object that a tag with key ActionResultTagKeyData refers to.
+message ActionResultCacheEntry {
+  // Reference to an object in storage containing the result that the
+  // worker returned. If not set, the result message is empty.
+  bonanza.model.core.DecodableReference result_reference = 1;
 }

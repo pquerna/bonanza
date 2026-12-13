@@ -34,11 +34,6 @@ local statePath = std.extVar('STATE_PATH');
     }
     for shard in std.range(0, shardsCount - 1)
   },
-  shardsReplicaB: {
-    [std.toString(shard)]: {
-      client: { address: 'unix://%s/bonanza_storage_shard_b%s.sock' % [statePath, shard] },
-      weight: 1,
-    }
-    for shard in std.range(0, shardsCount - 1)
-  },
+  // LOCAL SELF-BUILD SETUP: a single replica, without mirroring.
+  shardsReplicaB: {},
 }

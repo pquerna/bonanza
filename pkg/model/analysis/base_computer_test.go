@@ -68,6 +68,7 @@ func newBaseComputerTester(ctrl *gomock.Controller) *baseComputerTester {
 			util.Must(chunking.NewParameters(32*1024, 8*32*1024, object.SHA256V1ReferenceFormat)),
 			filePool,
 			executionClient,
+			/* actionCache = */ nil,
 			bzlFileBuiltins,
 			buildFileBuiltins,
 			semaphore.NewWeighted(1),
@@ -184,7 +185,7 @@ func (bct *baseComputerTester) newFileReader() *model_filesystem.FileReader[mode
 // newActionEncoders creates the object that analysis functions obtain
 // from ActionEncoders, which tests can return when the analysis
 // function requests it.
-func (bct *baseComputerTester) newActionEncoders() *model_analysis.ActionEncoders[model_core.CreatedObjectTree] {
+func (bct *baseComputerTester) newActionEncoders() *model_analysis.ActionEncoders[model_core.CreatedObjectTree, model_core.CreatedObjectTree] {
 	return util.Must(bct.computer.ComputeActionEncodersObject(
 		model_core.NewSimpleMessage[model_core.CreatedObjectTree](
 			testBuilderView[model_analysis_pb.ActionEncoders_ValueView](&model_analysis_pb.ActionEncoders_ValueBuilder{}),

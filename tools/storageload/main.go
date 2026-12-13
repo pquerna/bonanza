@@ -89,7 +89,7 @@ func main() {
 	objectManager := buffered.NewObjectManager(pool)
 	_, privateKey, _ := ed25519.GenerateKey(nil)
 	tagUpdater := buffered.NewTagBoundUpdater(pool, privateKey, clock.SystemClock)
-	tagResolver := tag_grpc.NewResolver(tag_pb.NewResolverClient(conn), nil)
+	tagResolver := tag_grpc.NewResolver(tag_pb.NewResolverClient(conn), nil /* verifySignatures = */, true)
 	publicKey := *(*[ed25519.PublicKeySize]byte)(privateKey.Public().(ed25519.PublicKey))
 
 	sendCtx, cancelSend := context.WithCancel(ctx)

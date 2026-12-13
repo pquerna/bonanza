@@ -153,5 +153,66 @@ message ApplicationConfiguration {
   // are only accepted if they are signed with one of these keys.
   // Without them, no build is considered to have credentials for any
   // host.
-  repeated bytes credential_authorization_pkix_public_keys = 25;
+  repeated bytes credential_authorization_pkix_public_keys = 27;
+  // Evaluation results are stored in the cache in the form of
+  // graphlets. A graphlet contains the evaluation of a key, together
+  // with those of some of its transitive dependencies. Cache lookups
+  // of graphlets are keyed by the values of the remaining dependencies,
+  // which are said to be hoisted.
+  //
+  // Storing more dependencies in a graphlet allows larger parts of the
+  // build graph to be obtained through a single cache lookup. However,
+  // this tends to increase the number of hoisted dependencies, and
+  // thus the amount of data that needs to be stored per graphlet.
+  //
+  // This option controls the number of hoisted dependencies up to
+  // which dependencies are stored in a graphlet. Keys may exceed this
+  // number if they have more direct dependencies.
+  //
+  // As this option affects the shape of graphlets, builders using
+  // different values do not share cache entries.
+  //
+  // Recommended value: 64
+  uint32 maximum_hoisted_dependencies_count = 25;
+
+  message TagResolutionCache {
+    // The interval at which tags that were served from the cache are
+    // resolved against storage in the background. Every tag that is
+    // used is resolved at most once per interval. Resolving tags
+    // against storage is what causes leases to be renewed, and what
+    // causes updated and removed tags to be observed.
+    //
+    // Recommended value: 60s
+    google.protobuf.Duration refresh_interval = 1;
+
+    // The maximum number of tags that are resolved against storage in
+    // parallel in the background.
+    //
+    // Recommended value: 16
+    uint32 refresh_concurrency = 2;
+
+    // The maximum amount of time for which a tag may be served from
+    // the cache, counted from the last time it was resolved against
+    // storage.
+    //
+    // Storage reports a tag as being complete if the lease of the
+    // object it references exceeds the watermark by at least
+    // lease_renewal_fraction times the amount of data that is
+    // retained. The sum of this option, refresh_interval and the
+    // duration of the longest build must be well below the time it
+    // takes storage to overwrite that amount of data.
+    google.protobuf.Duration maximum_age = 3;
+
+    // The maximum number of tags to keep in memory.
+    uint32 maximum_entries = 4;
+  }
+
+  // If set, keep tags that were resolved in memory, so that subsequent
+  // builds don't need to resolve them against storage while they run.
+  // Tags that are served from memory are resolved against storage in
+  // the background.
+  //
+  // The cache is soft state. A builder that lacks an entry resolves
+  // the tag against storage, and obtains the same result.
+  TagResolutionCache tag_resolution_cache = 26;
 }

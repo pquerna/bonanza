@@ -498,6 +498,7 @@ type ActionBuilder struct {
 	f1    protorecord.Built[core.DecodableReferenceView]
 	f2    protorecord.Built[protorecord.RepeatedMessage[btree.NodeView[core.AnyView, wellknown.EmptyView]]]
 	f3    protorecord.Built[chunking.ParametersView]
+	f4    protorecord.Built[FanOutView]
 	state uint8
 }
 
@@ -525,6 +526,13 @@ func (b *ActionBuilder) SetChunkingParameters(value protorecord.Built[chunking.P
 	return b
 }
 
+// SetFanOut sets field fan_out. Providing an unset value clears the field.
+func (b *ActionBuilder) SetFanOut(value protorecord.Built[FanOutView]) *ActionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f4 = value
+	return b
+}
+
 // HasOverridesReference returns whether field overrides_reference is set.
 func (b *ActionBuilder) HasOverridesReference() bool {
 	return b.f1.IsSet()
@@ -533,6 +541,11 @@ func (b *ActionBuilder) HasOverridesReference() bool {
 // HasChunkingParameters returns whether field chunking_parameters is set.
 func (b *ActionBuilder) HasChunkingParameters() bool {
 	return b.f3.IsSet()
+}
+
+// HasFanOut returns whether field fan_out is set.
+func (b *ActionBuilder) HasFanOut() bool {
+	return b.f4.IsSet()
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -557,14 +570,19 @@ func (b *ActionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		payloadsSize += uint64(b.f3.SizeBytes())
 		flags |= b.f3.Flags()
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		payloadsSize += uint64(b.f4.SizeBytes())
+		flags |= b.f4.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [3]int
-	var layouts [3]protorecord.FieldLayout
+	var sizes [4]int
+	var layouts [4]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -588,6 +606,14 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 		}
 		n++
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		sizes[n] = int(b.f4.SizeBytes())
+		if b.f4.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -600,6 +626,9 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x10 != 0 {
 		dst = b.f3.AppendTo(dst)
+	}
+	if mask&0x20 != 0 {
+		dst = b.f4.AppendTo(dst)
 	}
 	return dst
 }
@@ -615,6 +644,196 @@ func (b *ActionBuilder) Build() protorecord.Built[ActionView] {
 	}
 	b.state |= 0x1
 	return protorecord.BuildPayload[ActionView](b)
+}
+
+// FanOutBuilder constructs message bonanza.model.evaluation.FanOut.
+type FanOutBuilder struct {
+	f1    protorecord.Built[protorecord.RepeatedMessage[FanOut_FailedKeyView]]
+	f2    protorecord.Built[protorecord.RepeatedMessage[core.AnyView]]
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*FanOutBuilder)(nil)
+
+// SetFailedKeys sets repeated field failed_keys. Providing an
+// unset value clears the field.
+func (b *FanOutBuilder) SetFailedKeys(value protorecord.Built[protorecord.RepeatedMessage[FanOut_FailedKeyView]]) *FanOutBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// SetLocalKeys sets repeated field local_keys. Providing an
+// unset value clears the field.
+func (b *FanOutBuilder) SetLocalKeys(value protorecord.Built[protorecord.RepeatedMessage[core.AnyView]]) *FanOutBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f2 = value
+	return b
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *FanOutBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if b.f1.IsSet() {
+		mask |= 0x4
+		elementsSize, _ := b.f1.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f1.Flags()
+	}
+	if b.f2.IsSet() {
+		mask |= 0x8
+		elementsSize, _ := b.f2.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f2.Flags()
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *FanOutBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [2]int
+	var layouts [2]protorecord.FieldLayout
+	n := 0
+	if b.f1.IsSet() {
+		mask |= 0x4
+		size, layout := b.f1.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
+	if b.f2.IsSet() {
+		mask |= 0x8
+		size, layout := b.f2.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = b.f1.AppendTo(dst)
+	}
+	if mask&0x8 != 0 {
+		dst = b.f2.AppendTo(dst)
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *FanOutBuilder) Build() protorecord.Built[FanOutView] {
+	if b == nil {
+		return protorecord.Built[FanOutView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[FanOutView](b)
+}
+
+// FanOut_FailedKeyBuilder constructs message bonanza.model.evaluation.FanOut.FailedKey.
+type FanOut_FailedKeyBuilder struct {
+	f1    protorecord.Built[core.AnyView]
+	f2    protorecord.Built[Result_FailureView]
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*FanOut_FailedKeyBuilder)(nil)
+
+// SetKey sets field key. Providing an unset value clears the field.
+func (b *FanOut_FailedKeyBuilder) SetKey(value protorecord.Built[core.AnyView]) *FanOut_FailedKeyBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// SetFailure sets field failure. Providing an unset value clears the field.
+func (b *FanOut_FailedKeyBuilder) SetFailure(value protorecord.Built[Result_FailureView]) *FanOut_FailedKeyBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f2 = value
+	return b
+}
+
+// HasKey returns whether field key is set.
+func (b *FanOut_FailedKeyBuilder) HasKey() bool {
+	return b.f1.IsSet()
+}
+
+// HasFailure returns whether field failure is set.
+func (b *FanOut_FailedKeyBuilder) HasFailure() bool {
+	return b.f2.IsSet()
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *FanOut_FailedKeyBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if b.f1.IsSet() {
+		mask |= 0x4
+		payloadsSize += uint64(b.f1.SizeBytes())
+		flags |= b.f1.Flags()
+	}
+	if b.f2.IsSet() {
+		mask |= 0x8
+		payloadsSize += uint64(b.f2.SizeBytes())
+		flags |= b.f2.Flags()
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *FanOut_FailedKeyBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [2]int
+	var layouts [2]protorecord.FieldLayout
+	n := 0
+	if b.f1.IsSet() {
+		mask |= 0x4
+		sizes[n] = int(b.f1.SizeBytes())
+		if b.f1.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if b.f2.IsSet() {
+		mask |= 0x8
+		sizes[n] = int(b.f2.SizeBytes())
+		if b.f2.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = b.f1.AppendTo(dst)
+	}
+	if mask&0x8 != 0 {
+		dst = b.f2.AppendTo(dst)
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *FanOut_FailedKeyBuilder) Build() protorecord.Built[FanOut_FailedKeyView] {
+	if b == nil {
+		return protorecord.Built[FanOut_FailedKeyView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[FanOut_FailedKeyView](b)
 }
 
 // ProgressBuilder constructs message bonanza.model.evaluation.Progress.
@@ -1017,6 +1236,7 @@ func (b *Progress_EvaluatingKeyBuilder) Build() protorecord.Built[Progress_Evalu
 type ResultBuilder struct {
 	f1    protorecord.Built[Result_FailureView]
 	f2    protorecord.Built[core.DecodableReferenceView]
+	f3    protorecord.Built[protorecord.RepeatedMessage[Result_NeededKeyView]]
 	state uint8
 }
 
@@ -1033,6 +1253,14 @@ func (b *ResultBuilder) SetFailure(value protorecord.Built[Result_FailureView]) 
 func (b *ResultBuilder) SetOutcomesReference(value protorecord.Built[core.DecodableReferenceView]) *ResultBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.f2 = value
+	return b
+}
+
+// SetNeededKeys sets repeated field needed_keys. Providing an
+// unset value clears the field.
+func (b *ResultBuilder) SetNeededKeys(value protorecord.Built[protorecord.RepeatedMessage[Result_NeededKeyView]]) *ResultBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f3 = value
 	return b
 }
 
@@ -1062,14 +1290,20 @@ func (b *ResultBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		payloadsSize += uint64(b.f2.SizeBytes())
 		flags |= b.f2.Flags()
 	}
+	if b.f3.IsSet() {
+		mask |= 0x10
+		elementsSize, _ := b.f3.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f3.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [2]int
-	var layouts [2]protorecord.FieldLayout
+	var sizes [3]int
+	var layouts [3]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -1087,6 +1321,12 @@ func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 		}
 		n++
 	}
+	if b.f3.IsSet() {
+		mask |= 0x10
+		size, layout := b.f3.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -1096,6 +1336,9 @@ func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x8 != 0 {
 		dst = b.f2.AppendTo(dst)
+	}
+	if mask&0x10 != 0 {
+		dst = b.f3.AppendTo(dst)
 	}
 	return dst
 }
@@ -1206,6 +1449,102 @@ func (b *Result_FailureBuilder) Build() protorecord.Built[Result_FailureView] {
 	}
 	b.state |= 0x1
 	return protorecord.BuildPayload[Result_FailureView](b)
+}
+
+// Result_NeededKeyBuilder constructs message bonanza.model.evaluation.Result.NeededKey.
+type Result_NeededKeyBuilder struct {
+	f1    protorecord.Built[core.AnyView]
+	f2    uint64
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*Result_NeededKeyBuilder)(nil)
+
+// SetKey sets field key. Providing an unset value clears the field.
+func (b *Result_NeededKeyBuilder) SetKey(value protorecord.Built[core.AnyView]) *Result_NeededKeyBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// SetRouteHash sets field route_hash.
+func (b *Result_NeededKeyBuilder) SetRouteHash(value uint64) *Result_NeededKeyBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f2 = value
+	return b
+}
+
+// HasKey returns whether field key is set.
+func (b *Result_NeededKeyBuilder) HasKey() bool {
+	return b.f1.IsSet()
+}
+
+// GetRouteHash returns the value of field route_hash.
+func (b *Result_NeededKeyBuilder) GetRouteHash() uint64 {
+	return b.f2
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *Result_NeededKeyBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if b.f1.IsSet() {
+		mask |= 0x4
+		payloadsSize += uint64(b.f1.SizeBytes())
+		flags |= b.f1.Flags()
+	}
+	if !(b.f2 == 0) {
+		mask |= 0x8
+		payloadsSize += uint64(protorecord.SizeUint(uint64(b.f2)))
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *Result_NeededKeyBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [2]int
+	var layouts [2]protorecord.FieldLayout
+	n := 0
+	if b.f1.IsSet() {
+		mask |= 0x4
+		sizes[n] = int(b.f1.SizeBytes())
+		if b.f1.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if !(b.f2 == 0) {
+		mask |= 0x8
+		sizes[n] = protorecord.SizeUint(uint64(b.f2))
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = b.f1.AppendTo(dst)
+	}
+	if mask&0x8 != 0 {
+		dst = protorecord.AppendUint(dst, uint64(b.f2))
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *Result_NeededKeyBuilder) Build() protorecord.Built[Result_NeededKeyView] {
+	if b == nil {
+		return protorecord.Built[Result_NeededKeyView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[Result_NeededKeyView](b)
 }
 
 // KeysBuilder is an alias of bonanza.model.core.btree.Node<bonanza.model.core.Any,google.protobuf.Empty>.

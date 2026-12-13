@@ -307,6 +307,17 @@ func (p *WatermarkPoller) reportIncarnationMismatch(shardIndex int, leaseValidat
 	}
 }
 
+// GetClusterState returns the watermark of the cluster and the hash of
+// the incarnations of its storage servers, as provided to storage
+// servers as part of lease validation contexts.
+func (p *WatermarkPoller) GetClusterState(ctx context.Context) (*object_pb.Watermark, []byte, error) {
+	leaseValidationContext, err := p.getLeaseValidationContext(ctx, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	return leaseValidationContext.GetWatermark(), leaseValidationContext.GetIncarnationsHash(), nil
+}
+
 // GetLeaseValidationContextSource returns a LeaseValidationContextSource
 // that can be used to obtain lease validation contexts for requests
 // sent to a given storage server.
