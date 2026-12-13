@@ -21,6 +21,7 @@ go_library(
     deps = [
         "//pkg/bazelclient/arguments",
         "//pkg/bazelclient/commands",
+        "//pkg/bazelclient/credentialhelper",
         "//pkg/bazelclient/embeddedmodules",
         "//pkg/bazelclient/formatted",
         "//pkg/bazelclient/logging",
@@ -67,6 +68,7 @@ go_library(
         "//pkg/storage/object",
         "//pkg/storage/object/grpc",
         "//pkg/storage/object/namespacemapping",
+        "@com_github_buildbarn_bb_storage//pkg/clock",
         "@com_github_buildbarn_bb_storage//pkg/eviction",
         "@com_github_buildbarn_bb_storage//pkg/filesystem",
         "@com_github_buildbarn_bb_storage//pkg/filesystem/path",

@@ -56,6 +56,14 @@ local statePath = std.extVar('STATE_PATH');
   // Credential service from which credentials are obtained on behalf of
   // builds that carry a grant.
   credentialServiceGrpcClient: {
-    address: 'unix://%s/bonanza_credential_service_workers.sock' % statePath,
+    address: 'unix://%s/bonanza_credential_service.sock' % statePath,
+    // Identifies the fetcher to the credential service with a demo
+    // token that has the role "fetcher". A real deployment would read
+    // a token that is rotated, such as a Kubernetes service account
+    // token, using addMetadataJmespathExpression and its files.
+    addMetadata: [{
+      header: 'authorization',
+      values: ['Bearer eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImJvbmFuemEtZGVtbyJ9.eyJpc3MiOiJib25hbnphLWRlbW8iLCJzdWIiOiJib25hbnphX2ZldGNoZXIiLCJyb2xlIjoiZmV0Y2hlciIsImV4cCI6NDEwMjQ0NDgwMH0.rxgJDJ5h_hCS9fy0h1VR190eSZhhzC0_KJucGATgZgJgpMwdccEgNp8yGkU4NfPuJ3oS59UKS4kXbvGatdPeAg'],
+    }],
   },
 }

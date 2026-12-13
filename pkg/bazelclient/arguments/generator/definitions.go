@@ -104,8 +104,23 @@ var commonFlags = []flag{
 		},
 	},
 	{
+		longName:    "credential_helper",
+		description: "Configures a credential helper conforming to the Credential Helper Specification, in the form [scope=]path, to use for obtaining credentials for connections to the remote cache, remote executor and credential service. The scope is a host name, optionally prefixed with \"*.\" to also match its subdomains. Helpers for a more specific scope take precedence, and a helper without a scope applies to all other endpoints. The path may be absolute, start with %workspace%, or be looked up through $PATH. May be specified multiple times.",
+		flagType:    stringListFlagType{},
+	},
+	{
+		longName:    "credential_helper_cache_duration",
+		description: "How long to cache credentials for if the credential helper doesn't return an expiration time.",
+		flagType:    stringFlagType{defaultValue: "30m"},
+	},
+	{
+		longName:    "credential_helper_timeout",
+		description: "Configures the timeout for a credential helper. Credential helpers failing to respond within this timeout will fail the invocation.",
+		flagType:    stringFlagType{defaultValue: "10s"},
+	},
+	{
 		longName:    "credential_host",
-		description: "Name of a host for which credentials are read from the user's .netrc file (located through $NETRC, or at ~/.netrc) and handed to the credential service, which only gives them to workers that its policy permits to receive them. Credentials are never sent to the builder, nor stored. May be provided multiple times. Requires --credential_service.",
+		description: "Name of a host for which credentials are obtained from the credential helper configured for it (see --credential_helper) if it returns any, or otherwise read from the user's .netrc file (located through $NETRC, or at ~/.netrc), and handed to the credential service, which only gives them to workers that its policy permits to receive them. Credentials are never sent to the builder, nor stored. May be provided multiple times. Requires --credential_service.",
 		flagType:    stringListFlagType{},
 	},
 	{

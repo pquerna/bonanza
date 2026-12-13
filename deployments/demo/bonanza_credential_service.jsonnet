@@ -1,9 +1,12 @@
 local statePath = std.extVar('STATE_PATH');
 
-// Both sockets assign fixed authentication metadata to whoever connects
-// to them, so that host policies can tell clients and workers apart. A
-// real deployment would authenticate them instead, for example using
-// TLS client certificates.
+// Clients and workers authenticate with JSON Web Tokens, whose "role"
+// claim tells host policies apart. In this demo the tokens are issued
+// by a fixed demo key, whose private part is stored in
+// credential_service_jwt.key.pem. A real deployment would accept tokens issued by
+// its identity providers instead, such as a CI system's OpenID Connect
+// tokens for builds, and service account tokens or TLS client
+// certificates for workers.
 {
   global: { diagnosticsHttpServer: {
     httpServers: [{
@@ -14,18 +17,23 @@ local statePath = std.extVar('STATE_PATH');
     enablePprof: true,
   } },
 
-  grpcServers: [
-    {
-      // Used by bonanza_bazel to create grants for builds.
-      listenPaths: [statePath + '/bonanza_credential_service_clients.sock'],
-      authenticationPolicy: { allow: { private: { role: 'developer' } } },
-    },
-    {
-      // Used by bonanza_fetcher to obtain credentials.
-      listenPaths: [statePath + '/bonanza_credential_service_workers.sock'],
-      authenticationPolicy: { allow: { private: { role: 'fetcher' } } },
-    },
-  ],
+  grpcServers: [{
+    // Used by bonanza_bazel to create grants for builds, and by
+    // bonanza_fetcher to obtain credentials.
+    listenPaths: [statePath + '/bonanza_credential_service.sock'],
+    authenticationPolicy: { jwt: {
+      jwksInline: { keys: [{
+        kty: 'OKP',
+        crv: 'Ed25519',
+        x: '-sur2pGDg0xuDEFP0PIj562YUwFv5LT69tvRNAB3fgo',
+        kid: 'bonanza-demo',
+      }] },
+      maximumCacheSize: 1000,
+      cacheReplacementPolicy: 'LEAST_RECENTLY_USED',
+      claimsValidationJmespathExpression: { expression: "payload.iss == 'bonanza-demo'" },
+      metadataExtractionJmespathExpression: { expression: '{private: {role: payload.role}}' },
+    } },
+  }],
 
   maximumGrantLifetime: '86400s',
 

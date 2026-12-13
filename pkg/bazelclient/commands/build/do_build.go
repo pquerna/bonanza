@@ -20,6 +20,7 @@ import (
 
 	"bonanza.build/pkg/bazelclient/arguments"
 	"bonanza.build/pkg/bazelclient/commands"
+	"bonanza.build/pkg/bazelclient/credentialhelper"
 	"bonanza.build/pkg/bazelclient/embeddedmodules"
 	"bonanza.build/pkg/bazelclient/formatted"
 	"bonanza.build/pkg/bazelclient/logging"
@@ -63,6 +64,7 @@ import (
 	object_grpc "bonanza.build/pkg/storage/object/grpc"
 	object_namespacemapping "bonanza.build/pkg/storage/object/namespacemapping"
 
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	"github.com/buildbarn/bb-storage/pkg/eviction"
 	"github.com/buildbarn/bb-storage/pkg/filesystem"
 	"github.com/buildbarn/bb-storage/pkg/filesystem/path"
@@ -80,7 +82,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-func newGRPCClient(endpoint string, commonFlags *arguments.CommonFlags) (*grpc.ClientConn, error) {
+func newGRPCClient(endpoint string, credentialHelpers *credentialhelper.Provider) (*grpc.ClientConn, error) {
 	endpointURL, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("invalid URL: %w", err)
@@ -105,7 +107,11 @@ func newGRPCClient(endpoint string, commonFlags *arguments.CommonFlags) (*grpc.C
 		return nil, errors.New("scheme is not supported")
 	}
 
-	return grpc.NewClient(target, grpc.WithTransportCredentials(clientCredentials))
+	return grpc.NewClient(
+		target,
+		grpc.WithTransportCredentials(clientCredentials),
+		grpc.WithPerRPCCredentials(credentialhelper.NewGRPCCredentials(credentialHelpers, endpointURL)),
+	)
 }
 
 type localCapturableDirectoryOptions[TFile model_core.ReferenceMetadata] struct {
@@ -435,7 +441,28 @@ const (
 // directory. It can be used to resolve relative labels and target
 // patterns.
 func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspacePath path.Parser, commandName string, getRequestedKey func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView) *Evaluation {
-	remoteCacheClient, err := newGRPCClient(commonFlags.RemoteCache, commonFlags)
+	workspaceBuilder, scopeWalker := path.EmptyBuilder.Join(path.VoidScopeWalker)
+	if err := path.Resolve(workspacePath, scopeWalker); err != nil {
+		logger.Fatal(formatted.Textf("Failed to resolve workspace path: %s", err))
+	}
+	workspacePathString, err := path.LocalFormat.GetString(workspaceBuilder)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Failed to obtain workspace path: %s", err))
+	}
+	credentialHelperTimeout, err := credentialhelper.ParseDuration(commonFlags.CredentialHelperTimeout)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Invalid --credential_helper_timeout: %s", err))
+	}
+	credentialHelperCacheDuration, err := credentialhelper.ParseDuration(commonFlags.CredentialHelperCacheDuration)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Invalid --credential_helper_cache_duration: %s", err))
+	}
+	credentialHelpers, err := credentialhelper.NewProviderFromFlags(commonFlags.CredentialHelper, credentialHelperTimeout, credentialHelperCacheDuration, workspacePathString, clock.SystemClock)
+	if err != nil {
+		logger.Fatal(formatted.Text(err.Error()))
+	}
+
+	remoteCacheClient, err := newGRPCClient(commonFlags.RemoteCache, credentialHelpers)
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create gRPC client for --remote_cache=%#v: %s", commonFlags.RemoteCache, err))
 	}
@@ -916,7 +943,7 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 	// provided even if no credential service is configured, so that
 	// all builds override the same keys and share cached results.
 	buildExecutionTimeout := 24 * time.Hour
-	credentialGrant := createCredentialGrant(context.Background(), logger, commonFlags, buildExecutionTimeout)
+	credentialGrant := createCredentialGrant(context.Background(), logger, commonFlags, credentialHelpers, buildExecutionTimeout)
 
 	overrides, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (*list_pb.ListBuilder[model_evaluation_pb.EvaluationsView], error) {
 		newOverride := func(keyType protorecord.Built[messagetype_pb.TypeView], key protorecord.PayloadBuilder, value model_core.PatchedMessage[*model_core_pb.OpaqueBuilder, dag.ObjectContentsWalker]) (*model_evaluation_pb.EvaluationsBuilder, []byte, error) {
@@ -1064,7 +1091,7 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 		logger.Fatal(formatted.Textf("Failed to parse --remote_executor_client_certificate_chain=%#v: %s", commonFlags.RemoteExecutorClientCertificateChain, err))
 	}
 
-	remoteExecutorClient, err := newGRPCClient(commonFlags.RemoteExecutor, commonFlags)
+	remoteExecutorClient, err := newGRPCClient(commonFlags.RemoteExecutor, credentialHelpers)
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create gRPC client for --remote_executor=%#v: %s", commonFlags.RemoteExecutor, err))
 	}
