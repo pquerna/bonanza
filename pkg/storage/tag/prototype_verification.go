@@ -8,6 +8,12 @@ import (
 // values are verified by storage. It only exists to be able to measure
 // the cost of the individual verifications.
 //
+// Storage shards always verify signatures of values received through
+// UpdateTag before storing them, as storage shards in
+// PrototypeVerificationModeBoundary trust records they wrote
+// themselves. No mode can disable this. Clients of storage always
+// verify signatures as well.
+//
 // TODO: This is read from the environment in the prototype. If any of
 // this were to be kept, it would have to become part of the
 // configuration of bonanza_storage_shard and bonanza_storage_frontend.
@@ -25,16 +31,7 @@ const (
 	// when a tag enters a storage shard through UpdateTag. Records
 	// read from disk are only checked against a checksum, and
 	// storage frontends trust the responses of storage shards.
-	// Records that were written without verification, by a storage
-	// shard running in PrototypeVerificationModeClientOnly, are
-	// still verified upon reading.
 	PrototypeVerificationModeBoundary
-	// PrototypeVerificationModeClientOnly performs no verification
-	// inside storage shards, nor of responses of storage shards in
-	// storage frontends. Only clients of storage (and the storage
-	// frontend's DAG uploader, which is not on the read path)
-	// verify signatures.
-	PrototypeVerificationModeClientOnly
 )
 
 // GetPrototypeVerificationMode returns the verification mode that was
@@ -45,13 +42,12 @@ func GetPrototypeVerificationMode() PrototypeVerificationMode {
 
 // ParsePrototypeVerificationMode converts the value of the
 // BONANZA_PROTO_C3 environment variable to a verification mode. Any
-// value that is not recognized selects PrototypeVerificationModeAll.
+// value that is not recognized, including "client-only" that was
+// supported previously, selects PrototypeVerificationModeAll.
 func ParsePrototypeVerificationMode(s string) PrototypeVerificationMode {
 	switch s {
 	case "boundary":
 		return PrototypeVerificationModeBoundary
-	case "client-only":
-		return PrototypeVerificationModeClientOnly
 	default:
 		return PrototypeVerificationModeAll
 	}
@@ -61,13 +57,6 @@ func ParsePrototypeVerificationMode(s string) PrototypeVerificationMode {
 // signatures of records each time they are read from disk.
 func (m PrototypeVerificationMode) VerifySignaturesOnShardRead() bool {
 	return m == PrototypeVerificationModeAll
-}
-
-// VerifySignaturesOnShardUpdate returns whether storage shards verify
-// the signatures of values received through UpdateTag before storing
-// them.
-func (m PrototypeVerificationMode) VerifySignaturesOnShardUpdate() bool {
-	return m != PrototypeVerificationModeClientOnly
 }
 
 // VerifySignaturesInFrontend returns whether storage frontends verify

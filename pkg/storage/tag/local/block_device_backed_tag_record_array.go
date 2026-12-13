@@ -35,19 +35,11 @@ const (
 	//                            Total: 193 bytes
 	blockDeviceBackedReferenceTagRecordChecksumOffset = ed25519.PublicKeySize + sha256.Size + object.SHA256V1ReferenceSizeBytes + 8 + ed25519.SignatureSize + 8 + 1
 	blockDeviceBackedReferenceTagRecordSize           = blockDeviceBackedReferenceTagRecordChecksumOffset + 8
-
-	// blockDeviceBackedReferenceTagRecordUnverifiedChecksumMask is
-	// XORed into the checksum of records whose signature was not
-	// verified before they were written. This prevents such
-	// records from being trusted by storage shards that only trust
-	// records that were verified before they were written.
-	blockDeviceBackedReferenceTagRecordUnverifiedChecksumMask = 0x9e3779b97f4a7c15
 )
 
 type blockDeviceBackedTagRecordArray struct {
-	device                        blockdevice.BlockDevice
-	verifySignaturesOnRead        bool
-	signaturesVerifiedBeforeWrite bool
+	device                 blockdevice.BlockDevice
+	verifySignaturesOnRead bool
 }
 
 // blockDeviceBackedReferenceTagRecordChecksum computes the checksum
@@ -68,24 +60,15 @@ func blockDeviceBackedReferenceTagRecordChecksum(record *[blockDeviceBackedRefer
 // for storing tags that is backed by a block device. By using a block
 // device, tags can be persisted across restarts.
 //
-// Records carry a checksum to detect corruption. If
-// verifySignaturesOnRead is set, the signature of the value is
-// verified every time a record is read, which includes the reads that
-// are performed as part of writes.
-//
-// signaturesVerifiedBeforeWrite indicates whether the caller verifies
-// signatures of values before writing them. This is recorded in the
-// checksum of every record. If verifySignaturesOnRead is not set, the
-// signatures of records that were verified before being written are
-// not verified upon reading. Records that were written without
-// verification, for example by a storage shard that previously ran
-// with a different configuration on the same block device, are then
-// only trusted if signaturesVerifiedBeforeWrite is not set either.
-func NewBlockDeviceBackedReferenceTagRecordArray(device blockdevice.BlockDevice, verifySignaturesOnRead, signaturesVerifiedBeforeWrite bool) lossymap.RecordArray[tag.Key, ValueWithLease, struct{}] {
+// Signatures of values must be verified before records are written,
+// which tag.NewUpdaterServer always does. Records carry a checksum to
+// detect corruption. If verifySignaturesOnRead is set, the signature
+// of the value is verified once more every time a record is read,
+// which includes the reads that are performed as part of writes.
+func NewBlockDeviceBackedReferenceTagRecordArray(device blockdevice.BlockDevice, verifySignaturesOnRead bool) lossymap.RecordArray[tag.Key, ValueWithLease, struct{}] {
 	return &blockDeviceBackedTagRecordArray{
-		device:                        device,
-		verifySignaturesOnRead:        verifySignaturesOnRead,
-		signaturesVerifiedBeforeWrite: signaturesVerifiedBeforeWrite,
+		device:                 device,
+		verifySignaturesOnRead: verifySignaturesOnRead,
 	}
 }
 
@@ -96,17 +79,7 @@ func (lra *blockDeviceBackedTagRecordArray) Get(index uint64, unused struct{}) (
 		return lossymap.Record[tag.Key, ValueWithLease]{}, err
 	}
 
-	verifySignature := lra.verifySignaturesOnRead
-	switch checksum, expectedChecksum := binary.LittleEndian.Uint64(record[blockDeviceBackedReferenceTagRecordChecksumOffset:]), blockDeviceBackedReferenceTagRecordChecksum(&record); checksum {
-	case expectedChecksum:
-		// Record was verified before it was written.
-	case expectedChecksum ^ blockDeviceBackedReferenceTagRecordUnverifiedChecksumMask:
-		// Record was written without being verified. Only
-		// trust it if records are never verified.
-		if lra.signaturesVerifiedBeforeWrite {
-			verifySignature = true
-		}
-	default:
+	if binary.LittleEndian.Uint64(record[blockDeviceBackedReferenceTagRecordChecksumOffset:]) != blockDeviceBackedReferenceTagRecordChecksum(&record) {
 		return lossymap.Record[tag.Key, ValueWithLease]{}, lossymap.ErrRecordInvalidOrExpired
 	}
 
@@ -131,7 +104,7 @@ func (lra *blockDeviceBackedTagRecordArray) Get(index uint64, unused struct{}) (
 	}
 	signature := (*[ed25519.SignatureSize]byte)(record[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8:])
 	var signedValue tag.SignedValue
-	if verifySignature {
+	if lra.verifySignaturesOnRead {
 		// Verify the value's signature.
 		signedValue, err = key.VerifySignature(value, signature)
 		if err != nil {
@@ -173,11 +146,7 @@ func (lra *blockDeviceBackedTagRecordArray) Put(index uint64, record lossymap.Re
 	copy(rawRecord[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8:], record.Value.SignedValue.Signature[:])
 	binary.LittleEndian.PutUint64(rawRecord[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8+ed25519.SignatureSize:], uint64(record.Value.Lease))
 	rawRecord[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8+ed25519.SignatureSize+8] = record.RecordKey.Attempt
-	checksum := blockDeviceBackedReferenceTagRecordChecksum(&rawRecord)
-	if !lra.signaturesVerifiedBeforeWrite {
-		checksum ^= blockDeviceBackedReferenceTagRecordUnverifiedChecksumMask
-	}
-	binary.LittleEndian.PutUint64(rawRecord[blockDeviceBackedReferenceTagRecordChecksumOffset:], checksum)
+	binary.LittleEndian.PutUint64(rawRecord[blockDeviceBackedReferenceTagRecordChecksumOffset:], blockDeviceBackedReferenceTagRecordChecksum(&rawRecord))
 
 	if _, err := lra.device.WriteAt(rawRecord[:], int64(index)*blockDeviceBackedReferenceTagRecordSize); err != nil {
 		return util.StatusWrap(err, "Failed to write lease record")

@@ -123,7 +123,6 @@ func main() {
 		// arbitrary identifiers to objects.
 		tagRecordArrayFactory := tag_local.NewTagRecordArrayFactory(
 			/* verifySignaturesOnRead = */ tag.GetPrototypeVerificationMode().VerifySignaturesOnShardRead(),
-			/* signaturesVerifiedBeforeWrite = */ tag.GetPrototypeVerificationMode().VerifySignaturesOnShardUpdate(),
 		)
 		var getTagKeyFilter func() *tag_pb.KeyFilter
 		if sizeBytes := configuration.GetTagKeyFilterSizeBytes(); sizeBytes > 0 {
@@ -270,7 +269,6 @@ func main() {
 							leaseMarshaler,
 						),
 						clusterWatermark,
-						/* verifySignatures = */ tag.GetPrototypeVerificationMode().VerifySignaturesOnShardUpdate(),
 					),
 				)
 			},

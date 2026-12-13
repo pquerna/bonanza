@@ -28,7 +28,7 @@ func TestResolver(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
 	client := NewMockResolverClient(ctrl)
-	updater := grpc.NewResolver(client, nil /* verifySignatures = */, true)
+	updater := grpc.NewResolver(client, nil)
 
 	t.Run("BackendFailure", func(t *testing.T) {
 		// Errors reported by the backend should be propagated.
@@ -345,6 +345,17 @@ func TestResolver(t *testing.T) {
 	})
 }
 
+type fakeLeaseValidationContextSource struct{}
+
+func (fakeLeaseValidationContextSource) GetLeaseValidationContext(ctx context.Context) (*object_pb.LeaseValidationContext, error) {
+	return object_pb.LeaseValidationContext_builder{
+		ExpectedIncarnation: []byte("incarnation"),
+	}.Build(), nil
+}
+
+func (fakeLeaseValidationContextSource) ReportIncarnationMismatch(leaseValidationContext *object_pb.LeaseValidationContext) {
+}
+
 func TestResolverWithoutVerification(t *testing.T) {
 	// Storage frontends may be configured not to verify the
 	// signatures of values returned by storage shards. Values must
@@ -352,7 +363,13 @@ func TestResolverWithoutVerification(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
 	client := NewMockResolverClient(ctrl)
-	resolver := grpc.NewResolver(client, nil /* verifySignatures = */, false)
+	resolver := grpc.NewStorageShardResolver(client, fakeLeaseValidationContextSource{} /* verifySignatures = */, false)
+
+	// Clients of storage don't provide a lease validation context
+	// source, meaning they can't disable verification.
+	require.Panics(t, func() {
+		grpc.NewStorageShardResolver(client, nil /* verifySignatures = */, false)
+	})
 
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)

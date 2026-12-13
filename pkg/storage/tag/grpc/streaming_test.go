@@ -345,7 +345,6 @@ func TestStreamingUpdater(t *testing.T) {
 	server := tag.NewUpdaterServer(
 		base,
 		object.NewWatermark(clock.SystemClock, time.Minute, []byte("incarnation"), []byte("hash"), func() {}),
-		/* verifySignatures = */ true,
 	)
 	client := NewMockUpdaterClient(ctrl)
 	client.EXPECT().UpdateTags(gomock.Any()).DoAndReturn(
