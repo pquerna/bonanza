@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"slices"
@@ -693,6 +694,180 @@ func TestRecursiveComputerCache(t *testing.T) {
 			require.Equal(t, hOther.storage.tags[keyHash], h.storage.tags[keyHash])
 		}
 		h.storage.lock.Unlock()
+	})
+
+	// graphletHitIndexExposureValue returns the value of keyA that is
+	// used by the storage exposure tests for a given variant. The
+	// values are large enough for their encodings to be distinctive,
+	// so that the tests can assert that they don't occur in storage.
+	graphletHitIndexExposureValue := func(variant uint32) uint32 {
+		return 0x5ec12e00 + variant
+	}
+	const graphletHitIndexExposureValueB = 0x0b5c0de5
+	graphletHitIndexExposureFunctions := map[uint32]func(get func(uint32) (uint32, bool)) (uint32, bool){
+		keyRoot: func(get func(uint32) (uint32, bool)) (uint32, bool) {
+			a, okA := get(keyA)
+			b, okB := get(keyB)
+			return a ^ b, okA && okB
+		},
+	}
+	const graphletHitIndexExposureVariants = 12
+
+	// getGraphletHitIndexRoot returns the reference of the object
+	// containing the initial lookup result of the root key in the
+	// storage exposure tests. It is the only object stored under a
+	// tag that references maximumGraphletHitsCount objects that
+	// are stored under tags as well. The initial lookup results of
+	// the keys that build() uses to probe the value of the root key
+	// each have a single variant.
+	getGraphletHitIndexRoot := func(t *testing.T, h *cacheTestHarness) object.LocalReference {
+		h.storage.lock.Lock()
+		defer h.storage.lock.Unlock()
+		tagTargets := map[object.LocalReference]struct{}{}
+		for _, reference := range h.storage.tags {
+			tagTargets[reference] = struct{}{}
+		}
+		var roots []object.LocalReference
+		for reference := range tagTargets {
+			contents := h.storage.objects[reference]
+			indexed := 0
+			for i := 0; i < reference.GetDegree(); i++ {
+				if _, ok := tagTargets[contents.GetOutgoingReference(i)]; ok {
+					indexed++
+				}
+			}
+			if indexed == 8 {
+				roots = append(roots, reference)
+			}
+		}
+		require.Len(t, roots, 1)
+		return roots[0]
+	}
+
+	t.Run("GraphletHitIndexStorageExposure", func(t *testing.T) {
+		// Pin what the index of graphlet hits exposes to
+		// storage, as accepted by the storage exposure review
+		// (test F1-a). The index may link the initial lookup
+		// result to at most maximumGraphletHitsCount objects
+		// stored under subsequent lookup tags of the same key,
+		// through outgoing references. It must not expose tag
+		// key hashes, dependencies hashes, keys or values.
+		h := newCacheTestHarness(t)
+		var dependenciesHashes [][sha256.Size]byte
+		h.inspect = func(recursiveComputer *model_evaluation.RecursiveComputer[object.LocalReference, model_core.ReferenceMetadata]) {
+			dependenciesHash, ok := model_evaluation.GraphletDependenciesHashForTesting(recursiveComputer, cacheTestKeyReference(keyRoot))
+			require.True(t, ok)
+			dependenciesHashes = append(dependenciesHashes, dependenciesHash)
+		}
+		for variant := uint32(0); variant < graphletHitIndexExposureVariants; variant++ {
+			_, evaluations := h.build(ctx, t, graphletHitIndexExposureFunctions, map[uint32]uint32{
+				keyA: graphletHitIndexExposureValue(variant),
+				keyB: graphletHitIndexExposureValueB,
+			}, keyRoot)
+			require.NotZero(t, evaluations[keyRoot])
+		}
+		require.Len(t, dependenciesHashes, graphletHitIndexExposureVariants)
+
+		// The only outgoing references of the initial lookup
+		// result are those of the index. The dependency lists
+		// are small enough to be stored inline. Each of them
+		// refers to an object holding a graphlet hit of the
+		// root key, which is also stored under a tag of its
+		// own. These objects don't link to other tags.
+		root := getGraphletHitIndexRoot(t, h)
+		h.storage.lock.Lock()
+		defer h.storage.lock.Unlock()
+		require.Equal(t, 8, root.GetDegree())
+		tagTargets := map[object.LocalReference]int{}
+		for _, reference := range h.storage.tags {
+			tagTargets[reference]++
+		}
+		require.Equal(t, 1, tagTargets[root])
+		rootContents := h.storage.objects[root]
+		for i := 0; i < root.GetDegree(); i++ {
+			hitReference := rootContents.GetOutgoingReference(i)
+			require.Equal(t, 1, tagTargets[hitReference])
+			hitContents := h.storage.objects[hitReference]
+			for j := 0; j < hitReference.GetDegree(); j++ {
+				require.NotContains(t, tagTargets, hitContents.GetOutgoingReference(j))
+			}
+		}
+
+		// Byte sequences that must not occur in any object
+		// in storage: tag key hashes (which would allow
+		// computing a tag's decoding parameters when combined
+		// with its key data), dependencies hashes (which would
+		// permit deriving the decoding parameters of graphlet
+		// hits), the hashes of the keys' references (which
+		// would allow confirming guessed keys), the encoded
+		// values, and the type of the keys.
+		forbidden := map[string][]byte{}
+		for keyHash := range h.storage.tags {
+			forbidden[fmt.Sprintf("tag key hash %x", keyHash)] = keyHash[:]
+		}
+		for _, dependenciesHash := range dependenciesHashes {
+			forbidden[fmt.Sprintf("dependencies hash %x", dependenciesHash)] = dependenciesHash[:]
+		}
+		for _, key := range []uint32{keyA, keyB, keyRoot} {
+			forbidden[fmt.Sprintf("hash of reference of key %d", key)] = cacheTestKeyReference(key).GetHash()
+		}
+		values := []uint32{graphletHitIndexExposureValueB}
+		for variant := uint32(0); variant < graphletHitIndexExposureVariants; variant++ {
+			values = append(values, graphletHitIndexExposureValue(variant), graphletHitIndexExposureValue(variant)^graphletHitIndexExposureValueB)
+		}
+		for _, value := range values {
+			forbidden[fmt.Sprintf("varint of value %#x", value)] = binary.AppendUvarint(nil, uint64(value))
+			forbidden[fmt.Sprintf("little endian value %#x", value)] = binary.LittleEndian.AppendUint32(nil, value)
+		}
+		forbidden["key type"] = []byte("google.protobuf.UInt32Value")
+
+		// As a control, the outgoing references of the initial
+		// lookup result are stored in plain text, so they must
+		// be found by searching the object's data.
+		rootData := rootContents.GetFullData()
+		for i := 0; i < root.GetDegree(); i++ {
+			require.True(t, bytes.Contains(rootData, rootContents.GetOutgoingReference(i).GetHash()))
+		}
+
+		for reference, contents := range h.storage.objects {
+			data := contents.GetFullData()
+			for name, needle := range forbidden {
+				require.False(t, bytes.Contains(data, needle), "Object %s contains %s", reference, name)
+			}
+		}
+	})
+
+	t.Run("GraphletHitIndexContentDefined", func(t *testing.T) {
+		// The initial lookup result, including its index of
+		// graphlet hits, must only depend on the set of hits
+		// that were stored. Not on the order in which they
+		// were stored, and not on the configuration of the
+		// builder (test F1-b). Settings that do affect what is
+		// stored, such as the maximum number of hoisted
+		// dependencies, are part of the action tag key, and
+		// thus cause different tags to be used.
+		storeVariants := func(variants []uint32, concurrency uint32) object.LocalReference {
+			h := newCacheTestHarness(t)
+			h.queues = model_evaluation.NewSimpleRecursiveComputerEvaluationQueuesFactory[object.LocalReference, model_core.ReferenceMetadata](concurrency).NewQueues()
+			for _, variant := range variants {
+				_, evaluations := h.build(ctx, t, graphletHitIndexExposureFunctions, map[uint32]uint32{
+					keyA: graphletHitIndexExposureValue(variant),
+					keyB: graphletHitIndexExposureValueB,
+				}, keyRoot)
+				require.NotZero(t, evaluations[keyRoot])
+			}
+			return getGraphletHitIndexRoot(t, h)
+		}
+
+		var ascending, descending, interleaved []uint32
+		for variant := uint32(0); variant < graphletHitIndexExposureVariants; variant++ {
+			ascending = append(ascending, variant)
+			descending = append(descending, graphletHitIndexExposureVariants-1-variant)
+			interleaved = append(interleaved, (variant*5)%graphletHitIndexExposureVariants)
+		}
+		root := storeVariants(ascending, 1)
+		require.Equal(t, root, storeVariants(descending, 8))
+		require.Equal(t, root, storeVariants(interleaved, 3))
 	})
 
 	t.Run("ManyDependencies", func(t *testing.T) {

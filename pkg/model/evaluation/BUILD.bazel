@@ -64,6 +64,7 @@ go_library(
 go_test(
     name = "evaluation_test",
     srcs = [
+        "export_test.go",
         "graphlet_hit_index_internal_test.go",
         "graphlet_test.go",
         "key_message_types_test.go",
