@@ -282,6 +282,74 @@ func decodePackageGroupNode[TReference any](
 	return n, nil
 }
 
+// GetPackageGroupVisibilityLabels returns a sequence of "visibility"
+// labels that denotes the same set of packages as a PackageGroup
+// message. It is the inverse of NewPackageGroupFromVisibility(), except
+// that the labels are normalized: they are sorted, and labels that are
+// subsumed by others are omitted.
+//
+// Like in Bazel, //visibility:public and //visibility:private are
+// returned without a repo, as they have the same meaning in every
+// repo. All other labels are canonical.
+func GetPackageGroupVisibilityLabels[TReference any](
+	ctx context.Context,
+	readers *ValueReaders[TReference],
+	packageGroup model_core.Message[model_starlark_pb.PackageGroupView, TReference],
+) ([]pg_label.AbsoluteLabel, error) {
+	tree, err := decodePackageGroupNode(ctx, readers, model_core.Nested(packageGroup, packageGroup.Message.GetTree()), false)
+	if err != nil {
+		return nil, err
+	}
+	if tree.includeSubpackages {
+		return []pg_label.AbsoluteLabel{visibilityPublicLabel}, nil
+	}
+
+	var labels []string
+	for _, repo := range slices.Sorted(maps.Keys(tree.subpackages)) {
+		labels = appendPackageGroupNodeVisibilityLabels(labels, "@@"+repo+"//", "", tree.subpackages[repo])
+	}
+	labels = append(labels, packageGroup.Message.GetIncludePackageGroups().ToSlice()...)
+	if len(labels) == 0 {
+		return []pg_label.AbsoluteLabel{visibilityPrivateLabel}, nil
+	}
+	absoluteLabels := make([]pg_label.AbsoluteLabel, 0, len(labels))
+	for _, l := range labels {
+		absoluteLabel, err := pg_label.NewAbsoluteLabel(l)
+		if err != nil {
+			return nil, fmt.Errorf("invalid label %#v: %w", l, err)
+		}
+		absoluteLabels = append(absoluteLabels, absoluteLabel)
+	}
+	return absoluteLabels, nil
+}
+
+var (
+	visibilityPublicLabel  = pg_label.MustNewAbsoluteLabel("//visibility:public")
+	visibilityPrivateLabel = pg_label.MustNewAbsoluteLabel("//visibility:private")
+)
+
+// appendPackageGroupNodeVisibilityLabels appends "visibility" labels
+// for a node in the tree of a package group, and all of its children.
+func appendPackageGroupNodeVisibilityLabels(labels []string, repoPrefix, packagePath string, n *packageGroupNode) []string {
+	if n.includeSubpackages {
+		// Package groups created from "visibility" labels can
+		// only include all subpackages through __subpackages__,
+		// which also includes the package itself.
+		return append(labels, repoPrefix+packagePath+":__subpackages__")
+	}
+	if n.includePackage {
+		labels = append(labels, repoPrefix+packagePath+":__pkg__")
+	}
+	for _, component := range slices.Sorted(maps.Keys(n.subpackages)) {
+		childPath := component
+		if packagePath != "" {
+			childPath = packagePath + "/" + component
+		}
+		labels = appendPackageGroupNodeVisibilityLabels(labels, repoPrefix, childPath, n.subpackages[component])
+	}
+	return labels
+}
+
 // AddPackageToPackageGroup returns a copy of a PackageGroup message to
 // which a single package has been added. If the package is already
 // part of the package group, the original message is returned.
