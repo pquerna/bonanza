@@ -1441,7 +1441,7 @@ func (e *Evaluation) downloadOutputs(ctx context.Context, destination string) er
 			return err
 		}
 		name := l.GetRepoRelativePath()
-		if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
+		if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			return err
 		}
 		properties := file.GetProperties()
@@ -1449,9 +1449,9 @@ func (e *Evaluation) downloadOutputs(ctx context.Context, destination string) er
 		if err != nil {
 			return err
 		}
-		mode := fs.FileMode(0644)
+		mode := fs.FileMode(0o644)
 		if properties.GetIsExecutable() {
-			mode = 0755
+			mode = 0o755
 		}
 		out, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 		if err != nil {
