@@ -51,6 +51,7 @@ type ComputerFactory[TReference any, TMetadata model_core.ReferenceMetadata] int
 		parsedObjectPoolIngester *model_parser.ParsedObjectPoolIngester[TReference],
 		objectExporter model_core.ObjectExporter[TReference, object.LocalReference],
 		chunkingParameters chunking.Parameters,
+		credentialGrant []byte,
 	) Computer[TReference, TMetadata]
 }
 
@@ -295,6 +296,7 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 					parsedObjectPoolIngester,
 					objectExporter,
 					chunkingParameters,
+					action.CredentialGrant,
 				),
 				e.registry,
 				referenceFormat,

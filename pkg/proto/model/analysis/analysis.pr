@@ -1762,6 +1762,49 @@ message HttpArchiveContents {
   }
 }
 
+message CredentialAuthorization {
+  message Key {
+    option (bonanza.model.evaluation.description.key_description) = {
+      template: "Obtaining credential authorization"
+    };
+  }
+
+  message Value {
+    // A bonanza.credentials.Authorization message in binary form, as
+    // returned by the credential service when the client created the
+    // grant of the build. Not set if the build has no grant.
+    //
+    // Clients provide this value as an override. It is not part of
+    // BuildSpecification, as it changes for every build.
+    bytes authorization = 1;
+
+    // Ed25519 signature of 'authorization', computed by the credential
+    // service.
+    bytes signature = 2;
+  }
+}
+
+message CredentialHostAccess {
+  message Key {
+    option (bonanza.model.evaluation.description.key_description) = {
+      template: "Checking whether the build may use credentials for host {host}"
+    };
+    // The name of the host.
+    string host = 1;
+  }
+
+  message Value {
+    // Whether the credential service authorized the build to obtain
+    // credentials for the host.
+    //
+    // Results of fetches depend on this value for the hosts they
+    // access. Cached results obtained using credentials are therefore
+    // only used by builds that are authorized to obtain them, and so
+    // are any results derived from them.
+    bool authorized = 1;
+  }
+}
+
 message HttpFileContents {
   message Key {
     option (bonanza.model.evaluation.description.key_description) = {

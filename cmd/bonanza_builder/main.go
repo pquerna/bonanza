@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"os"
 
@@ -126,6 +127,15 @@ func main() {
 			return util.StatusWrap(err, "Failed to marshal worker ID")
 		}
 
+		credentialAuthorizationPublicKeys := make([]ed25519.PublicKey, 0, len(configuration.GetCredentialAuthorizationPkixPublicKeys()))
+		for i, pkixPublicKey := range configuration.GetCredentialAuthorizationPkixPublicKeys() {
+			publicKey, err := crypto.ParsePKIXEd25519PublicKey(pkixPublicKey)
+			if err != nil {
+				return util.StatusWrapf(err, "Invalid credential authorization public key at index %d", i)
+			}
+			credentialAuthorizationPublicKeys = append(credentialAuthorizationPublicKeys, publicKey)
+		}
+
 		cacheTagSignaturePrivateKey, err := crypto.ParsePEMWithEd25519PrivateKey([]byte(configuration.GetCacheTagSignaturePrivateKey()))
 		if err != nil {
 			return util.StatusWrap(err, "Failed to create cache tag signature private key")
@@ -168,6 +178,7 @@ func main() {
 							buildFileBuiltins,
 							semaphore.NewWeighted(configuration.GetObjectStoreConcurrency()),
 							binaryEncoderFactory,
+							credentialAuthorizationPublicKeys,
 						),
 						&queuesFactory[buffered.Reference, buffered.ReferenceMetadata]{
 							local:  model_evaluation.NewSimpleRecursiveComputerEvaluationQueuesFactory[buffered.Reference, buffered.ReferenceMetadata](configuration.GetLocalEvaluationConcurrency()),

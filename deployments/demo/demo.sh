@@ -46,6 +46,8 @@ done
     "$(rlocation build_bonanza/deployments/demo/bonanza_storage_frontend.jsonnet)" &
 "$(rlocation build_bonanza/cmd/bonanza_scheduler/bonanza_scheduler_/bonanza_scheduler)" \
     "$(rlocation build_bonanza/deployments/demo/bonanza_scheduler.jsonnet)" &
+"$(rlocation build_bonanza/cmd/bonanza_credential_service/bonanza_credential_service_/bonanza_credential_service)" \
+    "$(rlocation build_bonanza/deployments/demo/bonanza_credential_service.jsonnet)" &
 "$(rlocation build_bonanza/cmd/bonanza_browser/bonanza_browser_/bonanza_browser)" \
     "$(rlocation build_bonanza/deployments/demo/bonanza_browser.jsonnet)" &
 "$(rlocation com_github_buildbarn_bb_remote_execution/cmd/bb_runner/bb_runner_/bb_runner)" \

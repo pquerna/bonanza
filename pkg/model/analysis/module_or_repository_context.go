@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -509,6 +510,13 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownload(thread *
 
 	sortedHeaders := make([]protorecord.Built[model_fetch_pb.Target_HeaderView], 0, len(headers))
 	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		// The target is part of the key of HttpFileContents,
+		// which is stored. Credentials may therefore not be
+		// placed in it. The fetcher obtains credentials from
+		// the credential service instead.
+		if isCredentialHeader(name) {
+			continue
+		}
 		sortedHeaders = append(sortedHeaders, (&model_fetch_pb.Target_HeaderBuilder{}).
 			SetName(name).
 			SetValue(headers[name]).Build())
@@ -517,7 +525,8 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doDownload(thread *
 		SetUrls(protorecord.BuildRepeatedString(urls...)).
 		SetIntegrity(integrityMessage.Build()).
 		SetHeaders(protorecord.BuildRepeatedMessage(sortedHeaders...))
-	// TODO: Set auth!
+	// Credentials provided through auth are ignored for the same
+	// reason as those provided through headers.
 
 	fileContentsValue := mrc.environment.GetHTTPFileContentsValue((&model_analysis_pb.HttpFileContents_KeyBuilder{}).
 		SetFetchOptions((&model_analysis_pb.HttpFetchOptionsBuilder{}).
@@ -2195,4 +2204,17 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) relativizeSymlinksR
 		}
 	}
 	return nil
+}
+
+// isCredentialHeader returns true if an HTTP header provided to
+// download() carries credentials. Such headers are not sent, as they
+// would otherwise end up in keys that are stored. The fetcher obtains
+// credentials from the credential service instead.
+func isCredentialHeader(name string) bool {
+	switch http.CanonicalHeaderKey(name) {
+	case "Authorization", "Cookie", "Proxy-Authorization":
+		return true
+	default:
+		return false
+	}
 }

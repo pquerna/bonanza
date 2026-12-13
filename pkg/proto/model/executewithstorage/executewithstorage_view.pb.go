@@ -74,6 +74,15 @@ func (ActionView) validate(r protorecord.Region, maximumDepth, linkTableSize int
 			if err := protorecord.ValidateMessageField[messagetype.TypeView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.executewithstorage.Action", "action_type", err)
 			}
+		case 5:
+			if err := protorecord.ValidateFieldElements(field.Region, field.Layout, func(_ int, element protorecord.Region, flagged bool) error {
+				if flagged {
+					return protorecord.ErrLinkFlagMismatch
+				}
+				return nil
+			}); err != nil {
+				return protorecord.FieldError("bonanza.model.executewithstorage.Action", "credential_grant", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -105,6 +114,12 @@ func (v ActionView) GetActionType() messagetype.TypeView {
 	return messagetype.TypeView{Message: protorecord.GetRecordMessage(v.Message, 4)}
 }
 
+// GetCredentialGrant returns the value of field credential_grant.
+func (v ActionView) GetCredentialGrant() []byte {
+	payload, _ := protorecord.GetRecordSingularField(v.Region(), 5)
+	return payload
+}
+
 // AppendLinkSlots appends the locations of the indices of all links
 // contained in the message.
 func (v ActionView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
@@ -121,7 +136,7 @@ func (v ActionView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v ActionView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0x3c, 0x3c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x7c, 0x3c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return object.NamespaceView{Message: element}.HasUnknownFields()

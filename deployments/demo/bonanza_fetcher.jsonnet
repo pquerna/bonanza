@@ -52,4 +52,10 @@ local statePath = std.extVar('STATE_PATH');
   concurrency: 10,
   workerId: { host: std.extVar('HOSTNAME') },
   httpClient: {},
+
+  // Credential service from which credentials are obtained on behalf of
+  // builds that carry a grant.
+  credentialServiceGrpcClient: {
+    address: 'unix://%s/bonanza_credential_service_workers.sock' % statePath,
+  },
 }

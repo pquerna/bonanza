@@ -104,6 +104,16 @@ var commonFlags = []flag{
 		},
 	},
 	{
+		longName:    "credential_host",
+		description: "Name of a host for which credentials are read from the user's .netrc file (located through $NETRC, or at ~/.netrc) and handed to the credential service, which only gives them to workers that its policy permits to receive them. Credentials are never sent to the builder, nor stored. May be provided multiple times. Requires --credential_service.",
+		flagType:    stringListFlagType{},
+	},
+	{
+		longName:    "credential_service",
+		description: "A URI of a bonanza_credential_service endpoint, from which a grant is obtained that the build carries. Workers present the grant to obtain credentials for the hosts they access. The supported schemas are grpc, grpcs (grpc with TLS enabled) and unix (local UNIX sockets).",
+		flagType:    stringFlagType{},
+	},
+	{
 		longName:    "enable_platform_specific_config",
 		description: "If true, Bazel picks up host-OS-specific config lines from bazelrc files. For example, if the host OS is Linux and you run bazel build, Bazel picks up lines starting with build:linux. Supported OS identifiers are linux, macos, windows, freebsd, and openbsd. Enabling this flag is equivalent to using --config=linux on Linux, --config=windows on Windows, etc.",
 		flagType: boolFlagType{

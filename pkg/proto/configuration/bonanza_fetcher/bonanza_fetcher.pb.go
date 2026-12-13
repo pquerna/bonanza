@@ -41,6 +41,7 @@ type ApplicationConfiguration struct {
 	xxx_hidden_LocalObjectStore                *local.StoreConfiguration                    `protobuf:"bytes,12,opt,name=local_object_store,json=localObjectStore"`
 	xxx_hidden_ParsedObjectPool                *parser.ParsedObjectPool                     `protobuf:"bytes,11,opt,name=parsed_object_pool,json=parsedObjectPool"`
 	xxx_hidden_PermitUnencryptedBinaryEncoders bool                                         `protobuf:"varint,13,opt,name=permit_unencrypted_binary_encoders,json=permitUnencryptedBinaryEncoders"`
+	xxx_hidden_CredentialServiceGrpcClient     *grpc.ClientConfiguration                    `protobuf:"bytes,14,opt,name=credential_service_grpc_client,json=credentialServiceGrpcClient"`
 	unknownFields                              protoimpl.UnknownFields
 	sizeCache                                  protoimpl.SizeCache
 }
@@ -154,6 +155,13 @@ func (x *ApplicationConfiguration) GetPermitUnencryptedBinaryEncoders() bool {
 	return false
 }
 
+func (x *ApplicationConfiguration) GetCredentialServiceGrpcClient() *grpc.ClientConfiguration {
+	if x != nil {
+		return x.xxx_hidden_CredentialServiceGrpcClient
+	}
+	return nil
+}
+
 func (x *ApplicationConfiguration) SetGlobal(v *global.Configuration) {
 	x.xxx_hidden_Global = v
 }
@@ -200,6 +208,10 @@ func (x *ApplicationConfiguration) SetParsedObjectPool(v *parser.ParsedObjectPoo
 
 func (x *ApplicationConfiguration) SetPermitUnencryptedBinaryEncoders(v bool) {
 	x.xxx_hidden_PermitUnencryptedBinaryEncoders = v
+}
+
+func (x *ApplicationConfiguration) SetCredentialServiceGrpcClient(v *grpc.ClientConfiguration) {
+	x.xxx_hidden_CredentialServiceGrpcClient = v
 }
 
 func (x *ApplicationConfiguration) HasGlobal() bool {
@@ -258,6 +270,13 @@ func (x *ApplicationConfiguration) HasParsedObjectPool() bool {
 	return x.xxx_hidden_ParsedObjectPool != nil
 }
 
+func (x *ApplicationConfiguration) HasCredentialServiceGrpcClient() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_CredentialServiceGrpcClient != nil
+}
+
 func (x *ApplicationConfiguration) ClearGlobal() {
 	x.xxx_hidden_Global = nil
 }
@@ -290,6 +309,10 @@ func (x *ApplicationConfiguration) ClearParsedObjectPool() {
 	x.xxx_hidden_ParsedObjectPool = nil
 }
 
+func (x *ApplicationConfiguration) ClearCredentialServiceGrpcClient() {
+	x.xxx_hidden_CredentialServiceGrpcClient = nil
+}
+
 type ApplicationConfiguration_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -305,6 +328,7 @@ type ApplicationConfiguration_builder struct {
 	LocalObjectStore                *local.StoreConfiguration
 	ParsedObjectPool                *parser.ParsedObjectPool
 	PermitUnencryptedBinaryEncoders bool
+	CredentialServiceGrpcClient     *grpc.ClientConfiguration
 }
 
 func (b0 ApplicationConfiguration_builder) Build() *ApplicationConfiguration {
@@ -323,6 +347,7 @@ func (b0 ApplicationConfiguration_builder) Build() *ApplicationConfiguration {
 	x.xxx_hidden_LocalObjectStore = b.LocalObjectStore
 	x.xxx_hidden_ParsedObjectPool = b.ParsedObjectPool
 	x.xxx_hidden_PermitUnencryptedBinaryEncoders = b.PermitUnencryptedBinaryEncoders
+	x.xxx_hidden_CredentialServiceGrpcClient = b.CredentialServiceGrpcClient
 	return m0
 }
 
@@ -330,7 +355,8 @@ var File_bonanza_build_pkg_proto_configuration_bonanza_fetcher_bonanza_fetcher_p
 
 const file_bonanza_build_pkg_proto_configuration_bonanza_fetcher_bonanza_fetcher_proto_rawDesc = "" +
 	"\n" +
-	"Kbonanza.build/pkg/proto/configuration/bonanza_fetcher/bonanza_fetcher.proto\x12%bonanza.configuration.bonanza_fetcher\x1a?bonanza.build/pkg/proto/configuration/model/parser/parser.proto\x1aFbonanza.build/pkg/proto/configuration/storage/object/local/local.proto\x1a\\github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/filesystem.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1aPgithub.com/buildbarn/bb-storage/pkg/proto/configuration/http/client/client.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/x509/x509.proto\"\x89\t\n" +
+	"Kbonanza.build/pkg/proto/configuration/bonanza_fetcher/bonanza_fetcher.proto\x12%bonanza.configuration.bonanza_fetcher\x1a?bonanza.build/pkg/proto/configuration/model/parser/parser.proto\x1aFbonanza.build/pkg/proto/configuration/storage/object/local/local.proto\x1a\\github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/filesystem.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1aPgithub.com/buildbarn/bb-storage/pkg/proto/configuration/http/client/client.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/x509/x509.proto\"\x81\n" +
+	"\n" +
 	"\x18ApplicationConfiguration\x12E\n" +
 	"\x06global\x18\x01 \x01(\v2-.buildbarn.configuration.global.ConfigurationR\x06global\x12a\n" +
 	"\x13storage_grpc_client\x18\x02 \x01(\v21.buildbarn.configuration.grpc.ClientConfigurationR\x11storageGrpcClient\x12S\n" +
@@ -345,7 +371,8 @@ const file_bonanza_build_pkg_proto_configuration_bonanza_fetcher_bonanza_fetcher
 	" \x01(\x04R\vconcurrency\x12l\n" +
 	"\x12local_object_store\x18\f \x01(\v2>.bonanza.configuration.storage.object.local.StoreConfigurationR\x10localObjectStore\x12b\n" +
 	"\x12parsed_object_pool\x18\v \x01(\v24.bonanza.configuration.model.parser.ParsedObjectPoolR\x10parsedObjectPool\x12K\n" +
-	"\"permit_unencrypted_binary_encoders\x18\r \x01(\bR\x1fpermitUnencryptedBinaryEncoders\x1a;\n" +
+	"\"permit_unencrypted_binary_encoders\x18\r \x01(\bR\x1fpermitUnencryptedBinaryEncoders\x12v\n" +
+	"\x1ecredential_service_grpc_client\x18\x0e \x01(\v21.buildbarn.configuration.grpc.ClientConfigurationR\x1bcredentialServiceGrpcClient\x1a;\n" +
 	"\rWorkerIdEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B<Z5bonanza.build/pkg/proto/configuration/bonanza_fetcher\x92\x03\x02\b\x02b\beditionsp\xe9\a"
@@ -363,20 +390,21 @@ var file_bonanza_build_pkg_proto_configuration_bonanza_fetcher_bonanza_fetcher_p
 	(*parser.ParsedObjectPool)(nil),                     // 8: bonanza.configuration.model.parser.ParsedObjectPool
 }
 var file_bonanza_build_pkg_proto_configuration_bonanza_fetcher_bonanza_fetcher_proto_depIdxs = []int32{
-	2, // 0: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.global:type_name -> buildbarn.configuration.global.Configuration
-	3, // 1: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.storage_grpc_client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
-	4, // 2: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.http_client:type_name -> buildbarn.configuration.http.client.Configuration
-	5, // 3: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.file_pool:type_name -> buildbarn.configuration.filesystem.FilePoolConfiguration
-	3, // 4: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.remote_worker_grpc_client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
-	6, // 5: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.client_certificate_verifier:type_name -> buildbarn.configuration.x509.ClientCertificateVerifierConfiguration
-	1, // 6: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.worker_id:type_name -> bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.WorkerIdEntry
-	7, // 7: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.local_object_store:type_name -> bonanza.configuration.storage.object.local.StoreConfiguration
-	8, // 8: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.parsed_object_pool:type_name -> bonanza.configuration.model.parser.ParsedObjectPool
-	9, // [9:9] is the sub-list for method output_type
-	9, // [9:9] is the sub-list for method input_type
-	9, // [9:9] is the sub-list for extension type_name
-	9, // [9:9] is the sub-list for extension extendee
-	0, // [0:9] is the sub-list for field type_name
+	2,  // 0: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.global:type_name -> buildbarn.configuration.global.Configuration
+	3,  // 1: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.storage_grpc_client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	4,  // 2: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.http_client:type_name -> buildbarn.configuration.http.client.Configuration
+	5,  // 3: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.file_pool:type_name -> buildbarn.configuration.filesystem.FilePoolConfiguration
+	3,  // 4: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.remote_worker_grpc_client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	6,  // 5: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.client_certificate_verifier:type_name -> buildbarn.configuration.x509.ClientCertificateVerifierConfiguration
+	1,  // 6: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.worker_id:type_name -> bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.WorkerIdEntry
+	7,  // 7: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.local_object_store:type_name -> bonanza.configuration.storage.object.local.StoreConfiguration
+	8,  // 8: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.parsed_object_pool:type_name -> bonanza.configuration.model.parser.ParsedObjectPool
+	3,  // 9: bonanza.configuration.bonanza_fetcher.ApplicationConfiguration.credential_service_grpc_client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	10, // [10:10] is the sub-list for method output_type
+	10, // [10:10] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_bonanza_build_pkg_proto_configuration_bonanza_fetcher_bonanza_fetcher_proto_init() }

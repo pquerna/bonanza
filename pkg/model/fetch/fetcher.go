@@ -15,5 +15,8 @@ import (
 type Fetcher interface {
 	// Fetch the file at a given URL. If known, the size of the
 	// file is returned. Otherwise, the size is -1.
-	Fetch(ctx context.Context, url string, headers protorecord.RepeatedMessage[model_fetch_pb.Target_HeaderView]) (body io.ReadCloser, sizeBytes int64, err error)
+	//
+	// If credentials is not nil, it is used to obtain credentials
+	// for each request that is sent.
+	Fetch(ctx context.Context, url string, headers protorecord.RepeatedMessage[model_fetch_pb.Target_HeaderView], credentials CredentialSource) (body io.ReadCloser, sizeBytes int64, err error)
 }

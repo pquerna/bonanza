@@ -11061,6 +11061,331 @@ func (b *HttpArchiveContents_Value_ExistsBuilder) Build() protorecord.Built[Http
 	return protorecord.BuildPayload[HttpArchiveContents_Value_ExistsView](b)
 }
 
+// CredentialAuthorizationBuilder constructs message bonanza.model.analysis.CredentialAuthorization.
+type CredentialAuthorizationBuilder struct {
+}
+
+var _ protorecord.PayloadBuilder = (*CredentialAuthorizationBuilder)(nil)
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *CredentialAuthorizationBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *CredentialAuthorizationBuilder) AppendTo(dst []byte) []byte {
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *CredentialAuthorizationBuilder) Build() protorecord.Built[CredentialAuthorizationView] {
+	if b == nil {
+		return protorecord.Built[CredentialAuthorizationView]{}
+	}
+	return protorecord.BuildPayload[CredentialAuthorizationView](b)
+}
+
+// CredentialAuthorization_KeyBuilder constructs message bonanza.model.analysis.CredentialAuthorization.Key.
+type CredentialAuthorization_KeyBuilder struct {
+}
+
+var _ protorecord.PayloadBuilder = (*CredentialAuthorization_KeyBuilder)(nil)
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *CredentialAuthorization_KeyBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *CredentialAuthorization_KeyBuilder) AppendTo(dst []byte) []byte {
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *CredentialAuthorization_KeyBuilder) Build() protorecord.Built[CredentialAuthorization_KeyView] {
+	if b == nil {
+		return protorecord.Built[CredentialAuthorization_KeyView]{}
+	}
+	return protorecord.BuildPayload[CredentialAuthorization_KeyView](b)
+}
+
+// CredentialAuthorization_ValueBuilder constructs message bonanza.model.analysis.CredentialAuthorization.Value.
+type CredentialAuthorization_ValueBuilder struct {
+	f1    []byte
+	f2    []byte
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*CredentialAuthorization_ValueBuilder)(nil)
+
+// SetAuthorization sets field authorization.
+func (b *CredentialAuthorization_ValueBuilder) SetAuthorization(value []byte) *CredentialAuthorization_ValueBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// SetSignature sets field signature.
+func (b *CredentialAuthorization_ValueBuilder) SetSignature(value []byte) *CredentialAuthorization_ValueBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f2 = value
+	return b
+}
+
+// GetAuthorization returns the value of field authorization.
+func (b *CredentialAuthorization_ValueBuilder) GetAuthorization() []byte {
+	return b.f1
+}
+
+// GetSignature returns the value of field signature.
+func (b *CredentialAuthorization_ValueBuilder) GetSignature() []byte {
+	return b.f2
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *CredentialAuthorization_ValueBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if !(len(b.f1) == 0) {
+		mask |= 0x4
+		payloadsSize += uint64(len(b.f1))
+	}
+	if !(len(b.f2) == 0) {
+		mask |= 0x8
+		payloadsSize += uint64(len(b.f2))
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *CredentialAuthorization_ValueBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [2]int
+	var layouts [2]protorecord.FieldLayout
+	n := 0
+	if !(len(b.f1) == 0) {
+		mask |= 0x4
+		sizes[n] = len(b.f1)
+		n++
+	}
+	if !(len(b.f2) == 0) {
+		mask |= 0x8
+		sizes[n] = len(b.f2)
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = append(dst, b.f1...)
+	}
+	if mask&0x8 != 0 {
+		dst = append(dst, b.f2...)
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *CredentialAuthorization_ValueBuilder) Build() protorecord.Built[CredentialAuthorization_ValueView] {
+	if b == nil {
+		return protorecord.Built[CredentialAuthorization_ValueView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[CredentialAuthorization_ValueView](b)
+}
+
+// CredentialHostAccessBuilder constructs message bonanza.model.analysis.CredentialHostAccess.
+type CredentialHostAccessBuilder struct {
+}
+
+var _ protorecord.PayloadBuilder = (*CredentialHostAccessBuilder)(nil)
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *CredentialHostAccessBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *CredentialHostAccessBuilder) AppendTo(dst []byte) []byte {
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *CredentialHostAccessBuilder) Build() protorecord.Built[CredentialHostAccessView] {
+	if b == nil {
+		return protorecord.Built[CredentialHostAccessView]{}
+	}
+	return protorecord.BuildPayload[CredentialHostAccessView](b)
+}
+
+// CredentialHostAccess_KeyBuilder constructs message bonanza.model.analysis.CredentialHostAccess.Key.
+type CredentialHostAccess_KeyBuilder struct {
+	f1    string
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*CredentialHostAccess_KeyBuilder)(nil)
+
+// SetHost sets field host.
+func (b *CredentialHostAccess_KeyBuilder) SetHost(value string) *CredentialHostAccess_KeyBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// GetHost returns the value of field host.
+func (b *CredentialHostAccess_KeyBuilder) GetHost() string {
+	return b.f1
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *CredentialHostAccess_KeyBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if !(len(b.f1) == 0) {
+		mask |= 0x4
+		payloadsSize += uint64(len(b.f1))
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *CredentialHostAccess_KeyBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [1]int
+	var layouts [1]protorecord.FieldLayout
+	n := 0
+	if !(len(b.f1) == 0) {
+		mask |= 0x4
+		sizes[n] = len(b.f1)
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = append(dst, b.f1...)
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *CredentialHostAccess_KeyBuilder) Build() protorecord.Built[CredentialHostAccess_KeyView] {
+	if b == nil {
+		return protorecord.Built[CredentialHostAccess_KeyView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[CredentialHostAccess_KeyView](b)
+}
+
+// CredentialHostAccess_ValueBuilder constructs message bonanza.model.analysis.CredentialHostAccess.Value.
+type CredentialHostAccess_ValueBuilder struct {
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*CredentialHostAccess_ValueBuilder)(nil)
+
+// SetAuthorized sets field authorized.
+func (b *CredentialHostAccess_ValueBuilder) SetAuthorized(value bool) *CredentialHostAccess_ValueBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	if value {
+		b.state |= 0x4
+	} else {
+		b.state &^= 0x4
+	}
+	return b
+}
+
+// GetAuthorized returns the value of field authorized.
+func (b *CredentialHostAccess_ValueBuilder) GetAuthorized() bool {
+	return (b.state&0x4 != 0)
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *CredentialHostAccess_ValueBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if b.state&0x4 != 0 {
+		mask |= 0x4
+		payloadsSize += uint64(protorecord.SizeBool((b.state&0x4 != 0)))
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *CredentialHostAccess_ValueBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [1]int
+	var layouts [1]protorecord.FieldLayout
+	n := 0
+	if b.state&0x4 != 0 {
+		mask |= 0x4
+		sizes[n] = protorecord.SizeBool((b.state&0x4 != 0))
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = protorecord.AppendBool(dst, (b.state&0x4 != 0))
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *CredentialHostAccess_ValueBuilder) Build() protorecord.Built[CredentialHostAccess_ValueView] {
+	if b == nil {
+		return protorecord.Built[CredentialHostAccess_ValueView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[CredentialHostAccess_ValueView](b)
+}
+
 // HttpFileContentsBuilder constructs message bonanza.model.analysis.HttpFileContents.
 type HttpFileContentsBuilder struct {
 }

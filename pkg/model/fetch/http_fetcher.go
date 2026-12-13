@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 
@@ -26,7 +27,7 @@ func NewHTTPFetcher(client *http.Client) Fetcher {
 	}
 }
 
-func (f *httpFetcher) Fetch(ctx context.Context, url string, headers protorecord.RepeatedMessage[model_fetch_pb.Target_HeaderView]) (io.ReadCloser, int64, error) {
+func (f *httpFetcher) Fetch(ctx context.Context, url string, headers protorecord.RepeatedMessage[model_fetch_pb.Target_HeaderView], credentials CredentialSource) (io.ReadCloser, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, 0, util.StatusWrapWithCode(err, codes.InvalidArgument, "Failed to create HTTP request")
@@ -35,8 +36,24 @@ func (f *httpFetcher) Fetch(ctx context.Context, url string, headers protorecord
 		req.Header.Set(entry.GetName(), entry.GetValue())
 	}
 
-	resp, err := f.client.Do(req)
+	client := f.client
+	if credentials != nil {
+		// Obtain credentials for each request that is sent,
+		// including requests that follow redirects, as each of
+		// them may be sent to a different host.
+		clientWithCredentials := *f.client
+		clientWithCredentials.Transport = &credentialAddingRoundTripper{
+			base:        f.client.Transport,
+			credentials: credentials,
+		}
+		client = &clientWithCredentials
+	}
+	resp, err := client.Do(req)
 	if err != nil {
+		var credentialsErr credentialsError
+		if errors.As(err, &credentialsErr) {
+			return nil, 0, util.StatusWrapf(credentialsErr.err, "Failed to obtain credentials for %#v", credentialsErr.url)
+		}
 		return nil, 0, util.StatusWrapfWithCode(err, codes.Internal, "Failed to download file %#v", url)
 	}
 
@@ -48,4 +65,46 @@ func (f *httpFetcher) Fetch(ctx context.Context, url string, headers protorecord
 	default:
 		return nil, 0, status.Errorf(codes.Internal, "Received unexpected HTTP response %#v", resp.Status)
 	}
+}
+
+// credentialsError is returned by credentialAddingRoundTripper if
+// credentials cannot be obtained. It allows the error to be
+// distinguished from transport errors, so that its code is preserved.
+type credentialsError struct {
+	url string
+	err error
+}
+
+func (e credentialsError) Error() string {
+	return e.err.Error()
+}
+
+// credentialAddingRoundTripper adds credentials to each request that
+// is sent through it.
+type credentialAddingRoundTripper struct {
+	base        http.RoundTripper
+	credentials CredentialSource
+}
+
+func (rt *credentialAddingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	headers, err := rt.credentials.GetCredentials(req.Context(), req.URL)
+	if err != nil {
+		if req.Body != nil {
+			req.Body.Close()
+		}
+		return nil, credentialsError{url: req.URL.String(), err: err}
+	}
+	if len(headers) > 0 {
+		// Round trippers may not modify the request they are
+		// provided, so add the headers to a copy.
+		req = req.Clone(req.Context())
+		for name, values := range headers {
+			req.Header[http.CanonicalHeaderKey(name)] = values
+		}
+	}
+	base := rt.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(req)
 }

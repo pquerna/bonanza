@@ -74,6 +74,8 @@ func (e *executor) Execute(ctx context.Context, action model_executewithstorage_
 				Reference: actionReference,
 				Encoders:  action.GetActionEncoders(),
 				Type:      actionType,
+
+				CredentialGrant: action.GetCredentialGrant(),
 			},
 		},
 		executionTimeout,

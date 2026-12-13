@@ -17,6 +17,7 @@ type ActionBuilder struct {
 	f2    protorecord.Built[protorecord.RepeatedMessage[encoding.BinaryEncoderView]]
 	f3    protorecord.Built[core.WeakDecodableReferenceView]
 	f4    protorecord.Built[messagetype.TypeView]
+	f5    []byte
 	state uint8
 }
 
@@ -51,6 +52,13 @@ func (b *ActionBuilder) SetActionType(value protorecord.Built[messagetype.TypeVi
 	return b
 }
 
+// SetCredentialGrant sets field credential_grant.
+func (b *ActionBuilder) SetCredentialGrant(value []byte) *ActionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f5 = value
+	return b
+}
+
 // HasNamespace returns whether field namespace is set.
 func (b *ActionBuilder) HasNamespace() bool {
 	return b.f1.IsSet()
@@ -64,6 +72,11 @@ func (b *ActionBuilder) HasActionReference() bool {
 // HasActionType returns whether field action_type is set.
 func (b *ActionBuilder) HasActionType() bool {
 	return b.f4.IsSet()
+}
+
+// GetCredentialGrant returns the value of field credential_grant.
+func (b *ActionBuilder) GetCredentialGrant() []byte {
+	return b.f5
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -93,14 +106,18 @@ func (b *ActionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		payloadsSize += uint64(b.f4.SizeBytes())
 		flags |= b.f4.Flags()
 	}
+	if !(len(b.f5) == 0) {
+		mask |= 0x40
+		payloadsSize += uint64(len(b.f5))
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [4]int
-	var layouts [4]protorecord.FieldLayout
+	var sizes [5]int
+	var layouts [5]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -132,6 +149,11 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 		}
 		n++
 	}
+	if !(len(b.f5) == 0) {
+		mask |= 0x40
+		sizes[n] = len(b.f5)
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -147,6 +169,9 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x20 != 0 {
 		dst = b.f4.AppendTo(dst)
+	}
+	if mask&0x40 != 0 {
+		dst = append(dst, b.f5...)
 	}
 	return dst
 }

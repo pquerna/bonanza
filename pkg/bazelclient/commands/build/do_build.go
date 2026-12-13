@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"bonanza.build/pkg/bazelclient/arguments"
@@ -908,30 +910,70 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 		}
 	*/
 
+	// Obtain a grant for the build. The credential service's
+	// statement of which hosts the build may obtain credentials for
+	// is provided as an override of CredentialAuthorization. It is
+	// provided even if no credential service is configured, so that
+	// all builds override the same keys and share cached results.
+	buildExecutionTimeout := 24 * time.Hour
+	credentialGrant := createCredentialGrant(context.Background(), logger, commonFlags, buildExecutionTimeout)
+
 	overrides, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (*list_pb.ListBuilder[model_evaluation_pb.EvaluationsView], error) {
-		buildSpecificationKey := model_core.NewSimpleTopLevelMessage[object.LocalReference](model_core.PackAny(
+		newOverride := func(keyType protorecord.Built[messagetype_pb.TypeView], key protorecord.PayloadBuilder, value model_core.PatchedMessage[*model_core_pb.OpaqueBuilder, dag.ObjectContentsWalker]) (*model_evaluation_pb.EvaluationsBuilder, []byte, error) {
+			keyReference, err := model_core.ComputeTopLevelMessageReference(
+				model_core.NewSimpleTopLevelMessage[object.LocalReference](model_core.PackAny(keyType, key)),
+				referenceFormat,
+			)
+			if err != nil {
+				return nil, nil, err
+			}
+			rawKeyReference := keyReference.GetRawReference()
+			return (&model_evaluation_pb.EvaluationsBuilder{}).
+				SetLeaf((&model_evaluation_pb.EvaluatedKeyBuilder{}).
+					SetKeyReference(rawKeyReference).
+					SetGraphlet((&model_evaluation_pb.GraphletBuilder{}).
+						SetEvaluation((&model_core_spill_pb.SpillableBuilder[model_evaluation_pb.GraphletView, model_evaluation_pb.EvaluationView]{}).
+							SetInline((&model_evaluation_pb.EvaluationBuilder{}).
+								SetValue(value.Merge(patcher).Build()).Build()).
+							Build()).Build()).Build()), rawKeyReference, nil
+		}
+
+		buildSpecificationOverride, buildSpecificationKeyReference, err := newOverride(
 			(model_analysis_pb.BuildSpecification_KeyView{}).Type(),
 			&model_analysis_pb.BuildSpecification_KeyBuilder{},
-		))
-		buildSpecificationKeyReference, err := model_core.ComputeTopLevelMessageReference(buildSpecificationKey, referenceFormat)
+			model_core.MarshalOpaque(
+				model_core.NewPatchedMessage(protorecord.UntypedMessage(buildSpecification.Build()), buildSpecificationPatcher),
+			),
+		)
+		if err != nil {
+			return nil, err
+		}
+		credentialAuthorizationOverride, credentialAuthorizationKeyReference, err := newOverride(
+			(model_analysis_pb.CredentialAuthorization_KeyView{}).Type(),
+			&model_analysis_pb.CredentialAuthorization_KeyBuilder{},
+			model_core.MarshalOpaque(
+				model_core.NewSimplePatchedMessage[dag.ObjectContentsWalker](protorecord.UntypedMessage(
+					(&model_analysis_pb.CredentialAuthorization_ValueBuilder{}).
+						SetAuthorization(credentialGrant.GetAuthorization()).
+						SetSignature(credentialGrant.GetAuthorizationSignature()).
+						Build(),
+				)),
+			),
+		)
 		if err != nil {
 			return nil, err
 		}
 
-		buildSpecificationValue := model_core.MarshalOpaque(
-			model_core.NewPatchedMessage(protorecord.UntypedMessage(buildSpecification.Build()), buildSpecificationPatcher),
-		)
-
-		override := (&model_evaluation_pb.EvaluationsBuilder{}).
-			SetLeaf((&model_evaluation_pb.EvaluatedKeyBuilder{}).
-				SetKeyReference(buildSpecificationKeyReference.GetRawReference()).
-				SetGraphlet((&model_evaluation_pb.GraphletBuilder{}).
-					SetEvaluation((&model_core_spill_pb.SpillableBuilder[model_evaluation_pb.GraphletView, model_evaluation_pb.EvaluationView]{}).
-						SetInline((&model_evaluation_pb.EvaluationBuilder{}).
-							SetValue(buildSpecificationValue.Merge(patcher).Build()).Build()).
-						Build()).Build()).Build())
+		// Overrides must be sorted by key reference.
+		sortedOverrides := []protorecord.Built[model_evaluation_pb.EvaluationsView]{
+			buildSpecificationOverride.Build(),
+			credentialAuthorizationOverride.Build(),
+		}
+		if bytes.Compare(buildSpecificationKeyReference, credentialAuthorizationKeyReference) > 0 {
+			slices.Reverse(sortedOverrides)
+		}
 		return (&list_pb.ListBuilder[model_evaluation_pb.EvaluationsView]{}).
-			SetElements(protorecord.BuildRepeatedMessage(override.Build())), nil
+			SetElements(protorecord.BuildRepeatedMessage(sortedOverrides...)), nil
 	})
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create overrides list message: %s", err))
@@ -1136,9 +1178,11 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 			Reference: &decodableActionReference,
 			Encoders:  evaluationEncoders,
 			Type:      util.Must(protorecord.NewKey(evaluationActionType)),
+
+			CredentialGrant: credentialGrant.GetGrant(),
 		},
 		encryptedaction_pb.Action_AdditionalData_builder{
-			ExecutionTimeout: &durationpb.Duration{Seconds: 24 * 60 * 60},
+			ExecutionTimeout: durationpb.New(buildExecutionTimeout),
 		}.Build(),
 		&resultReference,
 		&errBuild,

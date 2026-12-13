@@ -4,6 +4,7 @@ go_library(
     name = "build",
     srcs = [
         "browser_linker.go",
+        "credential_grant.go",
         "do_build.go",
         "embedded_directory.go",
         "encryption_keys.go",
@@ -23,6 +24,7 @@ go_library(
         "//pkg/bazelclient/embeddedmodules",
         "//pkg/bazelclient/formatted",
         "//pkg/bazelclient/logging",
+        "//pkg/credentials",
         "//pkg/crypto",
         "//pkg/dotbazel",
         "//pkg/encoding/protorecord",
@@ -41,6 +43,7 @@ go_library(
         "//pkg/model/parser",
         "//pkg/model/render",
         "//pkg/proto/browser",
+        "//pkg/proto/credentials",
         "//pkg/proto/encoding/protorecord/list",
         "//pkg/proto/encoding/protorecord/messagetype",
         "//pkg/proto/encryptedaction",
