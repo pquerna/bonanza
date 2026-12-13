@@ -6,7 +6,6 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"crypto/sha256"
-	"errors"
 	"iter"
 	"sync"
 	"testing"
@@ -162,6 +161,7 @@ func TestCachingClient(t *testing.T) {
 		baseClient,
 		newCache([]byte("signature public key"), newEncoders(false)),
 		/* prepareResult = */ nil,
+		util.DefaultErrorLogger,
 	)
 
 	platformPrivateKey1, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -314,7 +314,7 @@ func TestCachingClient(t *testing.T) {
 			newCache([]byte("other signature public key"), newEncoders(false)),
 			newCache([]byte("signature public key"), newEncoders(true)),
 		} {
-			otherClient := executewithstorage.NewCachingClient(baseClient, cache /* prepareResult = */, nil)
+			otherClient := executewithstorage.NewCachingClient(baseClient, cache /* prepareResult = */, nil, util.DefaultErrorLogger)
 			executionsBefore := baseClient.executions
 			var resultReference *model_core.Decodable[object.LocalReference]
 			var errRun error
@@ -356,6 +356,7 @@ func TestCachingClient(t *testing.T) {
 				preparations++
 				return &preparedResultReference, true, nil
 			},
+			util.DefaultErrorLogger,
 		)
 		runPreparing := func() *model_core.Decodable[object.LocalReference] {
 			var resultReference *model_core.Decodable[object.LocalReference]
@@ -401,6 +402,7 @@ func TestCachingClient(t *testing.T) {
 			func(ctx context.Context, resultReference *model_core.Decodable[object.LocalReference]) (*model_core.Decodable[object.LocalReference], bool, error) {
 				return &preparedResultReference, false, nil
 			},
+			util.DefaultErrorLogger,
 		)
 		executionsBefore := baseClient.executions
 		for i := 1; i <= 2; i++ {
@@ -427,32 +429,48 @@ func TestCachingClient(t *testing.T) {
 		}
 	})
 
-	t.Run("PreparationErrorsArePropagated", func(t *testing.T) {
+	t.Run("PreparationErrorsAreLogged", func(t *testing.T) {
+		// Failing to prepare a result should not cause the
+		// action to fail. The original result should be
+		// returned, without storing it.
+		errorLogger := &cachingClientTestErrorLogger{}
 		failingClient := executewithstorage.NewCachingClient(
 			baseClient,
 			newCache([]byte("failing signature public key"), newEncoders(false)),
 			func(ctx context.Context, resultReference *model_core.Decodable[object.LocalReference]) (*model_core.Decodable[object.LocalReference], bool, error) {
 				return nil, false, status.Error(codes.Internal, "Cannot read result")
 			},
+			errorLogger,
 		)
-		var resultReference *model_core.Decodable[object.LocalReference]
-		var errRun error
-		for range failingClient.RunAction(
-			ctx,
-			platformPrivateKey1.PublicKey(),
-			&executewithstorage.Action[object.LocalReference]{Reference: &actionReference1, Encoders: newEncoders(true), Type: actionType1},
-			encryptedaction_pb.Action_AdditionalData_builder{}.Build(),
-			&resultReference,
-			&errRun,
-		) {
+		executionsBefore := baseClient.executions
+		for i := 1; i <= 2; i++ {
+			var resultReference *model_core.Decodable[object.LocalReference]
+			var errRun error
+			for range failingClient.RunAction(
+				ctx,
+				platformPrivateKey1.PublicKey(),
+				&executewithstorage.Action[object.LocalReference]{Reference: &actionReference1, Encoders: newEncoders(true), Type: actionType1},
+				encryptedaction_pb.Action_AdditionalData_builder{}.Build(),
+				&resultReference,
+				&errRun,
+			) {
+			}
+			require.NoError(t, errRun)
+			require.Equal(t, &cachingClientTestResultReference, resultReference)
+			require.Equal(t, executionsBefore+i, baseClient.executions)
 		}
-		require.Equal(t, codes.Internal, status.Code(errRun))
-		require.ErrorContains(t, errRun, "Failed to prepare action result for storage in cache: Cannot read result")
-		require.Nil(t, resultReference)
+		require.Equal(t, []string{
+			"rpc error: code = Internal desc = Failed to prepare action result for storage in cache: Cannot read result",
+			"rpc error: code = Internal desc = Failed to prepare action result for storage in cache: Cannot read result",
+		}, errorLogger.errors)
 	})
 
-	t.Run("CacheErrorsArePropagated", func(t *testing.T) {
-		brokenClient := executewithstorage.NewCachingClient(baseClient, brokenActionCache{} /* prepareResult = */, nil)
+	t.Run("CacheErrorsAreLogged", func(t *testing.T) {
+		// The cache is used on a best-effort basis. If it
+		// cannot be accessed, the action should be run and its
+		// result returned.
+		errorLogger := &cachingClientTestErrorLogger{}
+		brokenClient := executewithstorage.NewCachingClient(baseClient, brokenActionCache{} /* prepareResult = */, nil, errorLogger)
 		var resultReference *model_core.Decodable[object.LocalReference]
 		var errRun error
 		executionsBefore := baseClient.executions
@@ -465,17 +483,31 @@ func TestCachingClient(t *testing.T) {
 			&errRun,
 		) {
 		}
-		require.ErrorContains(t, errRun, "Failed to look up cached action result: storage offline")
-		require.Equal(t, executionsBefore, baseClient.executions)
+		require.NoError(t, errRun)
+		require.Equal(t, &cachingClientTestResultReference, resultReference)
+		require.Equal(t, executionsBefore+1, baseClient.executions)
+		require.Equal(t, []string{
+			"rpc error: code = Unavailable desc = Failed to look up cached action result: Storage offline",
+			"rpc error: code = Unavailable desc = Failed to store action result in cache: Storage offline",
+		}, errorLogger.errors)
 	})
+}
+
+// cachingClientTestErrorLogger records all errors that are logged.
+type cachingClientTestErrorLogger struct {
+	errors []string
+}
+
+func (l *cachingClientTestErrorLogger) Log(err error) {
+	l.errors = append(l.errors, err.Error())
 }
 
 type brokenActionCache struct{}
 
 func (brokenActionCache) GetActionResult(ctx context.Context, platformECDHPublicKey *ecdh.PublicKey, action *executewithstorage.Action[object.LocalReference], actionAdditionalData *encryptedaction_pb.Action_AdditionalData) (*model_core.Decodable[object.LocalReference], bool, error) {
-	return nil, false, errors.New("storage offline")
+	return nil, false, status.Error(codes.Unavailable, "Storage offline")
 }
 
 func (brokenActionCache) UpdateActionResult(ctx context.Context, platformECDHPublicKey *ecdh.PublicKey, action *executewithstorage.Action[object.LocalReference], actionAdditionalData *encryptedaction_pb.Action_AdditionalData, resultReference *model_core.Decodable[object.LocalReference]) error {
-	panic("not reached")
+	return status.Error(codes.Unavailable, "Storage offline")
 }

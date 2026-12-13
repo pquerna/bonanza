@@ -61,6 +61,7 @@ type cachingClient[TReference any] struct {
 	base          remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]]
 	cache         ActionCache[TReference]
 	prepareResult ResultPreparer[TReference]
+	errorLogger   util.ErrorLogger
 }
 
 // NewCachingClient creates a decorator for the remote execution client
@@ -78,15 +79,24 @@ type cachingClient[TReference any] struct {
 // that are run, and determines whether they are stored in the cache.
 // If prepareResult is nil, all results of actions that are run to
 // completion are stored.
+//
+// The cache is used on a best-effort basis. Failures to look up results
+// cause the action to be run, while failures to prepare or store
+// results cause the result of the action to be returned without
+// storing it. Such failures are reported through errorLogger. This
+// ensures that the cache being unavailable does not cause actions to
+// fail that would otherwise have succeeded.
 func NewCachingClient[TReference any](
 	base remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]],
 	cache ActionCache[TReference],
 	prepareResult ResultPreparer[TReference],
+	errorLogger util.ErrorLogger,
 ) remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]] {
 	return &cachingClient[TReference]{
 		base:          base,
 		cache:         cache,
 		prepareResult: prepareResult,
+		errorLogger:   errorLogger,
 	}
 }
 
@@ -101,10 +111,8 @@ func (c *cachingClient[TReference]) RunAction(
 	noUpdates := func(yield func(remoteexecution.ExecutionUpdate[*model_core.Decodable[TReference]]) bool) {}
 	cachedResultReference, found, err := c.cache.GetActionResult(ctx, platformECDHPublicKey, action, actionAdditionalData)
 	if err != nil {
-		*errOut = util.StatusWrap(err, "Failed to look up cached action result")
-		return noUpdates
-	}
-	if found {
+		c.errorLogger.Log(util.StatusWrap(err, "Failed to look up cached action result"))
+	} else if found {
 		*resultReferenceOut = cachedResultReference
 		*errOut = nil
 		return noUpdates
@@ -143,21 +151,23 @@ func (c *cachingClient[TReference]) RunAction(
 			*errOut = nil
 			return
 		}
-		store := true
 		if c.prepareResult != nil && baseResultReference != nil {
-			preparedResultReference, prepareStore, err := c.prepareResult(ctx, baseResultReference)
+			preparedResultReference, store, err := c.prepareResult(ctx, baseResultReference)
 			if err != nil {
-				*errOut = util.StatusWrap(err, "Failed to prepare action result for storage in cache")
+				c.errorLogger.Log(util.StatusWrap(err, "Failed to prepare action result for storage in cache"))
+				*resultReferenceOut = baseResultReference
+				*errOut = nil
 				return
 			}
 			baseResultReference = preparedResultReference
-			store = prepareStore
-		}
-		if store {
-			if err := c.cache.UpdateActionResult(ctx, platformECDHPublicKey, action, actionAdditionalData, baseResultReference); err != nil {
-				*errOut = util.StatusWrap(err, "Failed to store action result in cache")
+			if !store {
+				*resultReferenceOut = baseResultReference
+				*errOut = nil
 				return
 			}
+		}
+		if err := c.cache.UpdateActionResult(ctx, platformECDHPublicKey, action, actionAdditionalData, baseResultReference); err != nil {
+			c.errorLogger.Log(util.StatusWrap(err, "Failed to store action result in cache"))
 		}
 		*resultReferenceOut = baseResultReference
 		*errOut = nil

@@ -106,6 +106,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRawActionResultValue(ctx co
 				outcomeOnlyResultReference = &r
 				return outcomeOnlyResultReference, succeeded, nil
 			},
+			util.DefaultErrorLogger,
 		)
 	}
 
