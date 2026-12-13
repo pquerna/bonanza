@@ -637,6 +637,11 @@ func (ActionView) validate(r protorecord.Region, maximumDepth, linkTableSize int
 				return protorecord.FieldError("bonanza.model.evaluation.Action", "chunking_parameters", err)
 			}
 		case 4:
+			payload := field.Region.Raw()
+			if err := protorecord.ValidateBoolField(payload, field.Layout); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.Action", "omit_outcomes", err)
+			}
+		case 5:
 			if err := protorecord.ValidateMessageField[FanOutView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.Action", "fan_out", err)
 			}
@@ -666,9 +671,15 @@ func (v ActionView) GetChunkingParameters() chunking.ParametersView {
 	return chunking.ParametersView{Message: protorecord.GetRecordMessage(v.Message, 3)}
 }
 
+// GetOmitOutcomes returns the value of field omit_outcomes.
+func (v ActionView) GetOmitOutcomes() bool {
+	payload, _ := protorecord.GetRecordSingularField(v.Region(), 4)
+	return protorecord.DecodeLastBool(payload)
+}
+
 // GetFanOut returns the value of field fan_out.
 func (v ActionView) GetFanOut() FanOutView {
-	return FanOutView{Message: protorecord.GetRecordMessage(v.Message, 4)}
+	return FanOutView{Message: protorecord.GetRecordMessage(v.Message, 5)}
 }
 
 // AppendLinkSlots appends the locations of the indices of all links
@@ -687,7 +698,7 @@ func (v ActionView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v ActionView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0x3c, 0x3c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x7c, 0x5c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
@@ -695,7 +706,7 @@ func (v ActionView) HasUnknownFields() bool {
 			return btree.NodeView[core.AnyView, wellknown.EmptyView]{Message: element}.HasUnknownFields()
 		case 3:
 			return chunking.ParametersView{Message: element}.HasUnknownFields()
-		case 4:
+		case 5:
 			return FanOutView{Message: element}.HasUnknownFields()
 		}
 		return false
@@ -1290,11 +1301,15 @@ func (ResultView) validate(r protorecord.Region, maximumDepth, linkTableSize int
 			if err := protorecord.ValidateMessageField[Result_FailureView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.Result", "failure", err)
 			}
+		case 3:
+			if err := protorecord.ValidateMessageField[core.OpaqueView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.evaluation.Result", "requested_value", err)
+			}
 		case 2:
 			if err := protorecord.ValidateMessageField[core.DecodableReferenceView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.Result", "outcomes_reference", err)
 			}
-		case 3:
+		case 4:
 			if err := protorecord.ValidateMessageField[Result_NeededKeyView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.evaluation.Result", "needed_keys", err)
 			}
@@ -1314,6 +1329,11 @@ func (v ResultView) GetFailure() Result_FailureView {
 	return Result_FailureView{Message: protorecord.GetRecordMessage(v.Message, 1)}
 }
 
+// GetRequestedValue returns the value of field requested_value.
+func (v ResultView) GetRequestedValue() core.OpaqueView {
+	return core.OpaqueView{Message: protorecord.GetRecordMessage(v.Message, 3)}
+}
+
 // GetOutcomesReference returns the value of field outcomes_reference.
 func (v ResultView) GetOutcomesReference() core.DecodableReferenceView {
 	return core.DecodableReferenceView{Message: protorecord.GetRecordMessage(v.Message, 2)}
@@ -1321,7 +1341,7 @@ func (v ResultView) GetOutcomesReference() core.DecodableReferenceView {
 
 // GetNeededKeys returns the value of field needed_keys.
 func (v ResultView) GetNeededKeys() protorecord.RepeatedMessage[Result_NeededKeyView] {
-	return protorecord.NewRepeatedMessageFromValidatedField[Result_NeededKeyView](v.Message, 3)
+	return protorecord.NewRepeatedMessageFromValidatedField[Result_NeededKeyView](v.Message, 4)
 }
 
 // AppendLinkSlots appends the locations of the indices of all links
@@ -1340,13 +1360,15 @@ func (v ResultView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v ResultView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x1c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x3c, 0x3c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return Result_FailureView{Message: element}.HasUnknownFields()
+		case 3:
+			return core.OpaqueView{Message: element}.HasUnknownFields()
 		case 2:
 			return core.DecodableReferenceView{Message: element}.HasUnknownFields()
-		case 3:
+		case 4:
 			return Result_NeededKeyView{Message: element}.HasUnknownFields()
 		}
 		return false

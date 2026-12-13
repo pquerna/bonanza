@@ -498,7 +498,7 @@ type ActionBuilder struct {
 	f1    protorecord.Built[core.DecodableReferenceView]
 	f2    protorecord.Built[protorecord.RepeatedMessage[btree.NodeView[core.AnyView, wellknown.EmptyView]]]
 	f3    protorecord.Built[chunking.ParametersView]
-	f4    protorecord.Built[FanOutView]
+	f5    protorecord.Built[FanOutView]
 	state uint8
 }
 
@@ -526,10 +526,21 @@ func (b *ActionBuilder) SetChunkingParameters(value protorecord.Built[chunking.P
 	return b
 }
 
+// SetOmitOutcomes sets field omit_outcomes.
+func (b *ActionBuilder) SetOmitOutcomes(value bool) *ActionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	if value {
+		b.state |= 0x20
+	} else {
+		b.state &^= 0x20
+	}
+	return b
+}
+
 // SetFanOut sets field fan_out. Providing an unset value clears the field.
 func (b *ActionBuilder) SetFanOut(value protorecord.Built[FanOutView]) *ActionBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
-	b.f4 = value
+	b.f5 = value
 	return b
 }
 
@@ -543,9 +554,14 @@ func (b *ActionBuilder) HasChunkingParameters() bool {
 	return b.f3.IsSet()
 }
 
+// GetOmitOutcomes returns the value of field omit_outcomes.
+func (b *ActionBuilder) GetOmitOutcomes() bool {
+	return (b.state&0x20 != 0)
+}
+
 // HasFanOut returns whether field fan_out is set.
 func (b *ActionBuilder) HasFanOut() bool {
-	return b.f4.IsSet()
+	return b.f5.IsSet()
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -570,10 +586,14 @@ func (b *ActionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		payloadsSize += uint64(b.f3.SizeBytes())
 		flags |= b.f3.Flags()
 	}
-	if b.f4.IsSet() {
+	if b.state&0x20 != 0 {
 		mask |= 0x20
-		payloadsSize += uint64(b.f4.SizeBytes())
-		flags |= b.f4.Flags()
+		payloadsSize += uint64(protorecord.SizeBool((b.state&0x20 != 0)))
+	}
+	if b.f5.IsSet() {
+		mask |= 0x40
+		payloadsSize += uint64(b.f5.SizeBytes())
+		flags |= b.f5.Flags()
 	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
@@ -581,8 +601,8 @@ func (b *ActionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 // AppendTo appends the marshaled message to a buffer.
 func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [4]int
-	var layouts [4]protorecord.FieldLayout
+	var sizes [5]int
+	var layouts [5]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -606,10 +626,15 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 		}
 		n++
 	}
-	if b.f4.IsSet() {
+	if b.state&0x20 != 0 {
 		mask |= 0x20
-		sizes[n] = int(b.f4.SizeBytes())
-		if b.f4.ContainsLinks() {
+		sizes[n] = protorecord.SizeBool((b.state&0x20 != 0))
+		n++
+	}
+	if b.f5.IsSet() {
+		mask |= 0x40
+		sizes[n] = int(b.f5.SizeBytes())
+		if b.f5.ContainsLinks() {
 			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
 		}
 		n++
@@ -628,7 +653,10 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 		dst = b.f3.AppendTo(dst)
 	}
 	if mask&0x20 != 0 {
-		dst = b.f4.AppendTo(dst)
+		dst = protorecord.AppendBool(dst, (b.state&0x20 != 0))
+	}
+	if mask&0x40 != 0 {
+		dst = b.f5.AppendTo(dst)
 	}
 	return dst
 }
@@ -1235,8 +1263,9 @@ func (b *Progress_EvaluatingKeyBuilder) Build() protorecord.Built[Progress_Evalu
 // ResultBuilder constructs message bonanza.model.evaluation.Result.
 type ResultBuilder struct {
 	f1    protorecord.Built[Result_FailureView]
+	f3    protorecord.Built[core.OpaqueView]
 	f2    protorecord.Built[core.DecodableReferenceView]
-	f3    protorecord.Built[protorecord.RepeatedMessage[Result_NeededKeyView]]
+	f4    protorecord.Built[protorecord.RepeatedMessage[Result_NeededKeyView]]
 	state uint8
 }
 
@@ -1246,6 +1275,13 @@ var _ protorecord.PayloadBuilder = (*ResultBuilder)(nil)
 func (b *ResultBuilder) SetFailure(value protorecord.Built[Result_FailureView]) *ResultBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.f1 = value
+	return b
+}
+
+// SetRequestedValue sets field requested_value. Providing an unset value clears the field.
+func (b *ResultBuilder) SetRequestedValue(value protorecord.Built[core.OpaqueView]) *ResultBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f3 = value
 	return b
 }
 
@@ -1260,13 +1296,18 @@ func (b *ResultBuilder) SetOutcomesReference(value protorecord.Built[core.Decoda
 // unset value clears the field.
 func (b *ResultBuilder) SetNeededKeys(value protorecord.Built[protorecord.RepeatedMessage[Result_NeededKeyView]]) *ResultBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
-	b.f3 = value
+	b.f4 = value
 	return b
 }
 
 // HasFailure returns whether field failure is set.
 func (b *ResultBuilder) HasFailure() bool {
 	return b.f1.IsSet()
+}
+
+// HasRequestedValue returns whether field requested_value is set.
+func (b *ResultBuilder) HasRequestedValue() bool {
+	return b.f3.IsSet()
 }
 
 // HasOutcomesReference returns whether field outcomes_reference is set.
@@ -1292,9 +1333,14 @@ func (b *ResultBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 	}
 	if b.f3.IsSet() {
 		mask |= 0x10
-		elementsSize, _ := b.f3.FieldSize()
-		payloadsSize += uint64(elementsSize)
+		payloadsSize += uint64(b.f3.SizeBytes())
 		flags |= b.f3.Flags()
+	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		elementsSize, _ := b.f4.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f4.Flags()
 	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
@@ -1302,8 +1348,8 @@ func (b *ResultBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 // AppendTo appends the marshaled message to a buffer.
 func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [3]int
-	var layouts [3]protorecord.FieldLayout
+	var sizes [4]int
+	var layouts [4]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -1323,7 +1369,15 @@ func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	}
 	if b.f3.IsSet() {
 		mask |= 0x10
-		size, layout := b.f3.FieldSize()
+		sizes[n] = int(b.f3.SizeBytes())
+		if b.f3.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		size, layout := b.f4.FieldSize()
 		sizes[n], layouts[n] = int(size), layout
 		n++
 	}
@@ -1339,6 +1393,9 @@ func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x10 != 0 {
 		dst = b.f3.AppendTo(dst)
+	}
+	if mask&0x20 != 0 {
+		dst = b.f4.AppendTo(dst)
 	}
 	return dst
 }
