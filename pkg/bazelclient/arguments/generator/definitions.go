@@ -46,6 +46,10 @@ var enumTypes = map[string][]string{
 		"label_kind",
 		"package",
 	},
+	"RemoteCacheCompressionCodec": {
+		"zstd",
+		"minlz",
+	},
 }
 
 var startupFlags = []flag{
@@ -111,6 +115,14 @@ var commonFlags = []flag{
 		},
 	},
 	{
+		longName:    "experimental_remote_cache_compression_codec",
+		description: "Specifies the compression codec used for file chunks when --remote_cache_compression is enabled. Valid values are `zstd` (canonical Zstandard) and `minlz` (MinLZ).",
+		flagType: enumFlagType{
+			enumType:     "RemoteCacheCompressionCodec",
+			defaultValue: "zstd",
+		},
+	},
+	{
 		longName:    "ignore_dev_dependency",
 		description: "If true, Bazel ignores `bazel_dep` and `use_extension` declared as `dev_dependency` in the MODULE.bazel of the root module. Note that, those dev dependencies are always ignored in the MODULE.bazel if it's not the root module regardless of the value of this flag.",
 		flagType: boolFlagType{
@@ -155,7 +167,7 @@ var commonFlags = []flag{
 	},
 	{
 		longName:    "remote_cache_compression",
-		description: "If enabled, compress the contents of files using canonical Zstandard prior to uploading them to storage.",
+		description: "If enabled, compress the contents of files prior to uploading them to storage using the codec selected by --experimental_remote_cache_compression_codec.",
 		flagType: boolFlagType{
 			defaultValue: true,
 		},
