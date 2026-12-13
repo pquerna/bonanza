@@ -156,8 +156,8 @@ func TestTestSuiteTests(t *testing.T) {
 				SetDefinition(testSuiteDefinition((&model_starlark_pb.TestSuiteBuilder{}).
 					SetTests(protorecord.BuildRepeatedMessage((&model_starlark_pb.TestSuite_TestNodeBuilder{}).
 						SetParent((&model_starlark_pb.TestSuite_TestNode_ParentBuilder{}).
-							SetReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
-								return (&list_pb.ListBuilder[model_starlark_pb.TestSuite_TestNodeView]{}).SetElements(protorecord.BuildAll[model_starlark_pb.TestSuite_TestNodeView](newTestSuiteTests("@@main+//foo:a", "@@main+//foo:b")))
+							SetReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[list_pb.ListView[model_starlark_pb.TestSuite_TestNodeView]] {
+								return (&list_pb.ListBuilder[model_starlark_pb.TestSuite_TestNodeView]{}).SetElements(protorecord.BuildAll[model_starlark_pb.TestSuite_TestNodeView](newTestSuiteTests("@@main+//foo:a", "@@main+//foo:b"))).Build()
 							})).Build()).Build()).Build(), (&model_starlark_pb.TestSuite_TestNodeBuilder{}).
 						SetLeaf(wellknown.NewStringValue("@@main+//foo:c")).Build())).
 					SetSizes(protorecord.BuildRepeatedInt[model_starlark_pb.TestSize](allSizes...))).Build())

@@ -85,7 +85,7 @@ func newTargetLabelLeafViews[TReference any](labels []label.CanonicalLabel) mode
 // newTargetLabelTreeBuilder creates a B-tree builder for storing lists
 // of labels, as used by the values of QueryExpansion and
 // TargetDirectDependencies.
-func (c *baseComputer[TReference, TMetadata]) newTargetLabelTreeBuilder(ctx context.Context, analysisEncoders *Encoders[TReference], capturer model_core.CreatedObjectCapturer[TMetadata]) btree.Builder[wellknown.StringValueView, model_analysis_pb.TargetLabelListSummaryView, targetLabelListSummary, TMetadata] {
+func (c *baseComputer[TReference, TMetadata]) newTargetLabelTreeBuilder(ctx context.Context, analysisEncoders *Encoders[TReference, TMetadata], capturer model_core.CreatedObjectCapturer[TMetadata]) btree.Builder[wellknown.StringValueView, model_analysis_pb.TargetLabelListSummaryView, targetLabelListSummary, TMetadata] {
 	return btree.NewBuilder(
 		ctx,
 		c.btreeOptions(capturer, analysisEncoders),
@@ -122,7 +122,7 @@ func pushTargetLabelNodes[TReference object.BasicReference, TMetadata model_core
 
 // buildTargetLabels creates a B-tree of TargetLabel messages containing
 // a set of labels, in the order defined by label.CanonicalLabel.Compare().
-func (c *baseComputer[TReference, TMetadata]) buildTargetLabels(ctx context.Context, analysisEncoders *Encoders[TReference], capturer model_core.CreatedObjectCapturer[TMetadata], labels labelSet) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) buildTargetLabels(ctx context.Context, analysisEncoders *Encoders[TReference, TMetadata], capturer model_core.CreatedObjectCapturer[TMetadata], labels labelSet) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	treeBuilder := c.newTargetLabelTreeBuilder(ctx, analysisEncoders, capturer)
 	defer treeBuilder.Discard()
 	for _, l := range labels.sorted() {

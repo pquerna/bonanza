@@ -7,7 +7,6 @@ import (
 
 	"bonanza.build/pkg/encoding/protorecord"
 	model_core "bonanza.build/pkg/model/core"
-	model_encoding "bonanza.build/pkg/model/encoding"
 	model_parser "bonanza.build/pkg/model/parser"
 	model_initialsizeclass_pb "bonanza.build/pkg/proto/model/initialsizeclass"
 	"bonanza.build/pkg/storage/dag"
@@ -61,21 +60,20 @@ var (
 	)
 )
 
-type storageBackedMutableProtoStore[T any, TProto *T] struct {
-	referenceFormat        object.ReferenceFormat
+type storageBackedMutableProtoStore[T any, TProto *T, TView any] struct {
 	tagResolver            tag.Resolver[struct{}]
 	tagSignaturePrivateKey ed25519.PrivateKey
 	tagSignaturePublicKey  [ed25519.PublicKeySize]byte
 	messageObjectReader    model_parser.MessageObjectReader[object.LocalReference, TProto]
 	marshalMessage         func(TProto) protorecord.PayloadBuilder
 	cloneMessage           func(TProto) TProto
-	objectEncoder          model_encoding.KeyedBinaryEncoder
+	messageObjectWriter    model_core.KeyedMessageObjectWriter[dag.ObjectContentsWalker, TView]
 	dagUploader            dag.Uploader[struct{}, object.LocalReference]
 	clock                  clock.Clock
 
 	lock           sync.Mutex
-	handles        map[DecodableKeyHash]*storageBackedMutableProtoHandle[T, TProto]
-	handlesToWrite []*storageBackedMutableProtoHandle[T, TProto]
+	handles        map[DecodableKeyHash]*storageBackedMutableProtoHandle[T, TProto, TView]
+	handlesToWrite []*storageBackedMutableProtoHandle[T, TProto, TView]
 }
 
 // NewStorageBackedMutableProtoStore creates an instance of
@@ -88,14 +86,13 @@ type storageBackedMutableProtoStore[T any, TProto *T] struct {
 // written. Every time a handle is created, we write a couple of
 // released handles back to storage. This ensures that the number of
 // handles remains proportional to actual use.
-func NewStorageBackedMutableProtoStore[T any, TProto *T](
-	referenceFormat object.ReferenceFormat,
+func NewStorageBackedMutableProtoStore[T any, TProto *T, TView any](
 	tagResolver tag.Resolver[struct{}],
 	tagSignaturePrivateKey ed25519.PrivateKey,
 	messageObjectReader model_parser.MessageObjectReader[object.LocalReference, TProto],
 	marshalMessage func(TProto) protorecord.PayloadBuilder,
 	cloneMessage func(TProto) TProto,
-	objectEncoder model_encoding.KeyedBinaryEncoder,
+	messageObjectWriter model_core.KeyedMessageObjectWriter[dag.ObjectContentsWalker, TView],
 	dagUploader dag.Uploader[struct{}, object.LocalReference],
 	clock clock.Clock,
 ) MutableProtoStore[TProto] {
@@ -106,31 +103,30 @@ func NewStorageBackedMutableProtoStore[T any, TProto *T](
 		prometheus.MustRegister(storageBackedMutableProtoHandlesQueued)
 	})
 
-	return &storageBackedMutableProtoStore[T, TProto]{
-		referenceFormat:        referenceFormat,
+	return &storageBackedMutableProtoStore[T, TProto, TView]{
 		tagResolver:            tagResolver,
 		tagSignaturePrivateKey: tagSignaturePrivateKey,
 		tagSignaturePublicKey:  *(*[ed25519.PublicKeySize]byte)(tagSignaturePrivateKey.Public().(ed25519.PublicKey)),
 		messageObjectReader:    messageObjectReader,
 		marshalMessage:         marshalMessage,
 		cloneMessage:           cloneMessage,
-		objectEncoder:          objectEncoder,
+		messageObjectWriter:    messageObjectWriter,
 		dagUploader:            dagUploader,
 		clock:                  clock,
 
-		handles: map[DecodableKeyHash]*storageBackedMutableProtoHandle[T, TProto]{},
+		handles: map[DecodableKeyHash]*storageBackedMutableProtoHandle[T, TProto, TView]{},
 	}
 }
 
-type handleToWrite[T any, TProto *T] struct {
-	handle         *storageBackedMutableProtoHandle[T, TProto]
+type handleToWrite[T any, TProto *T, TView any] struct {
+	handle         *storageBackedMutableProtoHandle[T, TProto, TView]
 	message        TProto
 	writingVersion int
 }
 
-func (ps *storageBackedMutableProtoStore[T, TProto]) Get(ctx context.Context, tagKeyHash DecodableKeyHash) (MutableProtoHandle[TProto], error) {
+func (ps *storageBackedMutableProtoStore[T, TProto, TView]) Get(ctx context.Context, tagKeyHash DecodableKeyHash) (MutableProtoHandle[TProto], error) {
 	const writesPerRead = 3
-	handlesToWrite := make([]handleToWrite[T, TProto], 0, writesPerRead)
+	handlesToWrite := make([]handleToWrite[T, TProto, TView], 0, writesPerRead)
 
 	// See if a handle for the current key hash already exists that
 	// we can use. Remove it from the write queue to prevent
@@ -154,7 +150,7 @@ func (ps *storageBackedMutableProtoStore[T, TProto]) Get(ctx context.Context, ta
 			panic("Handle has bad write index")
 		}
 		handle.handlesToWriteIndex = -1
-		handlesToWrite = append(handlesToWrite, handleToWrite[T, TProto]{
+		handlesToWrite = append(handlesToWrite, handleToWrite[T, TProto, TView]{
 			handle:         handle,
 			message:        ps.cloneMessage(handle.message),
 			writingVersion: handle.currentVersion,
@@ -167,7 +163,7 @@ func (ps *storageBackedMutableProtoStore[T, TProto]) Get(ctx context.Context, ta
 	// existing message for the action.
 	group, ctxWithCancel := errgroup.WithContext(ctx)
 	if !hasExistingHandle {
-		handleToReturn = &storageBackedMutableProtoHandle[T, TProto]{
+		handleToReturn = &storageBackedMutableProtoHandle[T, TProto, TView]{
 			store:               ps,
 			message:             new(T),
 			tagKeyHash:          tagKeyHash,
@@ -218,12 +214,10 @@ func (ps *storageBackedMutableProtoStore[T, TProto]) Get(ctx context.Context, ta
 		group.Go(func() error {
 			tagKeyHash := handleToWrite.handle.tagKeyHash
 			if err := func() error {
-				createdObject, err := model_core.MarshalAndEncodeKeyed(
+				createdObject, err := ps.messageObjectWriter.EncodeObject(
 					model_core.NewSimplePatchedMessage[dag.ObjectContentsWalker](
-						ps.marshalMessage(handleToWrite.message),
+						protorecord.BuildPayload[TView](ps.marshalMessage(handleToWrite.message)),
 					),
-					ps.referenceFormat,
-					ps.objectEncoder,
 					tagKeyHash.GetDecodingParameters(),
 				)
 				if err != nil {
@@ -291,8 +285,8 @@ func (ps *storageBackedMutableProtoStore[T, TProto]) Get(ctx context.Context, ta
 	return handleToReturn, nil
 }
 
-type storageBackedMutableProtoHandle[T any, TProto *T] struct {
-	store      *storageBackedMutableProtoStore[T, TProto]
+type storageBackedMutableProtoHandle[T any, TProto *T, TView any] struct {
+	store      *storageBackedMutableProtoStore[T, TProto, TView]
 	tagKeyHash DecodableKeyHash
 
 	// The number of times we still expect Release() to be called on
@@ -312,11 +306,11 @@ type storageBackedMutableProtoHandle[T any, TProto *T] struct {
 	handlesToWriteIndex int
 }
 
-func (ph *storageBackedMutableProtoHandle[T, TProto]) GetMutableProto() TProto {
+func (ph *storageBackedMutableProtoHandle[T, TProto, TView]) GetMutableProto() TProto {
 	return ph.message
 }
 
-func (ph *storageBackedMutableProtoHandle[T, TProto]) increaseUseCount() {
+func (ph *storageBackedMutableProtoHandle[T, TProto, TView]) increaseUseCount() {
 	ph.useCount++
 	if i := ph.handlesToWriteIndex; i >= 0 {
 		// Handle is queued for writing. Remove it, as we'd
@@ -336,12 +330,12 @@ func (ph *storageBackedMutableProtoHandle[T, TProto]) increaseUseCount() {
 	}
 }
 
-func (ph *storageBackedMutableProtoHandle[T, TProto]) decreaseUseCount() {
+func (ph *storageBackedMutableProtoHandle[T, TProto, TView]) decreaseUseCount() {
 	ph.useCount--
 	ph.removeOrQueueForWriteLocked()
 }
 
-func (ph *storageBackedMutableProtoHandle[T, TProto]) removeOrQueueForWriteLocked() {
+func (ph *storageBackedMutableProtoHandle[T, TProto, TView]) removeOrQueueForWriteLocked() {
 	if ph.useCount == 0 {
 		ps := ph.store
 		if ph.writtenVersion == ph.currentVersion {
@@ -359,7 +353,7 @@ func (ph *storageBackedMutableProtoHandle[T, TProto]) removeOrQueueForWriteLocke
 	}
 }
 
-func (ph *storageBackedMutableProtoHandle[T, TProto]) Release(isDirty bool) {
+func (ph *storageBackedMutableProtoHandle[T, TProto, TView]) Release(isDirty bool) {
 	ps := ph.store
 	ps.lock.Lock()
 	defer ps.lock.Unlock()

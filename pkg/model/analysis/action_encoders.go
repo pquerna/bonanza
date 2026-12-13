@@ -36,16 +36,27 @@ type ActionReaders[TReference any] struct {
 	FetchResult model_parser.MessageObjectReader[TReference, model_fetch_pb.ResultView]
 }
 
-// ActionEncoders contains the encoder that needs to be used to create
-// objects belonging to actions, and readers for accessing such objects.
-// Both are derived from the action encoders that are part of the
-// BuildSpecification.
-type ActionEncoders[TReference any] struct {
-	Encoder model_encoding.DeterministicBinaryEncoder
-	Readers ActionReaders[TReference]
+// ActionWriters contains MessageObjectWriters that can be used to
+// create objects that are encoded using the action encoders that are
+// part of the BuildSpecification.
+type ActionWriters[TMetadata model_core.ReferenceMetadata] struct {
+	CommandAction  model_core.MessageObjectWriter[TMetadata, model_command_pb.ActionView]
+	CommandCommand model_core.MessageObjectWriter[TMetadata, model_command_pb.CommandView]
+
+	FetchAction model_core.MessageObjectWriter[TMetadata, model_fetch_pb.ActionView]
 }
 
-func (c *baseComputer[TReference, TMetadata]) ComputeActionEncodersObject(value model_core.Message[model_analysis_pb.ActionEncoders_ValueView, TReference]) (*ActionEncoders[TReference], error) {
+// ActionEncoders contains the encoder that needs to be used to create
+// objects belonging to actions, and readers and writers for accessing
+// and creating such objects. All of them are derived from the action
+// encoders that are part of the BuildSpecification.
+type ActionEncoders[TReference any, TMetadata model_core.ReferenceMetadata] struct {
+	Encoder model_encoding.DeterministicBinaryEncoder
+	Readers ActionReaders[TReference]
+	Writers ActionWriters[TMetadata]
+}
+
+func (c *baseComputer[TReference, TMetadata]) ComputeActionEncodersObject(value model_core.Message[model_analysis_pb.ActionEncoders_ValueView, TReference]) (*ActionEncoders[TReference, TMetadata], error) {
 	actionEncoder, err := c.binaryEncoderFactory.NewDeterministicBinaryEncoder(
 		value.Message.GetActionEncoders(),
 		uint32(c.referenceFormat.GetMaximumObjectSizeBytes()),
@@ -54,7 +65,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeActionEncodersObject(value 
 		return nil, err
 	}
 	encodedObjectParser := model_parser.NewEncodedObjectParser[TReference](actionEncoder)
-	return &ActionEncoders[TReference]{
+	return &ActionEncoders[TReference, TMetadata]{
 		Encoder: actionEncoder,
 		Readers: ActionReaders[TReference]{
 			CommandAction: model_parser.LookupParsedObjectReader(
@@ -93,6 +104,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeActionEncodersObject(value 
 					model_parser.NewProtoObjectParser[TReference, model_fetch_pb.ResultView](),
 				),
 			),
+		},
+		Writers: ActionWriters[TMetadata]{
+			CommandAction:  model_core.NewMessageObjectWriter[TMetadata, model_command_pb.ActionView](c.referenceFormat, actionEncoder),
+			CommandCommand: model_core.NewMessageObjectWriter[TMetadata, model_command_pb.CommandView](c.referenceFormat, actionEncoder),
+
+			FetchAction: model_core.NewMessageObjectWriter[TMetadata, model_fetch_pb.ActionView](c.referenceFormat, actionEncoder),
 		},
 	}, nil
 }

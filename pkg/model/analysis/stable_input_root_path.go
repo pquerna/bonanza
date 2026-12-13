@@ -57,16 +57,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeStableInputRootPathValue(ct
 	if err != nil {
 		return PatchedStableInputRootPathValue[TMetadata]{}, err
 	}
-	createdCommand, err := model_core.MarshalAndEncodeDeterministic(
-		command,
-		referenceFormat,
-		actionEncoders.Encoder,
-	)
+	createdCommand, err := actionEncoders.Writers.CommandCommand.EncodeObject(model_core.BuildPatched(command))
 	if err != nil {
 		return PatchedStableInputRootPathValue[TMetadata]{}, fmt.Errorf("failed to create command: %w", err)
 	}
 
-	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (protorecord.PayloadBuilder, error) {
+	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_command_pb.ActionBuilder, error) {
 		capturedCommand, err := createdCommand.Value.Capture(ctx, e)
 		if err != nil {
 			return nil, err
@@ -81,7 +77,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeStableInputRootPathValue(ct
 	if err != nil {
 		return PatchedStableInputRootPathValue[TMetadata]{}, fmt.Errorf("failed to create action: %w", err)
 	}
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(action, referenceFormat, actionEncoders.Encoder)
+	createdAction, err := actionEncoders.Writers.CommandAction.EncodeObject(model_core.BuildPatched(action))
 	if err != nil {
 		return PatchedStableInputRootPathValue[TMetadata]{}, fmt.Errorf("failed to encode action: %w", err)
 	}

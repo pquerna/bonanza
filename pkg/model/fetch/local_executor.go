@@ -19,6 +19,7 @@ import (
 	model_executewithstorage "bonanza.build/pkg/model/executewithstorage"
 	model_filesystem "bonanza.build/pkg/model/filesystem"
 	model_parser "bonanza.build/pkg/model/parser"
+	"bonanza.build/pkg/proto/encoding/protorecord/messagetype"
 	model_fetch_pb "bonanza.build/pkg/proto/model/fetch"
 	remoteworker_pb "bonanza.build/pkg/proto/remoteworker"
 	"bonanza.build/pkg/remoteworker"
@@ -79,7 +80,7 @@ var actionObjectType = util.Must(protorecord.NewKey(model_fetch_pb.ActionView{}.
 // uploadMessage stores a message in an object, and uploads it to
 // storage. As objects cannot be empty, no reference is returned if the
 // message is empty.
-func uploadMessage[TView any](
+func uploadMessage[TView messagetype.TemplateArgument[TView]](
 	ctx context.Context,
 	e *localExecutor,
 	namespace object.Namespace,
@@ -90,11 +91,10 @@ func uploadMessage[TView any](
 		message.Discard()
 		return nil, nil
 	}
-	createdObject, err := model_core.MarshalAndEncodeDeterministic(
-		message,
+	createdObject, err := model_core.NewMessageObjectWriter[dag.ObjectContentsWalker, TView](
 		namespace.ReferenceFormat,
 		actionEncoder,
-	)
+	).EncodeObject(message)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to marshal and encode message")
 	}

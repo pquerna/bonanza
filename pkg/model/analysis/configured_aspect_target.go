@@ -565,7 +565,7 @@ func configureAspectAttrs[TReference object.BasicReference, TMetadata model_core
 	ctx context.Context,
 	e configuredTargetReferenceCreatorEnvironment[TReference, TMetadata],
 	thread *eval.Thread,
-	analysisEncoders *Encoders[TReference],
+	analysisEncoders *Encoders[TReference, TMetadata],
 	starlarkValueEncoders *StarlarkValueEncoders[TReference],
 	aspectDefinition model_core.Message[model_starlark_pb.Aspect_DefinitionView, TReference],
 	parameters model_core.Message[model_core_pb.DecodableReferenceView, TReference],

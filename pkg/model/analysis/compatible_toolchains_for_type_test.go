@@ -43,12 +43,12 @@ func TestCompatibleToolchainsForType(t *testing.T) {
 		e.EXPECT().GetAnalysisEncodersObject(gomock.Any()).Return(bct.newAnalysisEncoders(), true).AnyTimes()
 		e.EXPECT().GetStarlarkValueEncodersObject(gomock.Any()).Return(bct.newStarlarkValueEncoders(), true).AnyTimes()
 
-		toolchainsObject := newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
+		toolchainsObject := newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[list_pb.ListView[model_analysis_pb.RegisteredToolchainNodeView]] {
 			return (&list_pb.ListBuilder[model_analysis_pb.RegisteredToolchainNodeView]{}).SetElements(protorecord.BuildAll([]*model_analysis_pb.RegisteredToolchainNodeBuilder{
 				newLeaf(newToolchain("@@rules+//toolchains:windows", "@@platforms//os:windows")),
 				newLeaf(newToolchain("@@rules+//toolchains:linux2", "@@platforms//os:linux")),
 				newLeaf(newToolchain("@@rules+//toolchains:any", "")),
-			}))
+			})).Build()
 		})
 		e.EXPECT().GetRegisteredToolchainsForTypeValue(
 			eqKey((&model_analysis_pb.RegisteredToolchainsForType_KeyBuilder{}).SetToolchainType(toolchainType)),

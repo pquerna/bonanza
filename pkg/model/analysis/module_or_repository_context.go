@@ -72,7 +72,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) newRepositoryOS(thr
 type moduleOrRepositoryContextEnvironment[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] interface {
 	model_core.ObjectCapturer[TReference, TMetadata]
 
-	ActionEncodersObjectGetter[TReference]
+	ActionEncodersObjectGetter[TReference, TMetadata]
 	ActionResultValueGetter[TReference, TMetadata]
 	ArchiveContentsValueGetter[TReference, TMetadata]
 	DirectoryCreationParametersObjectGetter
@@ -97,6 +97,7 @@ type moduleOrRepositoryContext[TReference object.BasicReference, TMetadata model
 	subdirectoryComponents []path.Component
 
 	actionEncoder                      model_encoding.DeterministicBinaryEncoder
+	actionWriters                      *ActionWriters[TMetadata]
 	actionReaders                      *ActionReaders[TReference]
 	defaultWorkingDirectoryPath        *model_starlark.BarePath
 	directoryCreationParameters        *model_filesystem.DirectoryCreationParameters
@@ -162,6 +163,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) maybeGetActionEncod
 		if v, ok := mrc.environment.GetActionEncodersObject(&model_analysis_pb.ActionEncoders_KeyBuilder{}); ok {
 			mrc.actionEncoder = v.Encoder
 			mrc.actionReaders = &v.Readers
+			mrc.actionWriters = &v.Writers
 		}
 	}
 }
@@ -844,11 +846,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doExecute(thread *e
 	if err != nil {
 		return nil, err
 	}
-	createdCommand, err := model_core.MarshalAndEncodeDeterministic(
-		command,
-		referenceFormat,
-		mrc.actionEncoder,
-	)
+	createdCommand, err := mrc.actionWriters.CommandCommand.EncodeObject(model_core.BuildPatched(command))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create command: %w", err)
 	}
@@ -858,7 +856,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doExecute(thread *e
 		return nil, fmt.Errorf("failed to create Merkle tree of root directory: %w", err)
 	}
 
-	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (protorecord.PayloadBuilder, error) {
+	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_command_pb.ActionBuilder, error) {
 		capturedCommand, err := createdCommand.Value.Capture(mrc.context, mrc.environment)
 		if err != nil {
 			return nil, err
@@ -870,7 +868,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doExecute(thread *e
 	if err != nil {
 		return nil, fmt.Errorf("failed to create action: %w", err)
 	}
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(action, referenceFormat, mrc.actionEncoder)
+	createdAction, err := mrc.actionWriters.CommandAction.EncodeObject(model_core.BuildPatched(action))
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode action: %w", err)
 	}
@@ -1344,11 +1342,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doRead(thread *eval
 	if err != nil {
 		return nil, err
 	}
-	createdCommand, err := model_core.MarshalAndEncodeDeterministic(
-		command,
-		referenceFormat,
-		mrc.actionEncoder,
-	)
+	createdCommand, err := mrc.actionWriters.CommandCommand.EncodeObject(model_core.BuildPatched(command))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create command: %w", err)
 	}
@@ -1358,7 +1352,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doRead(thread *eval
 		return nil, fmt.Errorf("failed to create Merkle tree of root directory: %w", err)
 	}
 
-	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (protorecord.PayloadBuilder, error) {
+	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_command_pb.ActionBuilder, error) {
 		capturedCommand, err := createdCommand.Value.Capture(mrc.context, mrc.environment)
 		if err != nil {
 			return nil, err
@@ -1370,7 +1364,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doRead(thread *eval
 	if err != nil {
 		return nil, fmt.Errorf("failed to create action: %w", err)
 	}
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(action, referenceFormat, mrc.actionEncoder)
+	createdAction, err := mrc.actionWriters.CommandAction.EncodeObject(model_core.BuildPatched(action))
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode action: %w", err)
 	}
@@ -1479,16 +1473,12 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doWhich(thread *eva
 	if err != nil {
 		return nil, err
 	}
-	createdCommand, err := model_core.MarshalAndEncodeDeterministic(
-		command,
-		referenceFormat,
-		mrc.actionEncoder,
-	)
+	createdCommand, err := mrc.actionWriters.CommandCommand.EncodeObject(model_core.BuildPatched(command))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create command: %w", err)
 	}
 
-	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (protorecord.PayloadBuilder, error) {
+	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_command_pb.ActionBuilder, error) {
 		capturedCommand, err := createdCommand.Value.Capture(mrc.context, mrc.environment)
 		if err != nil {
 			return nil, err
@@ -1503,7 +1493,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) doWhich(thread *eva
 	if err != nil {
 		return nil, fmt.Errorf("failed to create action: %w", err)
 	}
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(action, referenceFormat, mrc.actionEncoder)
+	createdAction, err := mrc.actionWriters.CommandAction.EncodeObject(model_core.BuildPatched(action))
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode action: %w", err)
 	}
@@ -1667,11 +1657,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) newHostCommandExecu
 	if err != nil {
 		return model_core.PatchedMessage[*model_analysis_pb.ExecuteRequestBuilder, TMetadata]{}, err
 	}
-	createdCommand, err := model_core.MarshalAndEncodeDeterministic(
-		command,
-		referenceFormat,
-		mrc.actionEncoder,
-	)
+	createdCommand, err := mrc.actionWriters.CommandCommand.EncodeObject(model_core.BuildPatched(command))
 	if err != nil {
 		return model_core.PatchedMessage[*model_analysis_pb.ExecuteRequestBuilder, TMetadata]{}, fmt.Errorf("failed to create command: %w", err)
 	}
@@ -1681,7 +1667,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) newHostCommandExecu
 		return model_core.PatchedMessage[*model_analysis_pb.ExecuteRequestBuilder, TMetadata]{}, fmt.Errorf("failed to create Merkle tree of root directory: %w", err)
 	}
 
-	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (protorecord.PayloadBuilder, error) {
+	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_command_pb.ActionBuilder, error) {
 		capturedCommand, err := createdCommand.Value.Capture(mrc.context, mrc.environment)
 		if err != nil {
 			return nil, err
@@ -1693,7 +1679,7 @@ func (mrc *moduleOrRepositoryContext[TReference, TMetadata]) newHostCommandExecu
 	if err != nil {
 		return model_core.PatchedMessage[*model_analysis_pb.ExecuteRequestBuilder, TMetadata]{}, fmt.Errorf("failed to create action: %w", err)
 	}
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(action, referenceFormat, mrc.actionEncoder)
+	createdAction, err := mrc.actionWriters.CommandAction.EncodeObject(model_core.BuildPatched(action))
 	if err != nil {
 		return model_core.PatchedMessage[*model_analysis_pb.ExecuteRequestBuilder, TMetadata]{}, fmt.Errorf("failed to encode action: %w", err)
 	}

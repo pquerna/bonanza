@@ -6,7 +6,7 @@
          ],
          "isLookup": true,
          "objectType": {
-            "type": "*ActionEncoders[TReference]"
+            "type": "*ActionEncoders[TReference, TMetadata]"
          }
       },
       "ActionResult": {
@@ -22,7 +22,7 @@
          ],
          "isLookup": true,
          "objectType": {
-            "type": "*Encoders[TReference]"
+            "type": "*Encoders[TReference, TMetadata]"
          }
       },
       "ArchiveContents": {

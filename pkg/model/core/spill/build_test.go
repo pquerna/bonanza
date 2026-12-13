@@ -80,11 +80,10 @@ func (st *spillTester) newInner(sizeBytes int, withChild bool) model_core.Patche
 	patcher := model_core.NewReferencePatcher[model_core.NoopReferenceMetadata]()
 	inner := (&testmessages_pb.InnerBuilder{}).SetData(bytes.Repeat([]byte("x"), sizeBytes))
 	if withChild {
-		child := util.Must(model_core.MarshalAndEncodeDeterministic(
-			model_core.NewSimplePatchedMessage[model_core.NoopReferenceMetadata](protorecord.PayloadBuilder((&wellknown.BytesValueBuilder{}).SetValue([]byte("child")))),
+		child := util.Must(model_core.NewMessageObjectWriter[model_core.NoopReferenceMetadata, wellknown.BytesValueView](
 			st.options.ReferenceFormat,
 			st.options.Encoder,
-		))
+		).EncodeObject(model_core.NewSimplePatchedMessage[model_core.NoopReferenceMetadata]((&wellknown.BytesValueBuilder{}).SetValue([]byte("child")).Build())))
 		reference := util.Must(patcher.CaptureAndAddDecodableReference(st.t.Context(), child, st.store))
 		inner.SetChild(reference.Build())
 	}
@@ -109,11 +108,10 @@ func (st *spillTester) build(nameSizeBytes int, a, b, c model_core.PatchedMessag
 
 // toView stores a message in an object, and reads it back.
 func (st *spillTester) toView(m model_core.PatchedMessage[*testmessages_pb.OuterBuilder, model_core.NoopReferenceMetadata]) model_core.Message[testmessages_pb.OuterView, object.LocalReference] {
-	createdObject := util.Must(model_core.MarshalAndEncodeDeterministic(
-		model_core.NewPatchedMessage[protorecord.PayloadBuilder](m.Message, m.Patcher),
+	createdObject := util.Must(model_core.NewMessageObjectWriter[model_core.NoopReferenceMetadata, testmessages_pb.OuterView](
 		st.options.ReferenceFormat,
 		st.options.Encoder,
-	))
+	).EncodeObject(model_core.BuildPatched(m)))
 	capturedObject := util.Must(createdObject.Value.Capture(st.t.Context(), st.store))
 	return util.Must(st.reader.ReadObject(st.t.Context(), model_core.CopyDecodable(createdObject, capturedObject.LocalReference)))
 }
@@ -401,11 +399,10 @@ func TestGet(t *testing.T) {
 		// Spill objects must store spilled fields inline, as
 		// they never refer to other spill objects.
 		st := newSpillTester(t)
-		spillObject := util.Must(model_core.MarshalAndEncodeDeterministic(
-			model_core.NewSimplePatchedMessage[model_core.NoopReferenceMetadata, protorecord.PayloadBuilder]((&testmessages_pb.OuterBuilder{}).SetName("spill object")),
+		spillObject := util.Must(model_core.NewMessageObjectWriter[model_core.NoopReferenceMetadata, testmessages_pb.OuterView](
 			st.options.ReferenceFormat,
 			st.options.Encoder,
-		))
+		).EncodeObject(model_core.NewSimplePatchedMessage[model_core.NoopReferenceMetadata]((&testmessages_pb.OuterBuilder{}).SetName("spill object").Build())))
 		patcher := model_core.NewReferencePatcher[model_core.NoopReferenceMetadata]()
 		reference := util.Must(patcher.CaptureAndAddDecodableReference(t.Context(), spillObject, st.store))
 		outer := st.toView(model_core.NewPatchedMessage(

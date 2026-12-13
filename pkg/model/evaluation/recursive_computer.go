@@ -92,7 +92,7 @@ type RecursiveComputer[TReference object.BasicReference, TMetadata model_core.Re
 	lookupResultInitialReader model_parser.MessageObjectReader[TReference, model_evaluation_cache_pb.LookupResult_InitialView]
 	keysReader                model_parser.MessageObjectReader[TReference, list_pb.ListView[model_evaluation_pb.KeysView]]
 	cacheDeterministicEncoder model_encoding.DeterministicBinaryEncoder
-	cacheKeyedEncoder         model_encoding.KeyedBinaryEncoder
+	lookupResultWriter        model_core.KeyedMessageObjectWriter[TMetadata, model_evaluation_cache_pb.LookupResultView]
 	clock                     clock.Clock
 
 	// Options that are needed to construct B-trees and messages
@@ -162,7 +162,7 @@ func NewRecursiveComputer[TReference object.BasicReference, TMetadata model_core
 		lookupResultInitialReader: lookupResultInitialReader,
 		keysReader:                keysReader,
 		cacheDeterministicEncoder: cacheDeterministicEncoder,
-		cacheKeyedEncoder:         cacheKeyedEncoder,
+		lookupResultWriter:        model_core.NewKeyedMessageObjectWriter[TMetadata, model_evaluation_cache_pb.LookupResultView](referenceFormat, cacheKeyedEncoder),
 		clock:                     clock,
 
 		cacheLookupResultIndirectionMaximumAge: cacheLookupResultIndirectionMaximumAge,
@@ -796,17 +796,12 @@ func (rc *RecursiveComputer[TReference, TMetadata]) getCacheLookupTagKeyHash(ks 
 // the resulting object is returned, making it possible to read the
 // object's contents without resolving the tag.
 func (rc *RecursiveComputer[TReference, TMetadata]) storeLookupResult(ctx context.Context, tagKeyHash model_tag.DecodableKeyHash, lookupResult model_core.PatchedMessage[*model_evaluation_cache_pb.LookupResultBuilder, TMetadata]) (TReference, error) {
-	createdLookupResult, err := model_core.MarshalAndEncodeKeyed(
-		lookupResult,
-		rc.referenceFormat,
-		rc.cacheKeyedEncoder,
+	lookupResultMetadataEntry, err := rc.lookupResultWriter.WriteObject(
+		ctx,
+		rc.objectManager,
+		model_core.BuildPatched(lookupResult),
 		tagKeyHash.GetDecodingParameters(),
 	)
-	if err != nil {
-		var badReference TReference
-		return badReference, err
-	}
-	lookupResultMetadataEntry, err := createdLookupResult.Capture(ctx, rc.objectManager)
 	if err != nil {
 		var badReference TReference
 		return badReference, err

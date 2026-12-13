@@ -159,7 +159,7 @@ type valueEncodingOptionsFactory[TReference object.BasicReference, TMetadata mod
 
 // btreeOptions returns the options that are needed to construct B-trees
 // that are stored in analysis objects.
-func (c *baseComputer[TReference, TMetadata]) btreeOptions(capturer model_core.CreatedObjectCapturer[TMetadata], analysisEncoders *Encoders[TReference]) btree.Options[TMetadata] {
+func (c *baseComputer[TReference, TMetadata]) btreeOptions(capturer model_core.CreatedObjectCapturer[TMetadata], analysisEncoders *Encoders[TReference, TMetadata]) btree.Options[TMetadata] {
 	return btree.Options[TMetadata]{
 		Capturer:           capturer,
 		Encoder:            analysisEncoders.Encoder,

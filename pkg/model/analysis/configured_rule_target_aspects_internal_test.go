@@ -27,9 +27,14 @@ func TestRuleTargetAnalysisGetAspectParameters(t *testing.T) {
 		computer: &baseComputer[object.LocalReference, model_core.CreatedObjectTree]{
 			referenceFormat: referenceFormat,
 		},
-		thread:           eval.NewThread(t.Context(), nil),
-		analysisEncoders: &Encoders[object.LocalReference]{Encoder: encoder},
-		ruleIdentifier:   util.Must(label.NewCanonicalStarlarkIdentifier("@@rules+//:defs.bzl%my_rule")),
+		thread: eval.NewThread(t.Context(), nil),
+		analysisEncoders: &Encoders[object.LocalReference, model_core.CreatedObjectTree]{
+			Encoder: encoder,
+			Writers: Writers[model_core.CreatedObjectTree]{
+				AspectParameters: model_core.NewMessageObjectWriter[model_core.CreatedObjectTree, model_starlark_pb.Struct_FieldsView](referenceFormat, encoder),
+			},
+		},
+		ruleIdentifier: util.Must(label.NewCanonicalStarlarkIdentifier("@@rules+//:defs.bzl%my_rule")),
 		attrValues: map[string]any{
 			"flag": eval.Bool(true),
 			"mode": eval.String("fast"),

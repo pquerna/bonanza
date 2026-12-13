@@ -163,6 +163,9 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 	if err != nil {
 		return nil, 0, util.StatusWrap(err, "Failed to create keyed action encoder")
 	}
+	progressWriter := model_core.NewMessageObjectWriter[buffered.ReferenceMetadata, model_evaluation_pb.ProgressView](referenceFormat, deterministicActionEncoder)
+	evaluationsWriter := model_core.NewMessageObjectWriter[buffered.ReferenceMetadata, list_pb.ListView[model_evaluation_pb.EvaluationsView]](referenceFormat, deterministicActionEncoder)
+	resultWriter := model_core.NewMessageObjectWriter[buffered.ReferenceMetadata, model_evaluation_pb.ResultView](referenceFormat, deterministicActionEncoder)
 
 	objectManager := buffered.NewObjectManager(objectPool)
 	objectExporter := buffered.ObjectExporter
@@ -431,29 +434,21 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 					// empty (e.g., if all counters are zero).
 					var progressReference *model_core.Decodable[object.LocalReference]
 					if builtProgress := model_core.BuildPatched(progress); builtProgress.Message.SizeBytes() > 0 {
-						createdProgress, err := model_core.MarshalAndEncodeDeterministic(
-							builtProgress,
-							referenceFormat,
-							deterministicActionEncoder,
-						)
-						if err != nil {
-							return err
-						}
-						capturedProgress, err := createdProgress.Value.Capture(ctx, objectManager)
+						capturedProgress, err := progressWriter.WriteObject(ctx, objectManager, builtProgress)
 						if err != nil {
 							if ctx.Err() != nil {
 								return nil
 							}
 							return err
 						}
-						exportedProgressReference, err := objectExporter.ExportReference(ctx, objectManager.ReferenceObject(capturedProgress))
+						exportedProgressReference, err := objectExporter.ExportReference(ctx, objectManager.ReferenceObject(capturedProgress.Value))
 						if err != nil {
 							if ctx.Err() != nil {
 								return nil
 							}
 							return err
 						}
-						decodableProgressReference := model_core.CopyDecodable(createdProgress, exportedProgressReference)
+						decodableProgressReference := model_core.CopyDecodable(capturedProgress, exportedProgressReference)
 						progressReference = &decodableProgressReference
 					}
 
@@ -519,25 +514,21 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 			return result
 		}
 		if len(outcomes.Message) > 0 {
-			createdEvaluations, err := model_core.MarshalAndEncodeDeterministic(
-				model_core.NewPatchedMessage[protorecord.PayloadBuilder](
+			capturedEvaluations, err := evaluationsWriter.WriteObject(
+				ctx,
+				objectManager,
+				model_core.NewPatchedMessage(
 					(&list_pb.ListBuilder[model_evaluation_pb.EvaluationsView]{}).
-						SetElements(btree.BuildAll(outcomes.Message)),
+						SetElements(btree.BuildAll(outcomes.Message)).
+						Build(),
 					outcomes.Patcher,
 				),
-				referenceFormat,
-				deterministicActionEncoder,
 			)
 			if err != nil {
 				setFailure(status.Convert(err))
 				return result
 			}
-			capturedEvaluations, err := createdEvaluations.Value.Capture(ctx, objectManager)
-			if err != nil {
-				setFailure(status.Convert(err))
-				return result
-			}
-			result.SetOutcomesReference(resultPatcher.AddDecodableReference(model_core.CopyDecodable(createdEvaluations, capturedEvaluations)).Build())
+			result.SetOutcomesReference(resultPatcher.AddDecodableReference(capturedEvaluations).Build())
 		}
 
 		if errComputeAndUpload != nil {
@@ -572,23 +563,15 @@ func (e *executor) execute(ctx context.Context, action *model_executewithstorage
 	// outcomes).
 	var resultReference *model_core.Decodable[object.LocalReference]
 	if builtResult := model_core.BuildPatched(resultMessage); builtResult.Message.SizeBytes() > 0 {
-		createdResult, err := model_core.MarshalAndEncodeDeterministic(
-			builtResult,
-			referenceFormat,
-			deterministicActionEncoder,
-		)
+		capturedResult, err := resultWriter.WriteObject(ctx, objectManager, builtResult)
 		if err != nil {
-			return nil, 0, util.StatusWrap(err, "Failed to create marshal and encode result")
+			return nil, 0, util.StatusWrap(err, "Failed to marshal, encode and capture result")
 		}
-		capturedResult, err := createdResult.Value.Capture(ctx, objectManager)
-		if err != nil {
-			return nil, 0, util.StatusWrap(err, "Failed to capture result")
-		}
-		exportedResultReference, err := objectExporter.ExportReference(ctx, objectManager.ReferenceObject(capturedResult))
+		exportedResultReference, err := objectExporter.ExportReference(ctx, objectManager.ReferenceObject(capturedResult.Value))
 		if err != nil {
 			return nil, 0, util.StatusWrap(err, "Failed to export result")
 		}
-		decodableResultReference := model_core.CopyDecodable(createdResult, exportedResultReference)
+		decodableResultReference := model_core.CopyDecodable(capturedResult, exportedResultReference)
 		resultReference = &decodableResultReference
 	}
 

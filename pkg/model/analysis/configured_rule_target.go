@@ -53,7 +53,7 @@ type ruleTargetAnalysis[TReference object.BasicReference, TMetadata model_core.R
 	environment            ConfiguredTargetEnvironment[TReference, TMetadata]
 	thread                 *eval.Thread
 	starlarkValueEncoders  *StarlarkValueEncoders[TReference]
-	analysisEncoders       *Encoders[TReference]
+	analysisEncoders       *Encoders[TReference, TMetadata]
 	targetLabel            label.CanonicalLabel
 	ruleIdentifier         label.CanonicalStarlarkIdentifier
 	ruleDefinition         model_core.Message[model_starlark_pb.Rule_DefinitionView, TReference]
@@ -96,8 +96,7 @@ func (a *ruleTargetAnalysis[TReference, TMetadata]) getAspectParameters(
 ) (*model_core.Decodable[model_core.CreatedObject[TMetadata]], error) {
 	return encodeAspectParameters(
 		a.thread,
-		a.computer.referenceFormat,
-		a.analysisEncoders.Encoder,
+		a.analysisEncoders.Writers.AspectParameters,
 		valueEncodingOptions,
 		aspect,
 		func(publicAttr model_starlark_pb.NamedAttrView) (eval.Value, error) {
@@ -844,7 +843,7 @@ func (c *baseComputer[TReference, TMetadata]) configureRuleTargetAttrs(
 	e ConfiguredTargetEnvironment[TReference, TMetadata],
 	thread *eval.Thread,
 	starlarkValueEncoders *StarlarkValueEncoders[TReference],
-	analysisEncoders *Encoders[TReference],
+	analysisEncoders *Encoders[TReference, TMetadata],
 	targetLabel label.CanonicalLabel,
 	ruleIdentifier label.CanonicalStarlarkIdentifier,
 	ruleDefinition model_core.Message[model_starlark_pb.Rule_DefinitionView, TReference],
@@ -989,7 +988,7 @@ func (c *baseComputer[TReference, TMetadata]) computeRuleTargetValue(
 	e ConfiguredTargetEnvironment[TReference, TMetadata],
 	targetLabel label.CanonicalLabel,
 	ruleTarget model_core.Message[model_starlark_pb.RuleTargetView, TReference],
-	analysisEncoders *Encoders[TReference],
+	analysisEncoders *Encoders[TReference, TMetadata],
 	starlarkValueEncoders *StarlarkValueEncoders[TReference],
 	valueEncodingOptionsFactory *valueEncodingOptionsFactory[TReference, TMetadata],
 	emptyDefaultInfo model_core.Message[model_starlark_pb.StructView, TReference],
@@ -1163,7 +1162,7 @@ var configuredTargetActionListSummarizer = btree.FirstKeySummarizer[model_analys
 func (c *baseComputer[TReference, TMetadata]) encodeTargetOutputsAndActions(
 	ctx context.Context,
 	e model_core.CreatedObjectCapturer[TMetadata],
-	analysisEncoders *Encoders[TReference],
+	analysisEncoders *Encoders[TReference, TMetadata],
 	outputRegistrar *targetOutputRegistrar[TReference, TMetadata],
 	tc *targetContext[TReference, TMetadata],
 	value model_core.PatchedMessage[*model_analysis_pb.ConfiguredTarget_ValueBuilder, TMetadata],
@@ -1241,7 +1240,7 @@ func (c *baseComputer[TReference, TMetadata]) encodeRuleTargetValue(
 	ctx context.Context,
 	e ConfiguredTargetEnvironment[TReference, TMetadata],
 	thread *eval.Thread,
-	analysisEncoders *Encoders[TReference],
+	analysisEncoders *Encoders[TReference, TMetadata],
 	valueEncodingOptionsFactory *valueEncodingOptionsFactory[TReference, TMetadata],
 	emptyDefaultInfo model_core.Message[model_starlark_pb.StructView, TReference],
 	providerInstances []*model_starlark.Struct[TReference, TMetadata],
@@ -1624,7 +1623,7 @@ type targetContext[TReference object.BasicReference, TMetadata model_core.Refere
 	environment                 ConfiguredTargetEnvironment[TReference, TMetadata]
 	valueEncodingOptionsFactory *valueEncodingOptionsFactory[TReference, TMetadata]
 	starlarkValueEncoders       *StarlarkValueEncoders[TReference]
-	analysisEncoders            *Encoders[TReference]
+	analysisEncoders            *Encoders[TReference, TMetadata]
 	targetLabel                 label.CanonicalLabel
 	configurationReference      model_core.Message[model_core_pb.DecodableReferenceView, TReference]
 	namedExecGroups             model_core.Message[protorecord.RepeatedMessage[model_starlark_pb.NamedExecGroupView], TReference]

@@ -353,7 +353,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRegisteredToolchainsValue(c
 func (c *baseComputer[TReference, TMetadata]) encodeRegisteredToolchains(
 	ctx context.Context,
 	e model_core.CreatedObjectCapturer[TMetadata],
-	analysisEncoders *Encoders[TReference],
+	analysisEncoders *Encoders[TReference, TMetadata],
 	registeredToolchainsByType map[string][]*model_analysis_pb.RegisteredToolchainBuilder,
 ) (PatchedRegisteredToolchainsValue[TMetadata], error) {
 	btreeOptions := c.btreeOptions(e, analysisEncoders)

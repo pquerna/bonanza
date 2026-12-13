@@ -59,8 +59,8 @@ func TestPackageTargets(t *testing.T) {
 	// newTargetsObject creates an object containing a list of
 	// targets, which can be referenced by parent nodes.
 	newTargetsObject := func(targets ...*model_analysis_pb.TargetListBuilder) model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]] {
-		return newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
-			return (&list_pb.ListBuilder[model_analysis_pb.TargetListView]{}).SetElements(protorecord.BuildAll[model_analysis_pb.TargetListView](targets))
+		return newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[list_pb.ListView[model_analysis_pb.TargetListView]] {
+			return (&list_pb.ListBuilder[model_analysis_pb.TargetListView]{}).SetElements(protorecord.BuildAll[model_analysis_pb.TargetListView](targets)).Build()
 		})
 	}
 	newParent := func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree], createdObject model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]], firstName, lastName string) *model_analysis_pb.TargetListBuilder {

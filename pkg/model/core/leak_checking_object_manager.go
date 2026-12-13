@@ -105,6 +105,7 @@ func (om *LeakCheckingObjectManager[TReference, TMetadata]) CaptureCreatedObject
 		CreatedObject[TMetadata]{
 			Contents: createdObject.Contents,
 			Metadata: unwrappedMetadata,
+			Kind:     createdObject.Kind,
 		},
 	)
 	if err != nil {

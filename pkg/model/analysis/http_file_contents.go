@@ -54,15 +54,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeHTTPFileContentsValue(ctx c
 		return PatchedHTTPFileContentsValue[TMetadata]{}, errors.New("no target provided")
 	}
 
-	referenceFormat := c.referenceFormat
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(
-		model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_fetch_pb.ActionBuilder {
+	createdAction, err := actionEncoders.Writers.FetchAction.EncodeObject(
+		model_core.BuildPatched(model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_fetch_pb.ActionBuilder {
 			return (&model_fetch_pb.ActionBuilder{}).
 				SetFileCreationParameters(model_core.Patch(e, model_core.Nested(fileCreationParametersValue, fileCreationParametersValue.Message.GetFileCreationParameters())).Merge(patcher)).
 				SetTarget(protorecord.NewEmbedded(target, noReferences))
-		}),
-		referenceFormat,
-		actionEncoders.Encoder,
+		})),
 	)
 	if err != nil {
 		return PatchedHTTPFileContentsValue[TMetadata]{}, err

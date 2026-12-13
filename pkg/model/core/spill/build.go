@@ -421,17 +421,10 @@ func (b *builder[TBuilder, TBuilderPtr, TOuterView, TMetadata]) createSpillObjec
 		field.setInline(message)
 		patcher.Merge(field.getPatcher())
 	}
-	createdObject, err := model_core.MarshalAndEncodeDeterministic(
-		model_core.NewPatchedMessage[protorecord.PayloadBuilder](message, patcher),
-		b.options.ReferenceFormat,
-		b.options.Encoder,
-	)
+	metadataEntry, err := model_core.NewMessageObjectWriter[TMetadata, TOuterView](b.options.ReferenceFormat, b.options.Encoder).
+		WriteObject(ctx, b.options.Capturer, model_core.NewPatchedMessage(message.Build(), patcher))
 	if err != nil {
 		return protorecord.Built[model_core_pb.DecodableReferenceView]{}, util.StatusWrap(err, "Failed to create spill object")
 	}
-	reference, err := b.message.Patcher.CaptureAndAddDecodableReference(ctx, createdObject, b.options.Capturer)
-	if err != nil {
-		return protorecord.Built[model_core_pb.DecodableReferenceView]{}, util.StatusWrap(err, "Failed to capture spill object")
-	}
-	return reference.Build(), nil
+	return b.message.Patcher.AddDecodableReference(metadataEntry).Build(), nil
 }

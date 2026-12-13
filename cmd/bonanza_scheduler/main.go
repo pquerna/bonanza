@@ -26,6 +26,7 @@ import (
 	"bonanza.build/pkg/scheduler"
 	"bonanza.build/pkg/scheduler/initialsizeclass"
 	"bonanza.build/pkg/scheduler/routing"
+	"bonanza.build/pkg/storage/dag"
 	dag_grpc "bonanza.build/pkg/storage/dag/grpc"
 	dag_namespacemapping "bonanza.build/pkg/storage/dag/namespacemapping"
 	"bonanza.build/pkg/storage/object"
@@ -120,8 +121,7 @@ func main() {
 				return util.StatusWrap(err, "Failed to create common key data for PreviousExecutionStats")
 			}
 
-			previousExecutionStatsStore = model_tag.NewStorageBackedMutableProtoStore[initialsizeclass.PreviousExecutionStats, *initialsizeclass.PreviousExecutionStats](
-				referenceFormat,
+			previousExecutionStatsStore = model_tag.NewStorageBackedMutableProtoStore[initialsizeclass.PreviousExecutionStats, *initialsizeclass.PreviousExecutionStats, model_initialsizeclass_pb.PreviousExecutionStatsView](
 				tag_namespacemapping.NewNamespaceAddingResolver(
 					tag_grpc.NewResolver(tag_pb.NewResolverClient(grpcClient) /* leaseValidationContextSource = */, nil),
 					namespace,
@@ -141,7 +141,7 @@ func main() {
 				)},
 				(*initialsizeclass.PreviousExecutionStats).Builder,
 				(*initialsizeclass.PreviousExecutionStats).Clone,
-				objectEncoder,
+				model_core.NewKeyedMessageObjectWriter[dag.ObjectContentsWalker, model_initialsizeclass_pb.PreviousExecutionStatsView](referenceFormat, objectEncoder),
 				dag_namespacemapping.NewNamespaceAddingUploader(
 					dag_grpc.NewUploader(
 						dag_pb.NewUploaderClient(grpcClient),

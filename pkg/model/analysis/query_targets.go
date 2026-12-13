@@ -57,7 +57,7 @@ func newQueryTargetNode(queryTarget protorecord.Built[model_analysis_pb.QueryTar
 // newQueryTargetTreeBuilder creates a B-tree builder for storing lists
 // of QueryTarget messages, as used by the values of QueryResult and
 // QueryTargets.
-func (c *baseComputer[TReference, TMetadata]) newQueryTargetTreeBuilder(ctx context.Context, analysisEncoders *Encoders[TReference], capturer model_core.CreatedObjectCapturer[TMetadata]) btree.Builder[model_analysis_pb.QueryTargetView, wellknown.EmptyView, struct{}, TMetadata] {
+func (c *baseComputer[TReference, TMetadata]) newQueryTargetTreeBuilder(ctx context.Context, analysisEncoders *Encoders[TReference, TMetadata], capturer model_core.CreatedObjectCapturer[TMetadata]) btree.Builder[model_analysis_pb.QueryTargetView, wellknown.EmptyView, struct{}, TMetadata] {
 	return btree.NewBuilder(
 		ctx,
 		c.btreeOptions(capturer, analysisEncoders),
@@ -164,7 +164,7 @@ type buildQueryTargetsEnvironment[TReference any, TMetadata model_core.Reference
 func (c *baseComputer[TReference, TMetadata]) buildQueryTargets(
 	ctx context.Context,
 	e buildQueryTargetsEnvironment[TReference, TMetadata],
-	analysisEncoders *Encoders[TReference],
+	analysisEncoders *Encoders[TReference, TMetadata],
 	targetLabels model_core.Message[protorecord.RepeatedMessage[model_analysis_pb.TargetLabelListView], TReference],
 	definitionDetail model_analysis_pb.QueryTarget_DefinitionDetail,
 ) (model_core.PatchedMessage[[]queryTargetNode, TMetadata], error) {

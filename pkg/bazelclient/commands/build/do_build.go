@@ -787,11 +787,10 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 			modules = append(modules, module.Build())
 			continue
 		}
-		createdObject, err := model_core.MarshalAndEncodeDeterministic(
-			createdRootDirectory.MoveContents(),
+		createdObject, err := model_core.NewMessageObjectWriter[model_core.CreatedObjectTree, list_pb.ListView[model_filesystem_pb.DirectoryEntryView]](
 			referenceFormat,
 			directoryParameters.GetEncoder(),
-		)
+		).EncodeObject(model_core.BuildPatched(createdRootDirectory.MoveContents()))
 		if err != nil {
 			logger.Fatal(formatted.Textf("Failed to create root directory object for module %#v: %s", moduleName.String(), err))
 		}
@@ -860,7 +859,7 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 		}
 	*/
 
-	overrides, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (protorecord.PayloadBuilder, error) {
+	overrides, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (*list_pb.ListBuilder[model_evaluation_pb.EvaluationsView], error) {
 		buildSpecificationKey := model_core.NewSimpleTopLevelMessage[object.LocalReference](model_core.PackAny(
 			(model_analysis_pb.BuildSpecification_KeyView{}).Type(),
 			&model_analysis_pb.BuildSpecification_KeyBuilder{},
@@ -888,7 +887,10 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create overrides list message: %s", err))
 	}
-	createdOverrides, err := model_core.MarshalAndEncodeDeterministic(overrides, referenceFormat, evaluationEncoder)
+	createdOverrides, err := model_core.NewMessageObjectWriter[dag.ObjectContentsWalker, list_pb.ListView[model_evaluation_pb.EvaluationsView]](
+		referenceFormat,
+		evaluationEncoder,
+	).EncodeObject(model_core.BuildPatched(overrides))
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create overrides list object: %s", err))
 	}
@@ -900,7 +902,7 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 	marshaledRequestedKey := model_core.MarshalTopLevelMessage(requestedKeyAny)
 
 	// Construct an Action message.
-	actionMessage, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (protorecord.PayloadBuilder, error) {
+	actionMessage, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (*model_evaluation_pb.ActionBuilder, error) {
 		capturedOverrides, err := createdOverrides.Value.Capture(ctx, model_core.WalkableCreatedObjectCapturer)
 		if err != nil {
 			return nil, err
@@ -919,7 +921,10 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create action message: %s", err))
 	}
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(actionMessage, referenceFormat, evaluationEncoder)
+	createdAction, err := model_core.NewMessageObjectWriter[dag.ObjectContentsWalker, model_evaluation_pb.ActionView](
+		referenceFormat,
+		evaluationEncoder,
+	).EncodeObject(model_core.BuildPatched(actionMessage))
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create action object: %s", err))
 	}
