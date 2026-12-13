@@ -38,7 +38,7 @@ export BONANZA_PROTO_F3="${BONANZA_PROTO_F3:-0}"
 
 # Launch processes that should be killed last.
 set -m
-for replica in a; do  # LOCAL SELF-BUILD SETUP: replica B disabled
+for replica in a b; do
   for shard in 0 1 2 3; do
     mkdir -p "${STATE_PATH}/bonanza_storage_shard_${replica}${shard}/persistent_state"
     REPLICA="${replica}" SHARD="${shard}" \
