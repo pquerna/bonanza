@@ -68,22 +68,13 @@ CheckConditions:
 		}
 		if len(configSettingConstraints) > 0 {
 			if platformConstraints == nil {
-				platformInfo, err := getTargetPlatformInfoProvider(e, configurationReference)
+				platformConstraints, err = getTargetPlatformConstraints(ctx, e, valueReaders, configurationReference)
 				if err != nil {
 					if errors.Is(err, evaluation.ErrMissingDependency) {
 						missingDependencies = true
 						continue
 					}
-					return PatchedSelectValue[TMetadata]{}, fmt.Errorf("failed to obtain PlatformInfo provider of target platform: %w", err)
-				}
-
-				platformConstraintsField, err := model_starlark.GetStructFieldValue(ctx, valueReaders.ListView, platformInfo, "constraints")
-				if err != nil {
-					return PatchedSelectValue[TMetadata]{}, fmt.Errorf("failed to obtain constraints field of PlatformInfo provider of target platform: %w", err)
-				}
-				platformConstraints, err = extractFromPlatformInfoConstraints(ctx, valueReaders, platformConstraintsField)
-				if err != nil {
-					return PatchedSelectValue[TMetadata]{}, fmt.Errorf("failed to extract constraints from ConfigSettingInfo provider of target platform: %w", err)
+					return PatchedSelectValue[TMetadata]{}, err
 				}
 			}
 			if !constraintsAreCompatible(slices.Values(platformConstraints), slices.Values(configSettingConstraints)) {

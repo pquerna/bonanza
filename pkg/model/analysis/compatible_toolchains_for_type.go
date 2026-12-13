@@ -44,6 +44,29 @@ func getTargetPlatformInfoProvider[TReference object.BasicReference, TMetadata m
 	return platformInfoProvider, nil
 }
 
+// getTargetPlatformConstraints returns the constraints of the target
+// platform of a configuration, sorted by setting.
+func getTargetPlatformConstraints[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	ctx context.Context,
+	e getTargetPlatformInfoProviderEnvironment[TReference, TMetadata],
+	valueReaders *model_starlark.ValueReaders[TReference],
+	configurationReference model_core.Message[model_core_pb.DecodableReferenceView, TReference],
+) ([]*model_analysis_pb.ConstraintBuilder, error) {
+	platformInfoProvider, err := getTargetPlatformInfoProvider(e, configurationReference)
+	if err != nil {
+		return nil, err
+	}
+	constraintsValue, err := model_starlark.GetStructFieldValue(ctx, valueReaders.ListView, platformInfoProvider, "constraints")
+	if err != nil {
+		return nil, fmt.Errorf("failed to obtain constraints field of PlatformInfo provider of target platform: %w", err)
+	}
+	constraints, err := extractFromPlatformInfoConstraints(ctx, valueReaders, constraintsValue)
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract constraints from PlatformInfo provider of target platform: %w", err)
+	}
+	return constraints, nil
+}
+
 func (*baseComputer[TReference, TMetadata]) ComputeCompatibleToolchainsForTypeValue(ctx context.Context, key model_core.Message[model_analysis_pb.CompatibleToolchainsForType_KeyView, TReference], e CompatibleToolchainsForTypeEnvironment[TReference, TMetadata]) (PatchedCompatibleToolchainsForTypeValue[TMetadata], error) {
 	analysisReaders, gotAnalysisReaders := getAnalysisReaders(e)
 	valueReaders, gotValueReaders := getStarlarkValueReaders(e)
@@ -55,18 +78,9 @@ func (*baseComputer[TReference, TMetadata]) ComputeCompatibleToolchainsForTypeVa
 	}
 
 	configurationReference := model_core.Nested(key, key.Message.GetConfigurationReference())
-	platformInfoProvider, err := getTargetPlatformInfoProvider(e, configurationReference)
+	constraints, err := getTargetPlatformConstraints(ctx, e, valueReaders, configurationReference)
 	if err != nil {
 		return PatchedCompatibleToolchainsForTypeValue[TMetadata]{}, err
-	}
-
-	constraintsValue, err := model_starlark.GetStructFieldValue(ctx, valueReaders.ListView, platformInfoProvider, "constraints")
-	if err != nil {
-		return PatchedCompatibleToolchainsForTypeValue[TMetadata]{}, fmt.Errorf("failed to obtain constraints field of PlatformInfo provider of target platform: %w", err)
-	}
-	constraints, err := extractFromPlatformInfoConstraints(ctx, valueReaders, constraintsValue)
-	if err != nil {
-		return PatchedCompatibleToolchainsForTypeValue[TMetadata]{}, fmt.Errorf("failed to extract constraints from PlatformInfo provider of target platform: %w", err)
 	}
 
 	missingDependencies := false
