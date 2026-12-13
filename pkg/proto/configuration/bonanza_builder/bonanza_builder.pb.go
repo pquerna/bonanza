@@ -52,6 +52,7 @@ type ApplicationConfiguration struct {
 	xxx_hidden_BufferedObjectsCacheReplacementPolicy  eviction.CacheReplacementPolicy              `protobuf:"varint,22,opt,name=buffered_objects_cache_replacement_policy,json=bufferedObjectsCacheReplacementPolicy,enum=buildbarn.configuration.eviction.CacheReplacementPolicy"`
 	xxx_hidden_CacheLookupResultIndirectionMaximumAge *durationpb.Duration                         `protobuf:"bytes,23,opt,name=cache_lookup_result_indirection_maximum_age,json=cacheLookupResultIndirectionMaximumAge"`
 	xxx_hidden_PermitUnencryptedBinaryEncoders        bool                                         `protobuf:"varint,24,opt,name=permit_unencrypted_binary_encoders,json=permitUnencryptedBinaryEncoders"`
+	xxx_hidden_CredentialAuthorizationPkixPublicKeys  [][]byte                                     `protobuf:"bytes,27,rep,name=credential_authorization_pkix_public_keys,json=credentialAuthorizationPkixPublicKeys"`
 	xxx_hidden_MaximumHoistedDependenciesCount        uint32                                       `protobuf:"varint,25,opt,name=maximum_hoisted_dependencies_count,json=maximumHoistedDependenciesCount"`
 	xxx_hidden_TagResolutionCache                     *ApplicationConfiguration_TagResolutionCache `protobuf:"bytes,26,opt,name=tag_resolution_cache,json=tagResolutionCache"`
 	unknownFields                                     protoimpl.UnknownFields
@@ -230,6 +231,13 @@ func (x *ApplicationConfiguration) GetPermitUnencryptedBinaryEncoders() bool {
 	return false
 }
 
+func (x *ApplicationConfiguration) GetCredentialAuthorizationPkixPublicKeys() [][]byte {
+	if x != nil {
+		return x.xxx_hidden_CredentialAuthorizationPkixPublicKeys
+	}
+	return nil
+}
+
 func (x *ApplicationConfiguration) GetMaximumHoistedDependenciesCount() uint32 {
 	if x != nil {
 		return x.xxx_hidden_MaximumHoistedDependenciesCount
@@ -326,6 +334,10 @@ func (x *ApplicationConfiguration) SetCacheLookupResultIndirectionMaximumAge(v *
 
 func (x *ApplicationConfiguration) SetPermitUnencryptedBinaryEncoders(v bool) {
 	x.xxx_hidden_PermitUnencryptedBinaryEncoders = v
+}
+
+func (x *ApplicationConfiguration) SetCredentialAuthorizationPkixPublicKeys(v [][]byte) {
+	x.xxx_hidden_CredentialAuthorizationPkixPublicKeys = v
 }
 
 func (x *ApplicationConfiguration) SetMaximumHoistedDependenciesCount(v uint32) {
@@ -481,6 +493,7 @@ type ApplicationConfiguration_builder struct {
 	BufferedObjectsCacheReplacementPolicy  eviction.CacheReplacementPolicy
 	CacheLookupResultIndirectionMaximumAge *durationpb.Duration
 	PermitUnencryptedBinaryEncoders        bool
+	CredentialAuthorizationPkixPublicKeys  [][]byte
 	MaximumHoistedDependenciesCount        uint32
 	TagResolutionCache                     *ApplicationConfiguration_TagResolutionCache
 }
@@ -510,6 +523,7 @@ func (b0 ApplicationConfiguration_builder) Build() *ApplicationConfiguration {
 	x.xxx_hidden_BufferedObjectsCacheReplacementPolicy = b.BufferedObjectsCacheReplacementPolicy
 	x.xxx_hidden_CacheLookupResultIndirectionMaximumAge = b.CacheLookupResultIndirectionMaximumAge
 	x.xxx_hidden_PermitUnencryptedBinaryEncoders = b.PermitUnencryptedBinaryEncoders
+	x.xxx_hidden_CredentialAuthorizationPkixPublicKeys = b.CredentialAuthorizationPkixPublicKeys
 	x.xxx_hidden_MaximumHoistedDependenciesCount = b.MaximumHoistedDependenciesCount
 	x.xxx_hidden_TagResolutionCache = b.TagResolutionCache
 	return m0
@@ -640,7 +654,7 @@ var File_bonanza_build_pkg_proto_configuration_bonanza_builder_bonanza_builder_p
 
 const file_bonanza_build_pkg_proto_configuration_bonanza_builder_bonanza_builder_proto_rawDesc = "" +
 	"\n" +
-	"Kbonanza.build/pkg/proto/configuration/bonanza_builder/bonanza_builder.proto\x12%bonanza.configuration.bonanza_builder\x1a?bonanza.build/pkg/proto/configuration/model/parser/parser.proto\x1aFbonanza.build/pkg/proto/configuration/storage/object/local/local.proto\x1a3bonanza.build/pkg/proto/storage/object/object.proto\x1a\\github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/filesystem.proto\x1aOgithub.com/buildbarn/bb-storage/pkg/proto/configuration/eviction/eviction.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/x509/x509.proto\x1a\x1egoogle/protobuf/duration.proto\"\xef\x12\n" +
+	"Kbonanza.build/pkg/proto/configuration/bonanza_builder/bonanza_builder.proto\x12%bonanza.configuration.bonanza_builder\x1a?bonanza.build/pkg/proto/configuration/model/parser/parser.proto\x1aFbonanza.build/pkg/proto/configuration/storage/object/local/local.proto\x1a3bonanza.build/pkg/proto/storage/object/object.proto\x1a\\github.com/buildbarn/bb-remote-execution/pkg/proto/configuration/filesystem/filesystem.proto\x1aOgithub.com/buildbarn/bb-storage/pkg/proto/configuration/eviction/eviction.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/x509/x509.proto\x1a\x1egoogle/protobuf/duration.proto\"\xc9\x13\n" +
 	"\x18ApplicationConfiguration\x12E\n" +
 	"\x06global\x18\x01 \x01(\v2-.buildbarn.configuration.global.ConfigurationR\x06global\x12a\n" +
 	"\x13storage_grpc_client\x18\x03 \x01(\v21.buildbarn.configuration.grpc.ClientConfigurationR\x11storageGrpcClient\x12V\n" +
@@ -663,7 +677,8 @@ const file_bonanza_build_pkg_proto_configuration_bonanza_builder_bonanza_builder
 	"\x16buffered_objects_limit\x18\x15 \x01(\v2\x1d.bonanza.storage.object.LimitR\x14bufferedObjectsLimit\x12\x92\x01\n" +
 	")buffered_objects_cache_replacement_policy\x18\x16 \x01(\x0e28.buildbarn.configuration.eviction.CacheReplacementPolicyR%bufferedObjectsCacheReplacementPolicy\x12v\n" +
 	"+cache_lookup_result_indirection_maximum_age\x18\x17 \x01(\v2\x19.google.protobuf.DurationR&cacheLookupResultIndirectionMaximumAge\x12K\n" +
-	"\"permit_unencrypted_binary_encoders\x18\x18 \x01(\bR\x1fpermitUnencryptedBinaryEncoders\x12K\n" +
+	"\"permit_unencrypted_binary_encoders\x18\x18 \x01(\bR\x1fpermitUnencryptedBinaryEncoders\x12X\n" +
+	")credential_authorization_pkix_public_keys\x18\x1b \x03(\fR%credentialAuthorizationPkixPublicKeys\x12K\n" +
 	"\"maximum_hoisted_dependencies_count\x18\x19 \x01(\rR\x1fmaximumHoistedDependenciesCount\x12\x84\x01\n" +
 	"\x14tag_resolution_cache\x18\x1a \x01(\v2R.bonanza.configuration.bonanza_builder.ApplicationConfiguration.TagResolutionCacheR\x12tagResolutionCache\x1a;\n" +
 	"\rWorkerIdEntry\x12\x10\n" +

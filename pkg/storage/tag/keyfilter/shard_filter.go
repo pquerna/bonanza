@@ -29,7 +29,8 @@ var (
 			Name:      "lookups_total",
 			Help:      "Number of tag lookups checked against a storage shard's key filter, by result.",
 		},
-		[]string{"result"})
+		[]string{"result"},
+	)
 	shardFilterLookupsAbsent       = shardFilterLookups.WithLabelValues("Absent")
 	shardFilterLookupsMayBePresent = shardFilterLookups.WithLabelValues("MayBePresent")
 	shardFilterLookupsNoFilter     = shardFilterLookups.WithLabelValues("NoFilter")

@@ -14,12 +14,14 @@ import (
 )
 
 const rawExecutewithstorageFileDescriptor = "" +
-	"\x16\xe0\b\b\x00\n\x01\x8c\x01\x12\x02\xb6\x03" +
-	"\f\x9e\x00bonanza.model.executewithstorage.Action\x06&Z\x8c" +
+	"\x16\xa8\t\b\x00n\x01\xf0\x01v\x02\x1a\x04" +
+	"\f\x9e\x00bonanza.model.executewithstorage.Action\n\x00&\x00Z\x00\x8c\x00\xae\x00\xd6\x00" +
 	"\xdc\x01$(,0namespace\x01\r\x05\x01" +
 	"\xfc\x018<@DHactionEncoders\x02\r\x01\x03\x02" +
 	"\xdc\x01<@DHactionReference\x03\r\x02\x02" +
 	"\\(,0actionType\x04\r\x01" +
+	"\x1c<@credentialGrant\x05\v" +
+	"<<@DcredentialHosts\x06\n\x01" +
 	"\f\x98\x00bonanza.model.executewithstorage.Event" +
 	"\xdc\x018<@DeventReference\x01\r\x02\x02" +
 	"\f\x9c\x00bonanza.model.executewithstorage.Result" +

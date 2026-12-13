@@ -196,7 +196,7 @@ func serve[TLease any](
 	return nil
 }
 
-func createShardsForReplica(grpcClientFactory bb_grpc.ClientFactory, replicaName string, shards map[string]*bonanza_storage_frontend.ApplicationConfiguration_Shard, watermarkPollInterval time.Duration, tagKeyFilterRefreshInterval time.Duration, dependenciesGroup program.Group) (object.Store[object.GlobalReference, []byte], tag.Store[object.Namespace, []byte], error) {
+func createShardsForReplica(grpcClientFactory bb_grpc.ClientFactory, replicaName string, shards map[string]*bonanza_storage_frontend.ApplicationConfiguration_Shard, watermarkPollInterval, tagKeyFilterRefreshInterval time.Duration, dependenciesGroup program.Group) (object.Store[object.GlobalReference, []byte], tag.Store[object.Namespace, []byte], error) {
 	// Create gRPC clients for each shard.
 	shardNames := make([]string, 0, len(shards))
 	weightedShards := make([]object_sharded.WeightedShard, 0, len(shards))

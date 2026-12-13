@@ -157,7 +157,7 @@ func NewWatermarkPoller(shards []WatermarkPollerShard, clock clock.Clock, interv
 		interval:           interval,
 		errorLogger:        errorLogger,
 
-		wakeup:            make(chan struct{}, 1),
+		wakeup:                  make(chan struct{}, 1),
 		states:                  make([]shardState, len(shards)),
 		leaseValidationContexts: make([]*object_pb.LeaseValidationContext, len(shards)),
 		suspended:               true,

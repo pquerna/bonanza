@@ -26,18 +26,17 @@ const (
 )
 
 type ApplicationConfiguration struct {
-	state                                     protoimpl.MessageState                        `protogen:"opaque.v1"`
-	xxx_hidden_Global                         *global.Configuration                         `protobuf:"bytes,1,opt,name=global"`
-	xxx_hidden_GrpcServers                    *[]*grpc.ServerConfiguration                  `protobuf:"bytes,2,rep,name=grpc_servers,json=grpcServers"`
-	xxx_hidden_ObjectStoreConcurrency         int64                                         `protobuf:"varint,3,opt,name=object_store_concurrency,json=objectStoreConcurrency"`
-	xxx_hidden_MaximumUnfinalizedDagsCount    uint32                                        `protobuf:"varint,4,opt,name=maximum_unfinalized_dags_count,json=maximumUnfinalizedDagsCount"`
-	xxx_hidden_MaximumUnfinalizedParentsLimit *object.Limit                                 `protobuf:"bytes,5,opt,name=maximum_unfinalized_parents_limit,json=maximumUnfinalizedParentsLimit"`
-	xxx_hidden_ShardsReplicaA                 map[string]*ApplicationConfiguration_Shard    `protobuf:"bytes,6,rep,name=shards_replica_a,json=shardsReplicaA" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	xxx_hidden_ShardsReplicaB                 map[string]*ApplicationConfiguration_Shard    `protobuf:"bytes,7,rep,name=shards_replica_b,json=shardsReplicaB" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	xxx_hidden_LocalObjectStore               *local.StoreConfiguration                     `protobuf:"bytes,8,opt,name=local_object_store,json=localObjectStore"`
-	xxx_hidden_WatermarkPollInterval          *durationpb.Duration                          `protobuf:"bytes,9,opt,name=watermark_poll_interval,json=watermarkPollInterval"`
-	xxx_hidden_BatchedShardUploads            *ApplicationConfiguration_BatchedShardUploads `protobuf:"bytes,10,opt,name=batched_shard_uploads,json=batchedShardUploads"`
-	xxx_hidden_TagKeyFilterRefreshInterval    *durationpb.Duration                          `protobuf:"bytes,11,opt,name=tag_key_filter_refresh_interval,json=tagKeyFilterRefreshInterval"`
+	state                                     protoimpl.MessageState                     `protogen:"opaque.v1"`
+	xxx_hidden_Global                         *global.Configuration                      `protobuf:"bytes,1,opt,name=global"`
+	xxx_hidden_GrpcServers                    *[]*grpc.ServerConfiguration               `protobuf:"bytes,2,rep,name=grpc_servers,json=grpcServers"`
+	xxx_hidden_ObjectStoreConcurrency         int64                                      `protobuf:"varint,3,opt,name=object_store_concurrency,json=objectStoreConcurrency"`
+	xxx_hidden_MaximumUnfinalizedDagsCount    uint32                                     `protobuf:"varint,4,opt,name=maximum_unfinalized_dags_count,json=maximumUnfinalizedDagsCount"`
+	xxx_hidden_MaximumUnfinalizedParentsLimit *object.Limit                              `protobuf:"bytes,5,opt,name=maximum_unfinalized_parents_limit,json=maximumUnfinalizedParentsLimit"`
+	xxx_hidden_ShardsReplicaA                 map[string]*ApplicationConfiguration_Shard `protobuf:"bytes,6,rep,name=shards_replica_a,json=shardsReplicaA" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	xxx_hidden_ShardsReplicaB                 map[string]*ApplicationConfiguration_Shard `protobuf:"bytes,7,rep,name=shards_replica_b,json=shardsReplicaB" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	xxx_hidden_LocalObjectStore               *local.StoreConfiguration                  `protobuf:"bytes,8,opt,name=local_object_store,json=localObjectStore"`
+	xxx_hidden_WatermarkPollInterval          *durationpb.Duration                       `protobuf:"bytes,9,opt,name=watermark_poll_interval,json=watermarkPollInterval"`
+	xxx_hidden_TagKeyFilterRefreshInterval    *durationpb.Duration                       `protobuf:"bytes,10,opt,name=tag_key_filter_refresh_interval,json=tagKeyFilterRefreshInterval"`
 	unknownFields                             protoimpl.UnknownFields
 	sizeCache                                 protoimpl.SizeCache
 }
@@ -132,13 +131,6 @@ func (x *ApplicationConfiguration) GetWatermarkPollInterval() *durationpb.Durati
 	return nil
 }
 
-func (x *ApplicationConfiguration) GetBatchedShardUploads() *ApplicationConfiguration_BatchedShardUploads {
-	if x != nil {
-		return x.xxx_hidden_BatchedShardUploads
-	}
-	return nil
-}
-
 func (x *ApplicationConfiguration) GetTagKeyFilterRefreshInterval() *durationpb.Duration {
 	if x != nil {
 		return x.xxx_hidden_TagKeyFilterRefreshInterval
@@ -182,10 +174,6 @@ func (x *ApplicationConfiguration) SetWatermarkPollInterval(v *durationpb.Durati
 	x.xxx_hidden_WatermarkPollInterval = v
 }
 
-func (x *ApplicationConfiguration) SetBatchedShardUploads(v *ApplicationConfiguration_BatchedShardUploads) {
-	x.xxx_hidden_BatchedShardUploads = v
-}
-
 func (x *ApplicationConfiguration) SetTagKeyFilterRefreshInterval(v *durationpb.Duration) {
 	x.xxx_hidden_TagKeyFilterRefreshInterval = v
 }
@@ -218,13 +206,6 @@ func (x *ApplicationConfiguration) HasWatermarkPollInterval() bool {
 	return x.xxx_hidden_WatermarkPollInterval != nil
 }
 
-func (x *ApplicationConfiguration) HasBatchedShardUploads() bool {
-	if x == nil {
-		return false
-	}
-	return x.xxx_hidden_BatchedShardUploads != nil
-}
-
 func (x *ApplicationConfiguration) HasTagKeyFilterRefreshInterval() bool {
 	if x == nil {
 		return false
@@ -248,10 +229,6 @@ func (x *ApplicationConfiguration) ClearWatermarkPollInterval() {
 	x.xxx_hidden_WatermarkPollInterval = nil
 }
 
-func (x *ApplicationConfiguration) ClearBatchedShardUploads() {
-	x.xxx_hidden_BatchedShardUploads = nil
-}
-
 func (x *ApplicationConfiguration) ClearTagKeyFilterRefreshInterval() {
 	x.xxx_hidden_TagKeyFilterRefreshInterval = nil
 }
@@ -268,7 +245,6 @@ type ApplicationConfiguration_builder struct {
 	ShardsReplicaB                 map[string]*ApplicationConfiguration_Shard
 	LocalObjectStore               *local.StoreConfiguration
 	WatermarkPollInterval          *durationpb.Duration
-	BatchedShardUploads            *ApplicationConfiguration_BatchedShardUploads
 	TagKeyFilterRefreshInterval    *durationpb.Duration
 }
 
@@ -285,7 +261,6 @@ func (b0 ApplicationConfiguration_builder) Build() *ApplicationConfiguration {
 	x.xxx_hidden_ShardsReplicaB = b.ShardsReplicaB
 	x.xxx_hidden_LocalObjectStore = b.LocalObjectStore
 	x.xxx_hidden_WatermarkPollInterval = b.WatermarkPollInterval
-	x.xxx_hidden_BatchedShardUploads = b.BatchedShardUploads
 	x.xxx_hidden_TagKeyFilterRefreshInterval = b.TagKeyFilterRefreshInterval
 	return m0
 }
@@ -372,96 +347,12 @@ func (b0 ApplicationConfiguration_Shard_builder) Build() *ApplicationConfigurati
 	return m0
 }
 
-type ApplicationConfiguration_BatchedShardUploads struct {
-	state                                  protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_MaximumInFlightCalls        uint32                 `protobuf:"varint,1,opt,name=maximum_in_flight_calls,json=maximumInFlightCalls"`
-	xxx_hidden_MaximumOperationsPerCall    uint32                 `protobuf:"varint,2,opt,name=maximum_operations_per_call,json=maximumOperationsPerCall"`
-	xxx_hidden_MaximumContentsBytesPerCall uint64                 `protobuf:"varint,3,opt,name=maximum_contents_bytes_per_call,json=maximumContentsBytesPerCall"`
-	unknownFields                          protoimpl.UnknownFields
-	sizeCache                              protoimpl.SizeCache
-}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) Reset() {
-	*x = ApplicationConfiguration_BatchedShardUploads{}
-	mi := &file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ApplicationConfiguration_BatchedShardUploads) ProtoMessage() {}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) GetMaximumInFlightCalls() uint32 {
-	if x != nil {
-		return x.xxx_hidden_MaximumInFlightCalls
-	}
-	return 0
-}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) GetMaximumOperationsPerCall() uint32 {
-	if x != nil {
-		return x.xxx_hidden_MaximumOperationsPerCall
-	}
-	return 0
-}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) GetMaximumContentsBytesPerCall() uint64 {
-	if x != nil {
-		return x.xxx_hidden_MaximumContentsBytesPerCall
-	}
-	return 0
-}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) SetMaximumInFlightCalls(v uint32) {
-	x.xxx_hidden_MaximumInFlightCalls = v
-}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) SetMaximumOperationsPerCall(v uint32) {
-	x.xxx_hidden_MaximumOperationsPerCall = v
-}
-
-func (x *ApplicationConfiguration_BatchedShardUploads) SetMaximumContentsBytesPerCall(v uint64) {
-	x.xxx_hidden_MaximumContentsBytesPerCall = v
-}
-
-type ApplicationConfiguration_BatchedShardUploads_builder struct {
-	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
-
-	MaximumInFlightCalls        uint32
-	MaximumOperationsPerCall    uint32
-	MaximumContentsBytesPerCall uint64
-}
-
-func (b0 ApplicationConfiguration_BatchedShardUploads_builder) Build() *ApplicationConfiguration_BatchedShardUploads {
-	m0 := &ApplicationConfiguration_BatchedShardUploads{}
-	b, x := &b0, m0
-	_, _ = b, x
-	x.xxx_hidden_MaximumInFlightCalls = b.MaximumInFlightCalls
-	x.xxx_hidden_MaximumOperationsPerCall = b.MaximumOperationsPerCall
-	x.xxx_hidden_MaximumContentsBytesPerCall = b.MaximumContentsBytesPerCall
-	return m0
-}
-
 var File_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto protoreflect.FileDescriptor
 
 const file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_rawDesc = "" +
 	"\n" +
-	"]bonanza.build/pkg/proto/configuration/bonanza_storage_frontend/bonanza_storage_frontend.proto\x12.bonanza.configuration.bonanza_storage_frontend\x1aFbonanza.build/pkg/proto/configuration/storage/object/local/local.proto\x1a3bonanza.build/pkg/proto/storage/object/object.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1a\x1egoogle/protobuf/duration.proto\"\xcf\r\n" +
+	"]bonanza.build/pkg/proto/configuration/bonanza_storage_frontend/bonanza_storage_frontend.proto\x12.bonanza.configuration.bonanza_storage_frontend\x1aFbonanza.build/pkg/proto/configuration/storage/object/local/local.proto\x1a3bonanza.build/pkg/proto/storage/object/object.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1a\x1egoogle/protobuf/duration.proto\"\xe8\n" +
+	"\n" +
 	"\x18ApplicationConfiguration\x12E\n" +
 	"\x06global\x18\x01 \x01(\v2-.buildbarn.configuration.global.ConfigurationR\x06global\x12T\n" +
 	"\fgrpc_servers\x18\x02 \x03(\v21.buildbarn.configuration.grpc.ServerConfigurationR\vgrpcServers\x128\n" +
@@ -471,10 +362,9 @@ const file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanz
 	"\x10shards_replica_a\x18\x06 \x03(\v2\\.bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaAEntryR\x0eshardsReplicaA\x12\x86\x01\n" +
 	"\x10shards_replica_b\x18\a \x03(\v2\\.bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntryR\x0eshardsReplicaB\x12l\n" +
 	"\x12local_object_store\x18\b \x01(\v2>.bonanza.configuration.storage.object.local.StoreConfigurationR\x10localObjectStore\x12Q\n" +
-	"\x17watermark_poll_interval\x18\t \x01(\v2\x19.google.protobuf.DurationR\x15watermarkPollInterval\x12\x90\x01\n" +
-	"\x15batched_shard_uploads\x18\n" +
-	" \x01(\v2\\.bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.BatchedShardUploadsR\x13batchedShardUploads\x12_\n" +
-	"\x1ftag_key_filter_refresh_interval\x18\v \x01(\v2\x19.google.protobuf.DurationR\x1btagKeyFilterRefreshInterval\x1aj\n" +
+	"\x17watermark_poll_interval\x18\t \x01(\v2\x19.google.protobuf.DurationR\x15watermarkPollInterval\x12_\n" +
+	"\x1ftag_key_filter_refresh_interval\x18\n" +
+	" \x01(\v2\x19.google.protobuf.DurationR\x1btagKeyFilterRefreshInterval\x1aj\n" +
 	"\x05Shard\x12I\n" +
 	"\x06client\x18\x01 \x01(\v21.buildbarn.configuration.grpc.ClientConfigurationR\x06client\x12\x16\n" +
 	"\x06weight\x18\x02 \x01(\rR\x06weight\x1a\x91\x01\n" +
@@ -483,44 +373,38 @@ const file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanz
 	"\x05value\x18\x02 \x01(\v2N.bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardR\x05value:\x028\x01\x1a\x91\x01\n" +
 	"\x13ShardsReplicaBEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12d\n" +
-	"\x05value\x18\x02 \x01(\v2N.bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardR\x05value:\x028\x01\x1a\xd1\x01\n" +
-	"\x13BatchedShardUploads\x125\n" +
-	"\x17maximum_in_flight_calls\x18\x01 \x01(\rR\x14maximumInFlightCalls\x12=\n" +
-	"\x1bmaximum_operations_per_call\x18\x02 \x01(\rR\x18maximumOperationsPerCall\x12D\n" +
-	"\x1fmaximum_contents_bytes_per_call\x18\x03 \x01(\x04R\x1bmaximumContentsBytesPerCallBEZ>bonanza.build/pkg/proto/configuration/bonanza_storage_frontend\x92\x03\x02\b\x02b\beditionsp\xe9\a"
+	"\x05value\x18\x02 \x01(\v2N.bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardR\x05value:\x028\x01BEZ>bonanza.build/pkg/proto/configuration/bonanza_storage_frontend\x92\x03\x02\b\x02b\beditionsp\xe9\a"
 
-var file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_goTypes = []any{
 	(*ApplicationConfiguration)(nil),       // 0: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration
 	(*ApplicationConfiguration_Shard)(nil), // 1: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
 	nil,                                    // 2: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaAEntry
 	nil,                                    // 3: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntry
-	(*ApplicationConfiguration_BatchedShardUploads)(nil), // 4: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.BatchedShardUploads
-	(*global.Configuration)(nil),                         // 5: buildbarn.configuration.global.Configuration
-	(*grpc.ServerConfiguration)(nil),                     // 6: buildbarn.configuration.grpc.ServerConfiguration
-	(*object.Limit)(nil),                                 // 7: bonanza.storage.object.Limit
-	(*local.StoreConfiguration)(nil),                     // 8: bonanza.configuration.storage.object.local.StoreConfiguration
-	(*durationpb.Duration)(nil),                          // 9: google.protobuf.Duration
-	(*grpc.ClientConfiguration)(nil),                     // 10: buildbarn.configuration.grpc.ClientConfiguration
+	(*global.Configuration)(nil),           // 4: buildbarn.configuration.global.Configuration
+	(*grpc.ServerConfiguration)(nil),       // 5: buildbarn.configuration.grpc.ServerConfiguration
+	(*object.Limit)(nil),                   // 6: bonanza.storage.object.Limit
+	(*local.StoreConfiguration)(nil),       // 7: bonanza.configuration.storage.object.local.StoreConfiguration
+	(*durationpb.Duration)(nil),            // 8: google.protobuf.Duration
+	(*grpc.ClientConfiguration)(nil),       // 9: buildbarn.configuration.grpc.ClientConfiguration
 }
 var file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_depIdxs = []int32{
-	5,  // 0: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.global:type_name -> buildbarn.configuration.global.Configuration
-	6,  // 1: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.grpc_servers:type_name -> buildbarn.configuration.grpc.ServerConfiguration
-	7,  // 2: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.maximum_unfinalized_parents_limit:type_name -> bonanza.storage.object.Limit
+	4,  // 0: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.global:type_name -> buildbarn.configuration.global.Configuration
+	5,  // 1: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.grpc_servers:type_name -> buildbarn.configuration.grpc.ServerConfiguration
+	6,  // 2: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.maximum_unfinalized_parents_limit:type_name -> bonanza.storage.object.Limit
 	2,  // 3: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.shards_replica_a:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaAEntry
 	3,  // 4: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.shards_replica_b:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntry
-	8,  // 5: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.local_object_store:type_name -> bonanza.configuration.storage.object.local.StoreConfiguration
-	9,  // 6: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.watermark_poll_interval:type_name -> google.protobuf.Duration
-	4,  // 7: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.batched_shard_uploads:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.BatchedShardUploads
-	9,  // 8: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.tag_key_filter_refresh_interval:type_name -> google.protobuf.Duration
-	10, // 9: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard.client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
-	1,  // 10: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaAEntry.value:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
-	1,  // 11: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntry.value:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	7,  // 5: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.local_object_store:type_name -> bonanza.configuration.storage.object.local.StoreConfiguration
+	8,  // 6: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.watermark_poll_interval:type_name -> google.protobuf.Duration
+	8,  // 7: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.tag_key_filter_refresh_interval:type_name -> google.protobuf.Duration
+	9,  // 8: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard.client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	1,  // 9: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaAEntry.value:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
+	1,  // 10: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntry.value:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() {
@@ -536,7 +420,7 @@ func file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_rawDesc), len(file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

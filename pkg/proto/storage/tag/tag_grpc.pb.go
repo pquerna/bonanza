@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	Resolver_ResolveTag_FullMethodName      = "/bonanza.storage.tag.Resolver/ResolveTag"
+	Resolver_GetKeyFilter_FullMethodName    = "/bonanza.storage.tag.Resolver/GetKeyFilter"
 	Resolver_GetStorageState_FullMethodName = "/bonanza.storage.tag.Resolver/GetStorageState"
 	Resolver_ResolveTags_FullMethodName     = "/bonanza.storage.tag.Resolver/ResolveTags"
 )
@@ -30,6 +31,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ResolverClient interface {
 	ResolveTag(ctx context.Context, in *ResolveTagRequest, opts ...grpc.CallOption) (*ResolveTagResponse, error)
+	GetKeyFilter(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*KeyFilter, error)
 	GetStorageState(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*GetStorageStateResponse, error)
 	ResolveTags(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ResolveTagsRequest, ResolveTagsResponse], error)
 }
@@ -46,6 +48,16 @@ func (c *resolverClient) ResolveTag(ctx context.Context, in *ResolveTagRequest, 
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ResolveTagResponse)
 	err := c.cc.Invoke(ctx, Resolver_ResolveTag_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *resolverClient) GetKeyFilter(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*KeyFilter, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(KeyFilter)
+	err := c.cc.Invoke(ctx, Resolver_GetKeyFilter_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +92,7 @@ type Resolver_ResolveTagsClient = grpc.BidiStreamingClient[ResolveTagsRequest, R
 // for forward compatibility.
 type ResolverServer interface {
 	ResolveTag(context.Context, *ResolveTagRequest) (*ResolveTagResponse, error)
+	GetKeyFilter(context.Context, *emptypb.Empty) (*KeyFilter, error)
 	GetStorageState(context.Context, *emptypb.Empty) (*GetStorageStateResponse, error)
 	ResolveTags(grpc.BidiStreamingServer[ResolveTagsRequest, ResolveTagsResponse]) error
 }
@@ -93,6 +106,9 @@ type UnimplementedResolverServer struct{}
 
 func (UnimplementedResolverServer) ResolveTag(context.Context, *ResolveTagRequest) (*ResolveTagResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResolveTag not implemented")
+}
+func (UnimplementedResolverServer) GetKeyFilter(context.Context, *emptypb.Empty) (*KeyFilter, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetKeyFilter not implemented")
 }
 func (UnimplementedResolverServer) GetStorageState(context.Context, *emptypb.Empty) (*GetStorageStateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetStorageState not implemented")
@@ -138,6 +154,24 @@ func _Resolver_ResolveTag_Handler(srv interface{}, ctx context.Context, dec func
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Resolver_GetKeyFilter_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResolverServer).GetKeyFilter(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Resolver_GetKeyFilter_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResolverServer).GetKeyFilter(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Resolver_GetStorageState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(emptypb.Empty)
 	if err := dec(in); err != nil {
@@ -173,6 +207,10 @@ var Resolver_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResolveTag",
 			Handler:    _Resolver_ResolveTag_Handler,
+		},
+		{
+			MethodName: "GetKeyFilter",
+			Handler:    _Resolver_GetKeyFilter_Handler,
 		},
 		{
 			MethodName: "GetStorageState",
