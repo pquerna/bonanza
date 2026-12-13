@@ -1042,6 +1042,31 @@ message ConfiguredTarget {
     // are not checked against the providers specified in
     // attr.label(providers = ...).
     bool is_file_target = 4;
+
+    message Test {
+      // The executable of the test and its runfiles, as provided by
+      // the rule through DefaultInfo. Unset if the rule did not
+      // provide an executable.
+      FilesToRunProvider files_to_run = 1;
+
+      // The public key of the platform on which the test needs to be
+      // executed, being the execution platform of the "test"
+      // execution group.
+      bytes platform_pkix_public_key = 2;
+
+      // Environment variables that need to be set when executing the
+      // test, as provided by the rule through RunEnvironmentInfo,
+      // sorted by name.
+      repeated bonanza.model.command.EnvironmentVariable environment = 3;
+
+      // The size and timeout of the test.
+      bonanza.model.starlark.TestSize size = 4;
+      bonanza.model.starlark.TestTimeout timeout = 5;
+    }
+
+    // If the target is a test rule, the properties that are needed to
+    // execute the test.
+    Test test = 5;
   }
 }
 
