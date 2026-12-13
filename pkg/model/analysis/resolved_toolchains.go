@@ -2,8 +2,11 @@ package analysis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
+	"maps"
+	"slices"
 	"strings"
 
 	"bonanza.build/pkg/encoding/protorecord"
@@ -68,6 +71,29 @@ func constraintsAreCompatible[TActual, TExpected constraint](actualConstraints i
 		}
 	}
 	return true
+}
+
+// mergeConstraints merges two lists of constraints that are sorted by
+// setting, so that a platform satisfies the resulting list if and only
+// if it satisfies both. False is returned if both lists require a
+// different value for the same setting, meaning that no platform
+// satisfies both.
+func mergeConstraints[TA, TB constraint](a iter.Seq[TA], b iter.Seq[TB]) ([]*model_analysis_pb.ConstraintBuilder, bool) {
+	values := map[string]string{}
+	for c := range a {
+		values[c.GetSetting()] = c.GetValue()
+	}
+	for c := range b {
+		if value, ok := values[c.GetSetting()]; ok && value != c.GetValue() {
+			return nil, false
+		}
+		values[c.GetSetting()] = c.GetValue()
+	}
+	merged := make([]*model_analysis_pb.ConstraintBuilder, 0, len(values))
+	for _, setting := range slices.Sorted(maps.Keys(values)) {
+		merged = append(merged, (&model_analysis_pb.ConstraintBuilder{}).SetSetting(setting).SetValue(values[setting]))
+	}
+	return merged, true
 }
 
 // getToolchainTypeNoMatchError returns the custom error message that
@@ -211,6 +237,7 @@ CheckExecutionPlatform:
 		// expansion needs to happen here.
 		toolchainIdentifiers := make([]string, 0, len(resolvedToolchains))
 		missingDependencies := false
+		var targetPlatformConstraints []*model_analysis_pb.ConstraintBuilder
 		for _, resolvedToolchain := range resolvedToolchains {
 			if !resolvedToolchain.IsSet() {
 				// Optional toolchain that is missing.
@@ -234,6 +261,35 @@ CheckExecutionPlatform:
 					missingDependencies = true
 					continue
 				}
+
+				// Like Bazel, don't consider aliases
+				// during toolchain selection. If the
+				// selected toolchain is referenced
+				// through aliases that are incompatible
+				// with the target platform, the target
+				// using it is incompatible as well.
+				if aliasTargetCompatibleWith := visibleTarget.Message.GetTargetCompatibleWith(); !aliasTargetCompatibleWith.IsEmpty() {
+					if targetPlatformConstraints == nil {
+						valueReaders, gotValueReaders := getStarlarkValueReaders(e)
+						if !gotValueReaders {
+							missingDependencies = true
+							continue
+						}
+						var err error
+						targetPlatformConstraints, err = getTargetPlatformConstraints(ctx, e, valueReaders, model_core.Nested(key, key.Message.GetConfigurationReference()))
+						if err != nil {
+							if errors.Is(err, evaluation.ErrMissingDependency) {
+								missingDependencies = true
+								continue
+							}
+							return PatchedResolvedToolchainsValue[TMetadata]{}, err
+						}
+					}
+					if !constraintsAreCompatible(slices.Values(targetPlatformConstraints), aliasTargetCompatibleWith.Values()) {
+						return PatchedResolvedToolchainsValue[TMetadata]{}, fmt.Errorf("toolchain %#v is incompatible with the target platform, as the target platform does not satisfy the target_compatible_with of the aliases through which it is referenced", resolvedToolchain.GetToolchain())
+					}
+				}
+
 				if !missingDependencies {
 					toolchainIdentifiers = append(toolchainIdentifiers, visibleTarget.Message.GetLabel())
 				}

@@ -210,54 +210,44 @@ func (h *registeredToolchainExtractingModuleDotBazelHandler[TReference, TMetadat
 					*h.missingDependencies = true
 				}
 
-				// Annoyingly enough, target_compatible_with is
-				// configurable. Expand select() expressions.
 				// TODO: Is this using the right configuration?
-				var targetCompatibleWithLabels []string
-				for selectGroup := range targetDefinition.GetRuleTarget().GetTargetCompatibleWith().Values() {
-					targetCompatibleWithValue, err := getValueFromSelectGroup(
-						h.environment,
-						model_core.NewSimpleMessage[TReference](model_core_pb.DecodableReferenceView{}),
-						toolchainLabel.GetCanonicalPackage(),
-						model_core.Nested(targetValue, selectGroup),
-						/* permitNoMatch = */ false,
-					)
-					if err != nil {
-						return err
-					}
-					if targetCompatibleWithValue.Message.WhichKind() != model_starlark_pb.Value_List_case {
-						return fmt.Errorf("target_compatible_with of toolchain %#v is not a list", toolchainLabelStr)
-					}
-
-					var errIter error
-					for element := range model_starlark.AllListLeafElements(
-						h.context,
-						h.valueReaders.ListView,
-						model_core.Nested(targetCompatibleWithValue, targetCompatibleWithValue.Message.GetList().GetElements()),
-						&errIter,
-					) {
-						if element.Message.WhichKind() != model_starlark_pb.Value_Label_case {
-							return fmt.Errorf("invalid list element type for target_compatible_with of toolchain %#v", toolchainLabelStr)
-						}
-						targetCompatibleWithLabels = append(targetCompatibleWithLabels, element.Message.GetLabel())
-					}
-					if errIter != nil {
-						return errIter
-					}
-				}
-
-				targetCompatibleWith, err := constraintValuesToConstraints(
+				targetCompatibleWith, err := getTargetCompatibleWithConstraints(
 					h.context,
 					h.environment,
 					h.valueReaders,
-					toolchainPackage,
-					targetCompatibleWithLabels,
+					model_core.NewSimpleMessage[TReference](model_core_pb.DecodableReferenceView{}),
+					toolchainLabel,
+					model_core.Nested(targetValue, targetDefinition.GetRuleTarget().GetTargetCompatibleWith()),
 				)
 				if err != nil {
 					if !errors.Is(err, evaluation.ErrMissingDependency) {
 						return err
 					}
 					*h.missingDependencies = true
+				}
+
+				// If the toolchain was referenced through
+				// aliases, the target platform also needs to
+				// satisfy their target_compatible_with.
+				//
+				// Unlike Bazel, which fails toolchain
+				// resolution for target platforms that are
+				// incompatible with such an alias, ignore the
+				// toolchain for those platforms, as registered
+				// toolchains are computed without a target
+				// platform.
+				if aliasTargetCompatibleWith := visibleTargetValue.Message.GetTargetCompatibleWith(); !aliasTargetCompatibleWith.IsEmpty() {
+					if useTargetPlatformConstraints {
+						return fmt.Errorf("toolchain %#v is referenced through aliases that have target_compatible_with set, while use_target_platform_constraints is set to True", toolchainLabelStr)
+					}
+					var ok bool
+					targetCompatibleWith, ok = mergeConstraints(slices.Values(targetCompatibleWith), aliasTargetCompatibleWith.Values())
+					if !ok {
+						// No target platform can satisfy
+						// both. Ignore the toolchain, like
+						// any other incompatible alias.
+						continue
+					}
 				}
 
 				var compatibleWith *model_analysis_pb.RegisteredToolchain_CompatibleWithBuilder

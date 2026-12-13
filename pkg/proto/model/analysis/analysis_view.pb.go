@@ -34326,6 +34326,10 @@ func (VisibleTarget_ValueView) validate(r protorecord.Region, maximumDepth, link
 			}); err != nil {
 				return protorecord.FieldError("bonanza.model.analysis.VisibleTarget.Value", "label", err)
 			}
+		case 2:
+			if err := protorecord.ValidateMessageField[ConstraintView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.analysis.VisibleTarget.Value", "target_compatible_with", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -34341,6 +34345,11 @@ func (VisibleTarget_ValueView) validate(r protorecord.Region, maximumDepth, link
 func (v VisibleTarget_ValueView) GetLabel() string {
 	payload, _ := protorecord.GetRecordSingularField(v.Region(), 1)
 	return protorecord.StringFromBytes(payload)
+}
+
+// GetTargetCompatibleWith returns the value of field target_compatible_with.
+func (v VisibleTarget_ValueView) GetTargetCompatibleWith() protorecord.RepeatedMessage[ConstraintView] {
+	return protorecord.NewRepeatedMessageFromValidatedField[ConstraintView](v.Message, 2)
 }
 
 // AppendLinkSlots appends the locations of the indices of all links
@@ -34359,7 +34368,13 @@ func (v VisibleTarget_ValueView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v VisibleTarget_ValueView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0x4, 0, nil)
+	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0x8, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 2:
+			return ConstraintView{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
 }
 
 // TargetListView is an alias of bonanza.model.core.btree.Node<bonanza.model.starlark.Target,bonanza.model.analysis.TargetListSummary>.

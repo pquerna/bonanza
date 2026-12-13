@@ -941,6 +941,7 @@ func (b *ValueBuilder) Build() protorecord.Built[ValueView] {
 type AliasBuilder struct {
 	f1    protorecord.Built[Select_GroupView]
 	f2    protorecord.Built[PackageGroupView]
+	f3    protorecord.Built[protorecord.RepeatedMessage[Select_GroupView]]
 	state uint8
 }
 
@@ -957,6 +958,14 @@ func (b *AliasBuilder) SetActual(value protorecord.Built[Select_GroupView]) *Ali
 func (b *AliasBuilder) SetVisibility(value protorecord.Built[PackageGroupView]) *AliasBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.f2 = value
+	return b
+}
+
+// SetTargetCompatibleWith sets repeated field target_compatible_with. Providing an
+// unset value clears the field.
+func (b *AliasBuilder) SetTargetCompatibleWith(value protorecord.Built[protorecord.RepeatedMessage[Select_GroupView]]) *AliasBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f3 = value
 	return b
 }
 
@@ -986,14 +995,20 @@ func (b *AliasBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		payloadsSize += uint64(b.f2.SizeBytes())
 		flags |= b.f2.Flags()
 	}
+	if b.f3.IsSet() {
+		mask |= 0x10
+		elementsSize, _ := b.f3.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f3.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *AliasBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [2]int
-	var layouts [2]protorecord.FieldLayout
+	var sizes [3]int
+	var layouts [3]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -1011,6 +1026,12 @@ func (b *AliasBuilder) AppendTo(dst []byte) []byte {
 		}
 		n++
 	}
+	if b.f3.IsSet() {
+		mask |= 0x10
+		size, layout := b.f3.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -1020,6 +1041,9 @@ func (b *AliasBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x8 != 0 {
 		dst = b.f2.AppendTo(dst)
+	}
+	if mask&0x10 != 0 {
+		dst = b.f3.AppendTo(dst)
 	}
 	return dst
 }

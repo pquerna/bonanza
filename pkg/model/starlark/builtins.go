@@ -1383,6 +1383,7 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 					var actual *Select[TReference, TMetadata]
 					deprecation := ""
 					var tags []string
+					var targetCompatibleWith *Select[TReference, TMetadata]
 					visibility := targetRegistrar.getOmittedVisibility()
 					labelOrStringUnpackerInto := NewLabelOrStringUnpackerInto[TReference, TMetadata](currentPackage)
 					if err := eval.UnpackArgs(
@@ -1391,6 +1392,7 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 						"actual", unpack.Bind(&actual, NewSelectUnpackerInto[TReference, TMetadata](unpack.IfNotNone(labelOrStringUnpackerInto))),
 						"deprecation?", unpack.Bind(&deprecation, unpack.String),
 						"tags?", unpack.Bind(&tags, unpack.IfNotNone(unpack.List(unpack.String))),
+						"target_compatible_with?", unpack.Bind(&targetCompatibleWith, unpack.IfNotNone(NewSelectUnpackerInto[TReference, TMetadata](unpack.Canonicalize(unpack.List(labelOrStringUnpackerInto))))),
 						"visibility?", unpack.Bind(&visibility, targetRegistrar.newVisibilityUnpackerInto(currentPackage)),
 					); err != nil {
 						return nil, err
@@ -1409,12 +1411,34 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 						valueEncodingOptions,
 					)
 					if err != nil {
+						patcher.Discard()
 						return nil, err
 					}
+					patcher.Merge(actualGroups.Patcher)
 					if l := len(actualGroups.Message); l != 1 {
+						patcher.Discard()
 						return nil, fmt.Errorf("\"actual\" is a select() that contains %d groups, while 1 group was expected", l)
 					}
-					patcher.Merge(actualGroups.Patcher)
+
+					alias := (&model_starlark_pb.AliasBuilder{}).
+						SetActual(actualGroups.Message[0].Build()).
+						SetVisibility(visibilityPackageGroup.Message)
+					if targetCompatibleWith != nil {
+						// Like rule targets, store the
+						// constraints, so that they can
+						// be inspected by queries.
+						targetCompatibleWithGroups, err := targetCompatibleWith.EncodeGroups(
+							thread,
+							/* path = */ nil,
+							valueEncodingOptions,
+						)
+						if err != nil {
+							patcher.Discard()
+							return nil, fmt.Errorf("invalid argument \"target_compatible_with\": %w", err)
+						}
+						patcher.Merge(targetCompatibleWithGroups.Patcher)
+						alias.SetTargetCompatibleWith(protorecord.BuildAll(targetCompatibleWithGroups.Message))
+					}
 
 					actual.VisitLabels(thread, nil, func(l pg_label.ResolvedLabel) error {
 						if canonicalLabel, err := l.AsCanonical(); err == nil {
@@ -1428,11 +1452,7 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 					return eval.None, targetRegistrar.registerExplicitTarget(
 						name,
 						model_core.NewPatchedMessage(
-							(&model_starlark_pb.Target_DefinitionBuilder{}).SetAlias(
-								(&model_starlark_pb.AliasBuilder{}).
-									SetActual(actualGroups.Message[0].Build()).
-									SetVisibility(visibilityPackageGroup.Message).Build(),
-							),
+							(&model_starlark_pb.Target_DefinitionBuilder{}).SetAlias(alias.Build()),
 							patcher,
 						),
 						/* test = */ nil,
