@@ -192,8 +192,9 @@ func (p *WatermarkPoller) getLeaseValidationContextLocked(shardIndex int, now ti
 				Watermark:  highestWatermark,
 				ObtainedAt: oldestObtainedAt,
 			}.Build(),
-			IncarnationsHash:    p.getIncarnationsHashLocked(),
-			ExpectedIncarnation: p.states[shardIndex].incarnation,
+			IncarnationsHash:              p.getIncarnationsHashLocked(),
+			ExpectedIncarnation:           p.states[shardIndex].incarnation,
+			ExpectedIncarnationObtainedAt: p.states[shardIndex].obtainedAt,
 		}.Build(),
 		!now.After(oldestRequestedAt.Add(2*p.interval)) && p.states[shardIndex].refreshByPoll == 0
 }

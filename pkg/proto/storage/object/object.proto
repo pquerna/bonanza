@@ -325,6 +325,40 @@ message LeaseValidationContext {
   // instance that is running concurrently (e.g., during a rolling
   // upgrade), without incarnations_hash reflecting it.
   bytes expected_incarnation = 3;
+
+  // The time at which the storage frontend obtained
+  // expected_incarnation, as reported by the storage server processing
+  // the request through GetWatermarkResponse.watermark.obtained_at.
+  // Unlike watermark.obtained_at, it is computed using the clock of the
+  // storage server processing the request.
+  //
+  // If incarnations_hash differs from the last value received by the
+  // storage server, and this value precedes the one provided by the
+  // storage frontend that provided that last value, the storage
+  // frontend may not have observed a change that another storage
+  // frontend has already reported, as opposed to having observed a new
+  // change. The storage server then rejects the request with
+  // FAILED_PRECONDITION, without invalidating any leases, causing the
+  // storage frontend to call GetWatermark() again and retry the
+  // request. This prevents storage frontends that poll at different
+  // points in time from causing storage servers to invalidate leases
+  // repeatedly.
+  //
+  // As storage frontends poll all storage servers in parallel, a view
+  // that is newer for another storage server may be rejected if it was
+  // obtained at almost the same time, delaying invalidation of leases
+  // until the request is retried. Views that genuinely differ still
+  // cause leases to be invalidated repeatedly, at the rate at which
+  // storage frontends poll again.
+  //
+  // If not set (e.g., because the storage frontend predates this
+  // field), any change of incarnations_hash causes leases to be
+  // invalidated. The view of the cluster of such a storage frontend is
+  // then assumed to have been obtained when the request was received,
+  // meaning that storage frontends that do set this field are rejected
+  // once after each such change, even if their view of the cluster is
+  // newer.
+  google.protobuf.Timestamp expected_incarnation_obtained_at = 4;
 }
 
 // The input of the hash function that is used to compute

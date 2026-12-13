@@ -1098,6 +1098,7 @@ type LeaseValidationContextBuilder struct {
 	f1    protorecord.Built[WatermarkView]
 	f2    []byte
 	f3    []byte
+	f4    protorecord.Built[wellknown.TimestampView]
 	state uint8
 }
 
@@ -1124,6 +1125,13 @@ func (b *LeaseValidationContextBuilder) SetExpectedIncarnation(value []byte) *Le
 	return b
 }
 
+// SetExpectedIncarnationObtainedAt sets field expected_incarnation_obtained_at. Providing an unset value clears the field.
+func (b *LeaseValidationContextBuilder) SetExpectedIncarnationObtainedAt(value protorecord.Built[wellknown.TimestampView]) *LeaseValidationContextBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f4 = value
+	return b
+}
+
 // HasWatermark returns whether field watermark is set.
 func (b *LeaseValidationContextBuilder) HasWatermark() bool {
 	return b.f1.IsSet()
@@ -1137,6 +1145,11 @@ func (b *LeaseValidationContextBuilder) GetIncarnationsHash() []byte {
 // GetExpectedIncarnation returns the value of field expected_incarnation.
 func (b *LeaseValidationContextBuilder) GetExpectedIncarnation() []byte {
 	return b.f3
+}
+
+// HasExpectedIncarnationObtainedAt returns whether field expected_incarnation_obtained_at is set.
+func (b *LeaseValidationContextBuilder) HasExpectedIncarnationObtainedAt() bool {
+	return b.f4.IsSet()
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -1158,14 +1171,19 @@ func (b *LeaseValidationContextBuilder) ComputeSize() (uint32, protorecord.Paylo
 		mask |= 0x10
 		payloadsSize += uint64(len(b.f3))
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		payloadsSize += uint64(b.f4.SizeBytes())
+		flags |= b.f4.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *LeaseValidationContextBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [3]int
-	var layouts [3]protorecord.FieldLayout
+	var sizes [4]int
+	var layouts [4]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -1185,6 +1203,14 @@ func (b *LeaseValidationContextBuilder) AppendTo(dst []byte) []byte {
 		sizes[n] = len(b.f3)
 		n++
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		sizes[n] = int(b.f4.SizeBytes())
+		if b.f4.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -1197,6 +1223,9 @@ func (b *LeaseValidationContextBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x10 != 0 {
 		dst = append(dst, b.f3...)
+	}
+	if mask&0x20 != 0 {
+		dst = b.f4.AppendTo(dst)
 	}
 	return dst
 }
@@ -1226,6 +1255,9 @@ func NewLeaseValidationContextBuilderFromProto(m *LeaseValidationContext) *Lease
 	}
 	b.f2 = m.GetIncarnationsHash()
 	b.f3 = m.GetExpectedIncarnation()
+	if value := m.GetExpectedIncarnationObtainedAt(); value != nil {
+		b.SetExpectedIncarnationObtainedAt(wellknown.NewTimestampBuilderFromProto(value).Build())
+	}
 	return b
 }
 

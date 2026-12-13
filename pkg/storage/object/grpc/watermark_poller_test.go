@@ -126,14 +126,18 @@ func TestWatermarkPoller(t *testing.T) {
 		})
 		return timer, timerChannel, timerCreated
 	}
-	leaseValidationContext := func(watermark, obtainedAt int64, incarnationsHash []byte, expectedIncarnation string) *object_pb.LeaseValidationContext {
+	// The lease validation context also contains the time at which
+	// the expected incarnation was obtained, according to the
+	// clock of the storage server to which the request is sent.
+	leaseValidationContext := func(watermark, obtainedAt int64, incarnationsHash []byte, expectedIncarnation string, expectedIncarnationObtainedAt int64) *object_pb.LeaseValidationContext {
 		return object_pb.LeaseValidationContext_builder{
 			Watermark: object_pb.Watermark_builder{
 				Watermark:  &timestamppb.Timestamp{Seconds: watermark},
 				ObtainedAt: &timestamppb.Timestamp{Seconds: obtainedAt},
 			}.Build(),
-			IncarnationsHash:    incarnationsHash,
-			ExpectedIncarnation: []byte(expectedIncarnation),
+			IncarnationsHash:              incarnationsHash,
+			ExpectedIncarnation:           []byte(expectedIncarnation),
+			ExpectedIncarnationObtainedAt: &timestamppb.Timestamp{Seconds: expectedIncarnationObtainedAt},
 		}.Build()
 	}
 	unavailable := status.Error(codes.Unavailable, "Server offline")
@@ -147,7 +151,7 @@ func TestWatermarkPoller(t *testing.T) {
 	expectGetWatermark(clientB, 900, 1000, "b1", nil)
 	expectGetWatermark(clientA, 950, 1001, "a1", nil)
 	_, timerChannel1, timerCreated1 := expectTimer()
-	testutil.RequireEqualProto(t, leaseValidationContext(950, 1000, hash1, "b1"), <-getAsync(sourceB))
+	testutil.RequireEqualProto(t, leaseValidationContext(950, 1000, hash1, "b1", 1000), <-getAsync(sourceB))
 	<-timerCreated1
 
 	// While the watermarks are recent, requests should not wait.
@@ -156,7 +160,7 @@ func TestWatermarkPoller(t *testing.T) {
 	// expected incarnation depends on the storage server to which
 	// the request is sent.
 	now.set(time.Unix(1005, 0))
-	testutil.RequireEqualProto(t, leaseValidationContext(950, 1000, hash1, "a1"), <-getAsync(sourceA))
+	testutil.RequireEqualProto(t, leaseValidationContext(950, 1000, hash1, "a1", 1001), <-getAsync(sourceA))
 
 	// If the watermark of a storage server cannot be obtained,
 	// the one obtained previously continues to be used. The time
@@ -170,7 +174,7 @@ func TestWatermarkPoller(t *testing.T) {
 	<-timerCreated2
 
 	now.set(time.Unix(1015, 0))
-	testutil.RequireEqualProto(t, leaseValidationContext(960, 1001, hash1, "b1"), <-getAsync(sourceB))
+	testutil.RequireEqualProto(t, leaseValidationContext(960, 1001, hash1, "b1", 1010), <-getAsync(sourceB))
 
 	// Once the watermark becomes outdated, requests wait for the
 	// next round of polling. Even if polling fails, they should
@@ -190,7 +194,7 @@ func TestWatermarkPoller(t *testing.T) {
 	_, timerChannel4, timerCreated4 := expectTimer()
 	now.set(time.Unix(1030, 0))
 	timerChannel3 <- time.Unix(1030, 0)
-	testutil.RequireEqualProto(t, leaseValidationContext(970, 1001, hash1, "b1"), <-result)
+	testutil.RequireEqualProto(t, leaseValidationContext(970, 1001, hash1, "b1", 1030), <-result)
 	<-timerCreated4
 
 	// No requests were sent during the last interval. Polling
@@ -220,7 +224,7 @@ func TestWatermarkPoller(t *testing.T) {
 	}
 	close(releasePoll)
 	hash2 := getIncarnationsHash(t, "a1", "b2")
-	testutil.RequireEqualProto(t, leaseValidationContext(1600, 2000, hash2, "b2"), <-result)
+	testutil.RequireEqualProto(t, leaseValidationContext(1600, 2000, hash2, "b2", 2000), <-result)
 	<-timerCreated5
 
 	// If a storage server reports that its incarnation differs
@@ -239,9 +243,9 @@ func TestWatermarkPoller(t *testing.T) {
 	expectGetWatermark(clientA, 1600, 2003, "a1", nil)
 	timer6, _, timerCreated6 := expectTimer()
 	now.set(time.Unix(2002, 0))
-	sourceB.ReportIncarnationMismatch(leaseValidationContext(1600, 2000, hash2, "b2"))
+	sourceB.ReportIncarnationMismatch(leaseValidationContext(1600, 2000, hash2, "b2", 2000))
 	result = getAsync(sourceB)
-	testutil.RequireEqualProto(t, leaseValidationContext(1600, 2000, hash2, "a1"), <-getAsync(sourceA))
+	testutil.RequireEqualProto(t, leaseValidationContext(1600, 2000, hash2, "a1", 2001), <-getAsync(sourceA))
 	select {
 	case <-result:
 		t.Fatal("Request should have waited for polling to complete")
@@ -250,17 +254,17 @@ func TestWatermarkPoller(t *testing.T) {
 
 	// Reporting a mismatch for an incarnation that is already
 	// being refreshed should not cause any additional polling.
-	sourceB.ReportIncarnationMismatch(leaseValidationContext(1600, 2000, hash2, "b2"))
+	sourceB.ReportIncarnationMismatch(leaseValidationContext(1600, 2000, hash2, "b2", 2000))
 
 	close(releasePoll)
 	hash3 := getIncarnationsHash(t, "a1", "b3")
-	testutil.RequireEqualProto(t, leaseValidationContext(1600, 2002, hash3, "b3"), <-result)
+	testutil.RequireEqualProto(t, leaseValidationContext(1600, 2002, hash3, "b3", 2002), <-result)
 	<-timerCreated6
 
 	// Reports of mismatches for incarnations that have already
 	// been refreshed should be ignored.
-	sourceB.ReportIncarnationMismatch(leaseValidationContext(1600, 2000, hash2, "b2"))
-	testutil.RequireEqualProto(t, leaseValidationContext(1600, 2002, hash3, "b3"), <-getAsync(sourceB))
+	sourceB.ReportIncarnationMismatch(leaseValidationContext(1600, 2000, hash2, "b2", 2000))
+	testutil.RequireEqualProto(t, leaseValidationContext(1600, 2002, hash3, "b3", 2002), <-getAsync(sourceB))
 
 	// Requests that wait for polling to complete should respect
 	// cancellation of their context.
