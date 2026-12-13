@@ -78,11 +78,10 @@ func TestGraphletGetEvaluation(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		createdObject := util.Must(model_core.MarshalAndEncodeDeterministic(
-			model_core.NewPatchedMessage[protorecord.PayloadBuilder](graphlet.Message, graphlet.Patcher),
+		createdObject := util.Must(model_core.NewMessageObjectWriter[model_core.NoopReferenceMetadata, model_evaluation_pb.GraphletView](
 			spillOptions.ReferenceFormat,
 			spillOptions.Encoder,
-		))
+		).EncodeObject(model_core.BuildPatched(graphlet)))
 		capturedObject := util.Must(createdObject.Value.Capture(t.Context(), store))
 		return util.Must(graphletReader.ReadObject(t.Context(), model_core.CopyDecodable(createdObject, capturedObject.LocalReference)))
 	}

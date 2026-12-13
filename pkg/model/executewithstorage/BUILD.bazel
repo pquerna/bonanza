@@ -3,37 +3,50 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "executewithstorage",
     srcs = [
+        "caching_client.go",
         "client.go",
         "executor.go",
         "namespace_adding_client.go",
         "object_exporting_client.go",
+        "tag_backed_action_cache.go",
     ],
     importpath = "bonanza.build/pkg/model/executewithstorage",
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/encoding/protorecord",
+        "//pkg/encoding/protorecord/wellknown",
         "//pkg/model/core",
+        "//pkg/model/encoding",
+        "//pkg/model/parser",
+        "//pkg/model/tag",
         "//pkg/proto/encoding/protorecord/messagetype",
         "//pkg/proto/encryptedaction",
         "//pkg/proto/model/encoding",
         "//pkg/proto/model/executewithstorage",
+        "//pkg/proto/model/tag",
         "//pkg/proto/remoteworker",
         "//pkg/remoteexecution",
         "//pkg/remoteworker",
         "//pkg/storage/object",
         "@com_github_buildbarn_bb_storage//pkg/util",
         "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
     ],
 )
 
 go_test(
     name = "executewithstorage_test",
-    srcs = ["round_trip_test.go"],
+    srcs = [
+        "caching_client_test.go",
+        "round_trip_test.go",
+    ],
     deps = [
         ":executewithstorage",
         "//pkg/encoding/protorecord",
         "//pkg/encoding/protorecord/wellknown",
         "//pkg/model/core",
+        "//pkg/model/encoding",
+        "//pkg/model/parser",
         "//pkg/proto/encoding/protorecord/messagetype",
         "//pkg/proto/encryptedaction",
         "//pkg/proto/model/encoding",
@@ -47,5 +60,6 @@ go_test(
         "@com_github_stretchr_testify//require",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )

@@ -46,15 +46,23 @@ type Readers[TReference any] struct {
 	TestSuiteTest                          model_parser.MessageObjectReader[TReference, list_pb.ListView[model_starlark_pb.TestSuite_TestNodeView]]
 }
 
-// Encoders contains the encoder that needs to be used to create
-// objects that are created by analysis functions, and readers for
-// accessing such objects.
-type Encoders[TReference any] struct {
-	Encoder model_encoding.DeterministicBinaryEncoder
-	Readers Readers[TReference]
+// Writers contains MessageObjectWriters that can be used to create
+// objects that are created by analysis functions.
+type Writers[TMetadata model_core.ReferenceMetadata] struct {
+	AspectParameters     model_core.MessageObjectWriter[TMetadata, model_starlark_pb.Struct_FieldsView]
+	BuildSettingOverride model_core.MessageObjectWriter[TMetadata, list_pb.ListView[model_starlark_pb.BuildSettingOverrideListView]]
 }
 
-func (c *baseComputer[TReference, TMetadata]) ComputeAnalysisEncodersObject(value model_core.Message[model_analysis_pb.AnalysisEncoders_ValueView, TReference]) (*Encoders[TReference], error) {
+// Encoders contains the encoder that needs to be used to create
+// objects that are created by analysis functions, and readers and
+// writers for accessing and creating such objects.
+type Encoders[TReference any, TMetadata model_core.ReferenceMetadata] struct {
+	Encoder model_encoding.DeterministicBinaryEncoder
+	Readers Readers[TReference]
+	Writers Writers[TMetadata]
+}
+
+func (c *baseComputer[TReference, TMetadata]) ComputeAnalysisEncodersObject(value model_core.Message[model_analysis_pb.AnalysisEncoders_ValueView, TReference]) (*Encoders[TReference, TMetadata], error) {
 	encoder, err := c.binaryEncoderFactory.NewDeterministicBinaryEncoder(
 		value.Message.GetAnalysisEncoders(),
 		uint32(c.referenceFormat.GetMaximumObjectSizeBytes()),
@@ -63,7 +71,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeAnalysisEncodersObject(valu
 		return nil, err
 	}
 	encodedObjectParser := model_parser.NewEncodedObjectParser[TReference](encoder)
-	return &Encoders[TReference]{
+	return &Encoders[TReference, TMetadata]{
 		Encoder: encoder,
 		Readers: Readers[TReference]{
 			Args: model_parser.LookupParsedObjectReader(
@@ -193,6 +201,10 @@ func (c *baseComputer[TReference, TMetadata]) ComputeAnalysisEncodersObject(valu
 				),
 			),
 		},
+		Writers: Writers[TMetadata]{
+			AspectParameters:     model_core.NewMessageObjectWriter[TMetadata, model_starlark_pb.Struct_FieldsView](c.referenceFormat, encoder),
+			BuildSettingOverride: model_core.NewMessageObjectWriter[TMetadata, list_pb.ListView[model_starlark_pb.BuildSettingOverrideListView]](c.referenceFormat, encoder),
+		},
 	}, nil
 }
 
@@ -200,14 +212,14 @@ func (c *baseComputer[TReference, TMetadata]) ComputeAnalysisEncodersObject(valu
 // create objects that are created by analysis functions, and readers
 // for accessing such objects. If they are not available yet, ok is set
 // to false.
-func getAnalysisEncoders[TReference any](e AnalysisEncodersObjectGetter[TReference]) (*Encoders[TReference], bool) {
+func getAnalysisEncoders[TReference any, TMetadata model_core.ReferenceMetadata](e AnalysisEncodersObjectGetter[TReference, TMetadata]) (*Encoders[TReference, TMetadata], bool) {
 	return e.GetAnalysisEncodersObject(&model_analysis_pb.AnalysisEncoders_KeyBuilder{})
 }
 
 // getAnalysisReaders returns readers that can be used to follow
 // references to objects that are created by analysis functions. If they
 // are not available yet, ok is set to false.
-func getAnalysisReaders[TReference any](e AnalysisEncodersObjectGetter[TReference]) (*Readers[TReference], bool) {
+func getAnalysisReaders[TReference any, TMetadata model_core.ReferenceMetadata](e AnalysisEncodersObjectGetter[TReference, TMetadata]) (*Readers[TReference], bool) {
 	encoders, ok := getAnalysisEncoders(e)
 	if !ok {
 		return nil, false

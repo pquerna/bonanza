@@ -40,7 +40,7 @@ def _clone_or_update_repo(ctx):
     if ctx.attr.strip_prefix:
         directory = root.get_child(".tmp_git_root")
 
-    git_ = git_repo(ctx, directory)
+    git_ = git_repo(ctx, directory, remove_git_directory = _can_remove_git_directory_early(ctx))
 
     if ctx.attr.strip_prefix:
         dest_link = "{}/{}".format(directory, ctx.attr.strip_prefix)
@@ -53,6 +53,18 @@ def _clone_or_update_repo(ctx):
         return {"commit": git_.commit, "shallow_since": git_.shallow_since}
     else:
         return {"commit": git_.commit}
+
+def _can_remove_git_directory_early(ctx):
+    """Returns whether the .git directory can be removed right after cloning.
+
+    The .git directory is removed by the same command that clones the
+    repository, so that the steps that follow do not depend on data in
+    the .git directory that differs between runs. Patch commands and
+    patch tools are arbitrary commands that may depend on the .git
+    directory being present (e.g., "git apply"). If any are provided,
+    the .git directory is only removed after patching.
+    """
+    return not ctx.attr.patch_cmds and not ctx.attr.patch_cmds_win and not ctx.attr.patch_tool
 
 def _update_git_attrs(orig, keys, override):
     result = update_attrs(orig, keys, override)
@@ -180,10 +192,11 @@ def _git_repository_implementation(ctx):
     update = _clone_or_update_repo(ctx)
     workspace_and_buildfile(ctx)
     patch(ctx)
-    if ctx.attr.strip_prefix:
-        ctx.delete(ctx.path(".tmp_git_root/.git"))
-    else:
-        ctx.delete(ctx.path(".git"))
+    if not _can_remove_git_directory_early(ctx):
+        if ctx.attr.strip_prefix:
+            ctx.delete(ctx.path(".tmp_git_root/.git"))
+        else:
+            ctx.delete(ctx.path(".git"))
     return _update_git_attrs(ctx.attr, _common_attrs.keys(), update)
 
 git_repository = repository_rule(

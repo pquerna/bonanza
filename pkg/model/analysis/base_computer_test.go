@@ -13,10 +13,12 @@ import (
 	"bonanza.build/pkg/model/chunking"
 	model_core "bonanza.build/pkg/model/core"
 	model_encoding "bonanza.build/pkg/model/encoding"
+	model_executewithstorage "bonanza.build/pkg/model/executewithstorage"
 	model_filesystem "bonanza.build/pkg/model/filesystem"
 	model_parser "bonanza.build/pkg/model/parser"
 	model_starlark "bonanza.build/pkg/model/starlark"
 	list_pb "bonanza.build/pkg/proto/encoding/protorecord/list"
+	"bonanza.build/pkg/proto/encoding/protorecord/messagetype"
 	model_analysis_pb "bonanza.build/pkg/proto/model/analysis"
 	model_chunking_pb "bonanza.build/pkg/proto/model/chunking"
 	model_core_pb "bonanza.build/pkg/proto/model/core"
@@ -39,6 +41,7 @@ type baseComputerTester struct {
 	computer                 model_analysis.Computer[model_core.CreatedObjectTree, model_core.CreatedObjectTree]
 	parsedObjectPoolIngester *model_parser.ParsedObjectPoolIngester[model_core.CreatedObjectTree]
 	filePool                 *MockFilePool
+	executionClient          *MockExecutionClientForTesting
 }
 
 // newBaseComputerTester creates a new instance of BaseComputer that has
@@ -48,6 +51,13 @@ type baseComputerTester struct {
 // type model_core.CreatedObjectTree, the resulting BaseComputer does
 // not depend on any storage access.
 func newBaseComputerTester(ctrl *gomock.Controller) *baseComputerTester {
+	return newBaseComputerTesterWithActionCache(ctrl, nil)
+}
+
+// newBaseComputerTesterWithActionCache is identical to
+// newBaseComputerTester(), except that the resulting BaseComputer uses
+// an action cache.
+func newBaseComputerTesterWithActionCache(ctrl *gomock.Controller, actionCache model_executewithstorage.ActionCache[model_core.CreatedObjectTree]) *baseComputerTester {
 	buildSpecificationEncoder := NewMockDeterministicBinaryEncoder(ctrl)
 	buildSpecificationEncoder.EXPECT().GetDecodingParametersSizeBytes().Return(16).AnyTimes()
 	executionClient := NewMockExecutionClientForTesting(ctrl)
@@ -66,13 +76,17 @@ func newBaseComputerTester(ctrl *gomock.Controller) *baseComputerTester {
 			util.Must(chunking.NewParameters(32*1024, 8*32*1024, object.SHA256V1ReferenceFormat)),
 			filePool,
 			executionClient,
+			actionCache,
 			bzlFileBuiltins,
 			buildFileBuiltins,
 			semaphore.NewWeighted(1),
 			model_encoding.NewBinaryEncoderFactory(true),
+			/* credentialGrant = */ nil,
+			/* credentialAuthorizationPublicKeys = */ nil,
 		),
 		parsedObjectPoolIngester: parsedObjectPoolIngester,
 		filePool:                 filePool,
+		executionClient:          executionClient,
 	}
 }
 
@@ -176,10 +190,21 @@ func (bct *baseComputerTester) newFileReader() *model_filesystem.FileReader[mode
 	)
 }
 
+// newActionEncoders creates the object that analysis functions obtain
+// from ActionEncoders, which tests can return when the analysis
+// function requests it.
+func (bct *baseComputerTester) newActionEncoders() *model_analysis.ActionEncoders[model_core.CreatedObjectTree, model_core.CreatedObjectTree] {
+	return util.Must(bct.computer.ComputeActionEncodersObject(
+		model_core.NewSimpleMessage[model_core.CreatedObjectTree](
+			testBuilderView[model_analysis_pb.ActionEncoders_ValueView](&model_analysis_pb.ActionEncoders_ValueBuilder{}),
+		),
+	))
+}
+
 // newAnalysisEncoders creates the object that analysis functions
 // obtain from AnalysisEncoders, which tests can return when the
 // analysis function requests it.
-func (bct *baseComputerTester) newAnalysisEncoders() *model_analysis.Encoders[model_core.CreatedObjectTree] {
+func (bct *baseComputerTester) newAnalysisEncoders() *model_analysis.Encoders[model_core.CreatedObjectTree, model_core.CreatedObjectTree] {
 	return util.Must(bct.computer.ComputeAnalysisEncodersObject(
 		model_core.NewSimpleMessage[model_core.CreatedObjectTree](
 			testBuilderView[model_analysis_pb.AnalysisEncoders_ValueView](&model_analysis_pb.AnalysisEncoders_ValueBuilder{}),
@@ -234,15 +259,14 @@ func newBuilderView[TView model_core.ViewParser[TView], TBuilder protorecord.Pay
 }
 
 // newMessage creates a new storage object as part of tests.
-func newObject(
-	builder func(childPatcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder,
+func newObject[TView messagetype.TemplateArgument[TView]](
+	builder func(childPatcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[TView],
 ) model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]] {
 	return util.Must(
-		model_core.MarshalAndEncodeDeterministic(
-			model_core.MustBuildPatchedMessage(builder),
+		model_core.NewMessageObjectWriter[model_core.CreatedObjectTree, TView](
 			util.Must(object.NewReferenceFormat(object_pb.ReferenceFormat_SHA256_V1)),
 			model_encoding.NewChainedDeterministicBinaryEncoder(nil),
-		),
+		).EncodeObject(model_core.MustBuildPatchedMessage(builder)),
 	)
 }
 

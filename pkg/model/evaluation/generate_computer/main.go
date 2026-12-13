@@ -20,7 +20,6 @@ type functionDefinition struct {
 	KeyContainsReferences bool
 	DependsOn             []string `json:"dependsOn"`
 	ObjectType            *objectTypeDefinition
-	IsLookup              *bool `json:"isLookup"`
 	// Whether the function reports progress while evaluating keys,
 	// using a message named ${functionName}.Progress.
 	HasProgress bool `json:"hasProgress"`
@@ -140,49 +139,6 @@ func main() {
 	var computerDefinition computerDefinition
 	if err := json.Unmarshal(computerDefinitionData, &computerDefinition); err != nil {
 		log.Fatal("Failed to unmarshal computer definition: ", err)
-	}
-
-	// Functions that only have acyclic dependencies are close to
-	// the root of the build graph. For these functions we require
-	// that it's specified whether the function is computationally
-	// expensive, or whether it merely performs a lookup within the
-	// values returned by its dependencies.
-	//
-	// For functions that just perform lookups, it generally doesn't
-	// make sense to cache results. The values returned by the
-	// functions below likely have a very high amount of churn.
-	//
-	// TODO: Maybe the right thing to do is to eliminate the
-	// existence of such lookup functions entirely? Get rid of
-	// BuildSpecification, and require that clients set
-	// DirectoryAccessParameters, etc. manually. This has the
-	// downside that it becomes more complex to invoke a build, and
-	// reduces flexibility on the analysis side.
-	worstCaseHeights := map[string]int{}
-	for i := 0; i < len(computerDefinition.Functions); i++ {
-		for functionName, functionDefinition := range computerDefinition.Functions {
-			for _, dependencyName := range functionDefinition.DependsOn {
-				newHeight := len(computerDefinition.Functions)
-				if dependencyDefinition := computerDefinition.Functions[dependencyName]; dependencyDefinition.IsLookup == nil || *dependencyDefinition.IsLookup {
-					newHeight = worstCaseHeights[dependencyName] + 1
-				}
-				if worstCaseHeights[functionName] < newHeight {
-					worstCaseHeights[functionName] = newHeight
-				}
-			}
-		}
-	}
-	for functionName, functionDefinition := range computerDefinition.Functions {
-		worstCaseHeight := worstCaseHeights[functionName]
-		if len(functionDefinition.DependsOn) == 0 {
-			if functionDefinition.IsLookup != nil {
-				log.Fatalf("Function %s specifies whether it is a lookup, which can only be done for functions with dependencies", functionName)
-			}
-		} else {
-			if (functionDefinition.IsLookup == nil) == (worstCaseHeight < len(computerDefinition.Functions)) {
-				log.Fatalf("Functions that only have acyclic dependencies must specify whether they are lookups, which function %s violates", functionName)
-			}
-		}
 	}
 
 	fmt.Printf("package %s\n", computerDefinition.GoPackage)
@@ -351,15 +307,6 @@ func main() {
 		fmt.Printf("var keyMessageType%s = (pb.%s_KeyView{}).Type()\n", functionName, getMessageName(functionName))
 		fmt.Printf("var keyMessageName%s = messagetype_pb.Name(keyMessageType%s)\n", functionName, functionName)
 	}
-	fmt.Printf("var isLookupKeyTypeNames = map[string]struct{}{\n")
-	for _, functionName := range slices.Sorted(maps.Keys(computerDefinition.Functions)) {
-		functionDefinition := computerDefinition.Functions[functionName]
-		if len(functionDefinition.DependsOn) == 0 || (functionDefinition.IsLookup != nil && *functionDefinition.IsLookup) {
-			fmt.Printf("\tkeyMessageName%s: {},\n", functionName)
-		}
-	}
-	fmt.Printf("}\n")
-
 	fmt.Printf("type typedComputer[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata] struct {\n")
 	fmt.Printf("\tbase Computer[TReference, TMetadata]\n")
 	fmt.Printf("}\n")
@@ -400,10 +347,5 @@ func main() {
 	fmt.Printf("\tdefault:\n")
 	fmt.Printf("\t\tpanic(\"key type has no object\")\n")
 	fmt.Printf("\t}\n")
-	fmt.Printf("}\n")
-
-	fmt.Printf("func (typedComputer[TReference, TMetadata]) IsLookup(keyTypeName string) bool {\n")
-	fmt.Printf("\t_, ok := isLookupKeyTypeNames[keyTypeName]\n")
-	fmt.Printf("\treturn ok\n")
 	fmt.Printf("}\n")
 }

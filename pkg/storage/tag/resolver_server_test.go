@@ -20,7 +20,7 @@ func TestResolverServerWithoutClusterWatermark(t *testing.T) {
 	// are likely misconfigured to forward requests to another
 	// storage frontend, instead of storage shards. Such requests
 	// should be rejected.
-	server := tag.NewResolverServer(nil, nil)
+	server := tag.NewResolverServer(nil, nil, nil)
 	_, err := server.ResolveTag(context.Background(), tag_pb.ResolveTagRequest_builder{
 		LeaseValidationContext: &object_pb.LeaseValidationContext{},
 	}.Build())

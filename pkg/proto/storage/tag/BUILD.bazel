@@ -9,6 +9,8 @@ proto_library(
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/proto/storage/object:object_proto",
+        "@googleapis//google/rpc:status_proto",
+        "@protobuf//:duration_proto",
         "@protobuf//:empty_proto",
         "@protobuf//:timestamp_proto",
     ],
@@ -23,7 +25,10 @@ go_proto_library(
     importpath = "bonanza.build/pkg/proto/storage/tag",
     proto = ":tag_proto",
     visibility = ["//visibility:public"],
-    deps = ["//pkg/proto/storage/object"],
+    deps = [
+        "//pkg/proto/storage/object",
+        "@org_golang_google_genproto_googleapis_rpc//status",
+    ],
 )
 
 go_library(

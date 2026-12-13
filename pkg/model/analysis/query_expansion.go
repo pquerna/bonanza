@@ -1097,7 +1097,7 @@ const queryStreamingBatchSize = 1000
 // sorted if the results of their operands are sorted, such as
 // expressions that process targets individually, some(), siblings()
 // and visible().
-func (c *baseComputer[TReference, TMetadata]) expandQueryStreaming(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], valueReaders *model_starlark.ValueReaders[TReference], query label.Query[label.CanonicalTargetPattern], includeImplicitDeps bool) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) expandQueryStreaming(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], valueReaders *model_starlark.ValueReaders[TReference], query label.Query[label.CanonicalTargetPattern], includeImplicitDeps bool) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	analysisReaders := &analysisEncoders.Readers
 	expressions := query.GetExpressions()
 	expression := expressions[len(expressions)-1]
@@ -1390,7 +1390,9 @@ type forEachQueryRuleTargetAttrEnvironment[TReference any] interface {
 }
 
 // forEachQueryRuleTargetAttr calls a function for each rule target in
-// a set of targets that has an attribute with a given name.
+// a set of targets that has an attribute with a given name. The
+// "visibility" attribute is provided for all kinds of targets that have
+// a visibility, as opposed to just rule targets.
 func (c *baseComputer[TReference, TMetadata]) forEachQueryRuleTargetAttr(ctx context.Context, e forEachQueryRuleTargetAttrEnvironment[TReference], analysisReaders *Readers[TReference], valueReaders *model_starlark.ValueReaders[TReference], labels []label.CanonicalLabel, attrName string, f func(l label.CanonicalLabel, attr *queryAttr[TReference]) error) error {
 	definitions, err := getQueryTargetDefinitions(e, labels)
 	if err != nil {
@@ -1398,6 +1400,28 @@ func (c *baseComputer[TReference, TMetadata]) forEachQueryRuleTargetAttr(ctx con
 	}
 	missingDependencies := false
 	for i, definition := range definitions {
+		if attrName == "visibility" {
+			// Visibility is stored as a package group, as
+			// opposed to an attr value. Like Bazel, provide
+			// the labels from which it was constructed.
+			// Unlike Bazel, do this for all kinds of
+			// targets, as opposed to just rule targets.
+			attr, err := c.getQueryVisibilityAttr(ctx, e, valueReaders, labels[i], definition)
+			if err != nil {
+				if errors.Is(err, evaluation.ErrMissingDependency) {
+					missingDependencies = true
+					continue
+				}
+				return fmt.Errorf("failed to obtain visibility of target %#v: %w", labels[i].String(), err)
+			}
+			if attr != nil {
+				if err := f(labels[i], attr); err != nil {
+					return fmt.Errorf("attr %#v of target %#v: %w", attrName, labels[i].String(), err)
+				}
+			}
+			continue
+		}
+
 		var t *queryRuleTarget[TReference]
 		var err error
 		switch definition.Message.WhichKind() {
@@ -1425,6 +1449,42 @@ func (c *baseComputer[TReference, TMetadata]) forEachQueryRuleTargetAttr(ctx con
 		return evaluation.ErrMissingDependency
 	}
 	return nil
+}
+
+// getQueryVisibilityAttr returns the "visibility" attribute of a
+// target, as a list of labels. Bazel's query functions attr() and
+// labels() provide the labels that were used to declare the visibility,
+// or the package's default visibility. Bonanza only stores the
+// resulting package group, so equivalent labels are reconstructed from
+// it. For targets that don't have a visibility (i.e., package groups),
+// nil is returned.
+func (*baseComputer[TReference, TMetadata]) getQueryVisibilityAttr(ctx context.Context, e TargetValueGetter[TReference], valueReaders *model_starlark.ValueReaders[TReference], targetLabel label.CanonicalLabel, definition model_core.Message[model_starlark_pb.Target_DefinitionView, TReference]) (*queryAttr[TReference], error) {
+	visibility, hasVisibility, err := getTargetVisibility(e, targetLabel, definition)
+	if err != nil || !hasVisibility {
+		return nil, err
+	}
+	visibilityLabels, err := model_starlark.GetPackageGroupVisibilityLabels(ctx, valueReaders, visibility)
+	if err != nil {
+		return nil, err
+	}
+	return &queryAttr[TReference]{
+		name:       "visibility",
+		isExplicit: true,
+		parts: [][]model_core.Message[model_starlark_pb.ValueView, TReference]{{
+			newQueryListValue[TReference](visibilityLabels, func(l label.AbsoluteLabel) *model_starlark_pb.ValueBuilder {
+				if _, err := label.NewCanonicalLabel(l.String()); err != nil {
+					// //visibility:public and
+					// //visibility:private don't refer
+					// to targets, and don't belong to
+					// any repo. Provide them as strings,
+					// so that attr() can match them, but
+					// labels() does not return them.
+					return newQueryStringValue(l.String())
+				}
+				return (&model_starlark_pb.ValueBuilder{}).SetLabel(l.String())
+			}),
+		}},
+	}, nil
 }
 
 // targetLabelsMergeCursor keeps track of the position in a B-tree of
@@ -1577,7 +1637,7 @@ func (mc *targetLabelsMergeCursor[TReference]) getHeight() int {
 // balanced, this ensures that merging B-trees whose labels don't
 // overlap is cheap, and that the resulting B-tree shares most of its
 // objects with the B-trees being merged.
-func (c *baseComputer[TReference, TMetadata]) mergeTargetLabels(ctx context.Context, e model_core.ObjectCapturer[TReference, TMetadata], analysisEncoders *Encoders[TReference], lists []model_core.Message[protorecord.RepeatedMessage[model_analysis_pb.TargetLabelListView], TReference]) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) mergeTargetLabels(ctx context.Context, e model_core.ObjectCapturer[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], lists []model_core.Message[protorecord.RepeatedMessage[model_analysis_pb.TargetLabelListView], TReference]) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	analysisReaders := &analysisEncoders.Readers
 	treeBuilder := c.newTargetLabelTreeBuilder(ctx, analysisEncoders, e)
 	defer treeBuilder.Discard()
@@ -1682,7 +1742,7 @@ func (c *baseComputer[TReference, TMetadata]) mergeTargetLabels(ctx context.Cont
 // reference. This means that the cost of these operations is
 // proportional to the number of overlapping nodes, as opposed to the
 // number of labels.
-func (c *baseComputer[TReference, TMetadata]) intersectOrSubtractTargetLabels(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], operator label.QuerySetOperator, left, right model_core.Message[protorecord.RepeatedMessage[model_analysis_pb.TargetLabelListView], TReference]) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) intersectOrSubtractTargetLabels(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], operator label.QuerySetOperator, left, right model_core.Message[protorecord.RepeatedMessage[model_analysis_pb.TargetLabelListView], TReference]) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	analysisReaders := &analysisEncoders.Readers
 	var intersect bool
 	switch operator {
@@ -1813,7 +1873,7 @@ func (c *baseComputer[TReference, TMetadata]) allQueryLabels(
 // x, and the tests that are part of test suites contained in x. As
 // test suites may refer to tests in other packages, the expanded test
 // suites are merged with the tests contained in x.
-func (c *baseComputer[TReference, TMetadata]) expandQueryTests(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], operand label.Query[label.CanonicalTargetPattern], includeImplicitDeps bool) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) expandQueryTests(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], operand label.Query[label.CanonicalTargetPattern], includeImplicitDeps bool) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	analysisReaders := &analysisEncoders.Readers
 	queryExpansion := e.GetQueryExpansionValue(newQueryExpansionKey(operand, includeImplicitDeps))
 	if !queryExpansion.IsSet() {
@@ -1948,7 +2008,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeQueryExpansionValue(ctx con
 // memory, the B-trees containing their results are merged. Nested
 // unions (e.g., "a + b + c") are flattened, so that the results of all
 // operands are merged at once.
-func (c *baseComputer[TReference, TMetadata]) expandQuerySetOperation(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], query label.Query[label.CanonicalTargetPattern], setOperation *label.QuerySetOperation[label.CanonicalTargetPattern], includeImplicitDeps bool) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) expandQuerySetOperation(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], query label.Query[label.CanonicalTargetPattern], setOperation *label.QuerySetOperation[label.CanonicalTargetPattern], includeImplicitDeps bool) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	var operands []int
 	if setOperation.Operator == label.QuerySetOperatorUnion {
 		expressions := query.GetExpressions()
@@ -2171,7 +2231,7 @@ func getQueryExcludedDirectories(query label.Query[label.CanonicalTargetPattern]
 
 // expandQueryPerPackageWithExclusions evaluates a query for which
 // getQueryExcludedDirectories() succeeds.
-func (c *baseComputer[TReference, TMetadata]) expandQueryPerPackageWithExclusions(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], query label.Query[label.CanonicalTargetPattern], base perPackageQueryBase, excludedPackages []label.CanonicalPackage) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) expandQueryPerPackageWithExclusions(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], query label.Query[label.CanonicalTargetPattern], base perPackageQueryBase, excludedPackages []label.CanonicalPackage) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	// Only retain exclusions that are below the base package. If
 	// the base package itself is excluded, the query yields no
 	// results.
@@ -2230,7 +2290,7 @@ func (c *baseComputer[TReference, TMetadata]) expandQueryPerPackageWithExclusion
 // for these directories. The queries of other subpackages are identical
 // to the ones used if no exclusions are provided, so that their results
 // can be reused.
-func (c *baseComputer[TReference, TMetadata]) expandQueryPerPackage(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], query label.Query[label.CanonicalTargetPattern], basePackage label.CanonicalPackage, includeFileTargets bool, excludedPackages []label.CanonicalPackage) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) expandQueryPerPackage(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], query label.Query[label.CanonicalTargetPattern], basePackage label.CanonicalPackage, includeFileTargets bool, excludedPackages []label.CanonicalPackage) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	packagesAtAndBelow := e.GetPackagesAtAndBelowValue((&model_analysis_pb.PackagesAtAndBelow_KeyBuilder{}).
 		SetBasePackage(basePackage.String()).
 		SetPattern(allPackagesPattern))
@@ -2377,7 +2437,7 @@ func (c *baseComputer[TReference, TMetadata]) evaluateSinglePackageQuery(ctx con
 
 // expandQuerySet computes the labels of the targets matched by a set
 // of target patterns.
-func (c *baseComputer[TReference, TMetadata]) expandQuerySet(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], targetPatterns []label.CanonicalTargetPattern) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) expandQuerySet(ctx context.Context, e QueryExpansionEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], targetPatterns []label.CanonicalTargetPattern) (model_core.PatchedMessage[[]targetLabelNode, TMetadata], error) {
 	analysisReaders := &analysisEncoders.Readers
 	if len(targetPatterns) == 1 {
 		// Expand individual target patterns, so that the

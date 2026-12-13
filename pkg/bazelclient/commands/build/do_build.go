@@ -1,6 +1,7 @@
 package build
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -15,10 +16,12 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"bonanza.build/pkg/bazelclient/arguments"
 	"bonanza.build/pkg/bazelclient/commands"
+	"bonanza.build/pkg/bazelclient/credentialhelper"
 	"bonanza.build/pkg/bazelclient/embeddedmodules"
 	"bonanza.build/pkg/bazelclient/formatted"
 	"bonanza.build/pkg/bazelclient/logging"
@@ -62,6 +65,7 @@ import (
 	object_grpc "bonanza.build/pkg/storage/object/grpc"
 	object_namespacemapping "bonanza.build/pkg/storage/object/namespacemapping"
 
+	"github.com/buildbarn/bb-storage/pkg/clock"
 	"github.com/buildbarn/bb-storage/pkg/eviction"
 	"github.com/buildbarn/bb-storage/pkg/filesystem"
 	"github.com/buildbarn/bb-storage/pkg/filesystem/path"
@@ -79,7 +83,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-func newGRPCClient(endpoint string, commonFlags *arguments.CommonFlags) (*grpc.ClientConn, error) {
+func newGRPCClient(endpoint string, credentialHelpers *credentialhelper.Provider) (*grpc.ClientConn, error) {
 	endpointURL, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("invalid URL: %w", err)
@@ -104,7 +108,11 @@ func newGRPCClient(endpoint string, commonFlags *arguments.CommonFlags) (*grpc.C
 		return nil, errors.New("scheme is not supported")
 	}
 
-	return grpc.NewClient(target, grpc.WithTransportCredentials(clientCredentials))
+	return grpc.NewClient(
+		target,
+		grpc.WithTransportCredentials(clientCredentials),
+		grpc.WithPerRPCCredentials(credentialhelper.NewGRPCCredentials(credentialHelpers, endpointURL)),
+	)
 }
 
 type localCapturableDirectoryOptions[TFile model_core.ReferenceMetadata] struct {
@@ -450,7 +458,28 @@ const (
 // directory. It can be used to resolve relative labels and target
 // patterns.
 func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspacePath path.Parser, commandName string, omitOutcomes bool, getRequestedKey func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView) *Evaluation {
-	remoteCacheClient, err := newGRPCClient(commonFlags.RemoteCache, commonFlags)
+	workspaceBuilder, scopeWalker := path.EmptyBuilder.Join(path.VoidScopeWalker)
+	if err := path.Resolve(workspacePath, scopeWalker); err != nil {
+		logger.Fatal(formatted.Textf("Failed to resolve workspace path: %s", err))
+	}
+	workspacePathString, err := path.LocalFormat.GetString(workspaceBuilder)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Failed to obtain workspace path: %s", err))
+	}
+	credentialHelperTimeout, err := credentialhelper.ParseDuration(commonFlags.CredentialHelperTimeout)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Invalid --credential_helper_timeout: %s", err))
+	}
+	credentialHelperCacheDuration, err := credentialhelper.ParseDuration(commonFlags.CredentialHelperCacheDuration)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Invalid --credential_helper_cache_duration: %s", err))
+	}
+	credentialHelpers, err := credentialhelper.NewProviderFromFlags(commonFlags.CredentialHelper, credentialHelperTimeout, credentialHelperCacheDuration, workspacePathString, clock.SystemClock)
+	if err != nil {
+		logger.Fatal(formatted.Text(err.Error()))
+	}
+
+	remoteCacheClient, err := newGRPCClient(commonFlags.RemoteCache, credentialHelpers)
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create gRPC client for --remote_cache=%#v: %s", commonFlags.RemoteCache, err))
 	}
@@ -729,42 +758,24 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 	buildSpecificationPatcher := model_core.NewReferencePatcher[dag.ObjectContentsWalker]()
 	chunkingParameters := util.Must(chunking.NewParameters(8*1024, 8*8*1024, referenceFormat))
 
-	// Only provide a repo platform if one is configured. Without
-	// it, module extensions and repository rules cannot be
-	// evaluated.
-	repoPlatformFlagsSet := 0
-	for _, v := range []string{
-		commonFlags.RepoPlatformExecPkixPublicKey,
-		commonFlags.RepoPlatformOsArch,
-		commonFlags.RepoPlatformOsName,
-	} {
-		if v != "" {
-			repoPlatformFlagsSet++
-		}
+	// Store the environment variables provided through --repo_env
+	// in a B-tree, so that they can be embedded into commands. They
+	// are provided to all repo platforms, regardless of whether
+	// these have workers, so that module extensions and repository
+	// rules that don't run commands can read them.
+	repoEnvironment, err := getRepoEnvironment(commonFlags.RepoEnv, os.LookupEnv)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Invalid --repo_env: %s", err))
 	}
-	switch repoPlatformFlagsSet {
-	case 0:
-	case 3:
-		repoPlatformExecPKIXPublicKey, err := base64.StdEncoding.DecodeString(commonFlags.RepoPlatformExecPkixPublicKey)
-		if err != nil {
-			logger.Fatal(formatted.Textf("Failed to base64 decode --repo_platform_exec_pkix_public_key: %s", err))
-		}
-
-		// Store the environment variables provided through
-		// --repo_env in a B-tree, so that they can be embedded
-		// into commands.
-		repoEnvironment, err := getRepoEnvironment(commonFlags.RepoEnv, os.LookupEnv)
-		if err != nil {
-			logger.Fatal(formatted.Textf("Invalid --repo_env: %s", err))
-		}
-		actionEncoder, err := binaryEncoderFactory.NewDeterministicBinaryEncoder(
-			actionEncoders,
-			uint32(referenceFormat.GetMaximumObjectSizeBytes()),
-		)
-		if err != nil {
-			logger.Fatal(formatted.Textf("Failed to create action encoder: %s", err))
-		}
-		repoEnvironmentBuilder := btree.NewBuilder(
+	actionEncoder, err := binaryEncoderFactory.NewDeterministicBinaryEncoder(
+		actionEncoders,
+		uint32(referenceFormat.GetMaximumObjectSizeBytes()),
+	)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Failed to create action encoder: %s", err))
+	}
+	newEnvironmentVariableList := func(environment map[string]string) (protorecord.Built[protorecord.RepeatedMessage[model_command_pb.EnvironmentVariableListView]], error) {
+		builder := btree.NewBuilder(
 			ctx,
 			btree.Options[dag.ObjectContentsWalker]{
 				Capturer:           model_core.WalkableCreatedObjectCapturer,
@@ -773,34 +784,91 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 			},
 			btree.Summarizer[model_command_pb.EnvironmentVariableView, model_command_pb.EnvironmentVariableListSummaryView, string](model_command.EnvironmentVariableListSummarizer),
 		)
-		for _, name := range slices.Sorted(maps.Keys(repoEnvironment)) {
-			if err := repoEnvironmentBuilder.PushLeaf(
+		for _, name := range slices.Sorted(maps.Keys(environment)) {
+			if err := builder.PushLeaf(
 				model_core.NewSimplePatchedMessage[dag.ObjectContentsWalker](
 					(&model_command_pb.EnvironmentVariableBuilder{}).
 						SetName(name).
-						SetValue(model_command.NewPlainStringTemplate(repoEnvironment[name])).
+						SetValue(model_command.NewPlainStringTemplate(environment[name])).
 						Build(),
 				),
 				name,
 			); err != nil {
-				logger.Fatal(formatted.Textf("Failed to store --repo_env: %s", err))
+				return protorecord.Built[protorecord.RepeatedMessage[model_command_pb.EnvironmentVariableListView]]{}, err
 			}
 		}
-		repoEnvironmentList, err := repoEnvironmentBuilder.FinalizeList()
+		list, err := builder.FinalizeList()
 		if err != nil {
-			logger.Fatal(formatted.Textf("Failed to store --repo_env: %s", err))
+			return protorecord.Built[protorecord.RepeatedMessage[model_command_pb.EnvironmentVariableListView]]{}, err
 		}
-		buildSpecification.SetRepoPlatform(
-			(&model_analysis_pb.RepoPlatformBuilder{}).
-				SetExecPkixPublicKey(repoPlatformExecPKIXPublicKey).
-				SetOsArch(commonFlags.RepoPlatformOsArch).
-				SetOsName(commonFlags.RepoPlatformOsName).
-				SetEnvironmentVariables(btree.BuildAll(repoEnvironmentList.Merge(buildSpecificationPatcher))).
+		return btree.BuildAll(list.Merge(buildSpecificationPatcher)), nil
+	}
+	repoEnvironmentList, err := newEnvironmentVariableList(repoEnvironment)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Failed to store --repo_env: %s", err))
+	}
+	buildSpecification.SetRepoEnvironmentVariables(repoEnvironmentList)
+
+	// Provide all repo platforms that are named by the
+	// --repo_platform* flags. The default one is always provided,
+	// even if it has no workers or properties.
+	repoPlatforms, err := getRepoPlatforms(
+		repoPlatformFlags{
+			defaultExecPKIXPublicKey: commonFlags.RepoPlatformExecPkixPublicKey,
+			execPKIXPublicKeys:       commonFlags.RepoPlatform,
+			osArch:                   commonFlags.RepoPlatformOsArch,
+			osName:                   commonFlags.RepoPlatformOsName,
+			environment:              commonFlags.RepoPlatformEnv,
+		},
+		os.LookupEnv,
+	)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Invalid repo platforms: %s", err))
+	}
+	builtRepoPlatforms := make([]protorecord.Built[model_analysis_pb.RepoPlatformView], 0, len(repoPlatforms))
+	for _, repoPlatform := range repoPlatforms {
+		builder := (&model_analysis_pb.RepoPlatformBuilder{}).
+			SetName(repoPlatform.name).
+			SetExecPkixPublicKey(repoPlatform.execPKIXPublicKey)
+		if repoPlatform.osArch != "" || repoPlatform.osName != "" {
+			builder.SetOperatingSystem(
+				(&model_analysis_pb.RepoPlatform_OperatingSystemBuilder{}).
+					SetArch(repoPlatform.osArch).
+					SetName(repoPlatform.osName).
+					Build(),
+			)
+		}
+		if len(repoPlatform.environment) > 0 {
+			environmentList, err := newEnvironmentVariableList(repoPlatform.environment)
+			if err != nil {
+				logger.Fatal(formatted.Textf("Failed to store --repo_platform_env: %s", err))
+			}
+			builder.SetEnvironmentVariables(environmentList)
+		}
+		builtRepoPlatforms = append(builtRepoPlatforms, builder.Build())
+	}
+	buildSpecification.SetRepoPlatforms(protorecord.BuildRepeatedMessage(builtRepoPlatforms...))
+
+	repoStrategy, err := getRepoStrategy(commonFlags.RepoStrategy, repoPlatforms)
+	if err != nil {
+		logger.Fatal(formatted.Textf("Invalid repo strategy: %s", err))
+	}
+	repoStrategyEntries := make([]protorecord.Built[model_analysis_pb.BuildSpecification_Value_RepoStrategy_EntryView], 0, len(repoStrategy.entries))
+	for _, entry := range repoStrategy.entries {
+		repoStrategyEntries = append(
+			repoStrategyEntries,
+			(&model_analysis_pb.BuildSpecification_Value_RepoStrategy_EntryBuilder{}).
+				SetRule(entry.rule).
+				SetRepoPlatformName(entry.repoPlatformName).
 				Build(),
 		)
-	default:
-		logger.Fatal(formatted.Text("--repo_platform_exec_pkix_public_key, --repo_platform_os_arch and --repo_platform_os_name must either all be set or all be clear"))
 	}
+	buildSpecification.SetRepoStrategy(
+		(&model_analysis_pb.BuildSpecification_Value_RepoStrategyBuilder{}).
+			SetDefaultRepoPlatformName(repoStrategy.defaultRepoPlatformName).
+			SetEntries(protorecord.BuildRepeatedMessage(repoStrategyEntries...)).
+			Build(),
+	)
 
 	modules := make([]protorecord.Built[model_analysis_pb.BuildSpecification_Value_ModuleView], 0, len(moduleNames))
 	for i, moduleName := range moduleNames {
@@ -814,11 +882,10 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 			modules = append(modules, module.Build())
 			continue
 		}
-		createdObject, err := model_core.MarshalAndEncodeDeterministic(
-			createdRootDirectory.MoveContents(),
+		createdObject, err := model_core.NewMessageObjectWriter[model_core.CreatedObjectTree, list_pb.ListView[model_filesystem_pb.DirectoryEntryView]](
 			referenceFormat,
 			directoryParameters.GetEncoder(),
-		)
+		).EncodeObject(model_core.BuildPatched(createdRootDirectory.MoveContents()))
 		if err != nil {
 			logger.Fatal(formatted.Textf("Failed to create root directory object for module %#v: %s", moduleName.String(), err))
 		}
@@ -887,35 +954,78 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 		}
 	*/
 
-	overrides, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (protorecord.PayloadBuilder, error) {
-		buildSpecificationKey := model_core.NewSimpleTopLevelMessage[object.LocalReference](model_core.PackAny(
+	// Obtain a grant for the build. The credential service's
+	// statement of which hosts the build may obtain credentials for
+	// is provided as an override of CredentialAuthorization. It is
+	// provided even if no credential service is configured, so that
+	// all builds override the same keys and share cached results.
+	buildExecutionTimeout := 24 * time.Hour
+	credentialGrant := createCredentialGrant(context.Background(), logger, commonFlags, credentialHelpers, buildExecutionTimeout)
+
+	overrides, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (*list_pb.ListBuilder[model_evaluation_pb.EvaluationsView], error) {
+		newOverride := func(keyType protorecord.Built[messagetype_pb.TypeView], key protorecord.PayloadBuilder, value model_core.PatchedMessage[*model_core_pb.OpaqueBuilder, dag.ObjectContentsWalker]) (*model_evaluation_pb.EvaluationsBuilder, []byte, error) {
+			keyReference, err := model_core.ComputeTopLevelMessageReference(
+				model_core.NewSimpleTopLevelMessage[object.LocalReference](model_core.PackAny(keyType, key)),
+				referenceFormat,
+			)
+			if err != nil {
+				return nil, nil, err
+			}
+			rawKeyReference := keyReference.GetRawReference()
+			return (&model_evaluation_pb.EvaluationsBuilder{}).
+				SetLeaf((&model_evaluation_pb.EvaluatedKeyBuilder{}).
+					SetKeyReference(rawKeyReference).
+					SetGraphlet((&model_evaluation_pb.GraphletBuilder{}).
+						SetEvaluation((&model_core_spill_pb.SpillableBuilder[model_evaluation_pb.GraphletView, model_evaluation_pb.EvaluationView]{}).
+							SetInline((&model_evaluation_pb.EvaluationBuilder{}).
+								SetValue(value.Merge(patcher).Build()).Build()).
+							Build()).Build()).Build()), rawKeyReference, nil
+		}
+
+		buildSpecificationOverride, buildSpecificationKeyReference, err := newOverride(
 			(model_analysis_pb.BuildSpecification_KeyView{}).Type(),
 			&model_analysis_pb.BuildSpecification_KeyBuilder{},
-		))
-		buildSpecificationKeyReference, err := model_core.ComputeTopLevelMessageReference(buildSpecificationKey, referenceFormat)
+			model_core.MarshalOpaque(
+				model_core.NewPatchedMessage(protorecord.UntypedMessage(buildSpecification.Build()), buildSpecificationPatcher),
+			),
+		)
+		if err != nil {
+			return nil, err
+		}
+		credentialAuthorizationOverride, credentialAuthorizationKeyReference, err := newOverride(
+			(model_analysis_pb.CredentialAuthorization_KeyView{}).Type(),
+			&model_analysis_pb.CredentialAuthorization_KeyBuilder{},
+			model_core.MarshalOpaque(
+				model_core.NewSimplePatchedMessage[dag.ObjectContentsWalker](protorecord.UntypedMessage(
+					(&model_analysis_pb.CredentialAuthorization_ValueBuilder{}).
+						SetAuthorization(credentialGrant.GetAuthorization()).
+						SetSignature(credentialGrant.GetAuthorizationSignature()).
+						Build(),
+				)),
+			),
+		)
 		if err != nil {
 			return nil, err
 		}
 
-		buildSpecificationValue := model_core.MarshalOpaque(
-			model_core.NewPatchedMessage(protorecord.UntypedMessage(buildSpecification.Build()), buildSpecificationPatcher),
-		)
-
-		override := (&model_evaluation_pb.EvaluationsBuilder{}).
-			SetLeaf((&model_evaluation_pb.EvaluatedKeyBuilder{}).
-				SetKeyReference(buildSpecificationKeyReference.GetRawReference()).
-				SetGraphlet((&model_evaluation_pb.GraphletBuilder{}).
-					SetEvaluation((&model_core_spill_pb.SpillableBuilder[model_evaluation_pb.GraphletView, model_evaluation_pb.EvaluationView]{}).
-						SetInline((&model_evaluation_pb.EvaluationBuilder{}).
-							SetValue(buildSpecificationValue.Merge(patcher).Build()).Build()).
-						Build()).Build()).Build())
+		// Overrides must be sorted by key reference.
+		sortedOverrides := []protorecord.Built[model_evaluation_pb.EvaluationsView]{
+			buildSpecificationOverride.Build(),
+			credentialAuthorizationOverride.Build(),
+		}
+		if bytes.Compare(buildSpecificationKeyReference, credentialAuthorizationKeyReference) > 0 {
+			slices.Reverse(sortedOverrides)
+		}
 		return (&list_pb.ListBuilder[model_evaluation_pb.EvaluationsView]{}).
-			SetElements(protorecord.BuildRepeatedMessage(override.Build())), nil
+			SetElements(protorecord.BuildRepeatedMessage(sortedOverrides...)), nil
 	})
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create overrides list message: %s", err))
 	}
-	createdOverrides, err := model_core.MarshalAndEncodeDeterministic(overrides, referenceFormat, evaluationEncoder)
+	createdOverrides, err := model_core.NewMessageObjectWriter[dag.ObjectContentsWalker, list_pb.ListView[model_evaluation_pb.EvaluationsView]](
+		referenceFormat,
+		evaluationEncoder,
+	).EncodeObject(model_core.BuildPatched(overrides))
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create overrides list object: %s", err))
 	}
@@ -927,7 +1037,7 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 	marshaledRequestedKey := model_core.MarshalTopLevelMessage(requestedKeyAny)
 
 	// Construct an Action message.
-	actionMessage, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (protorecord.PayloadBuilder, error) {
+	actionMessage, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[dag.ObjectContentsWalker]) (*model_evaluation_pb.ActionBuilder, error) {
 		capturedOverrides, err := createdOverrides.Value.Capture(ctx, model_core.WalkableCreatedObjectCapturer)
 		if err != nil {
 			return nil, err
@@ -947,7 +1057,10 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create action message: %s", err))
 	}
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(actionMessage, referenceFormat, evaluationEncoder)
+	createdAction, err := model_core.NewMessageObjectWriter[dag.ObjectContentsWalker, model_evaluation_pb.ActionView](
+		referenceFormat,
+		evaluationEncoder,
+	).EncodeObject(model_core.BuildPatched(actionMessage))
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create action object: %s", err))
 	}
@@ -996,7 +1109,7 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 		logger.Fatal(formatted.Textf("Failed to parse --remote_executor_client_certificate_chain=%#v: %s", commonFlags.RemoteExecutorClientCertificateChain, err))
 	}
 
-	remoteExecutorClient, err := newGRPCClient(commonFlags.RemoteExecutor, commonFlags)
+	remoteExecutorClient, err := newGRPCClient(commonFlags.RemoteExecutor, credentialHelpers)
 	if err != nil {
 		logger.Fatal(formatted.Textf("Failed to create gRPC client for --remote_executor=%#v: %s", commonFlags.RemoteExecutor, err))
 	}
@@ -1110,9 +1223,11 @@ func Evaluate(logger logging.Logger, commonFlags *arguments.CommonFlags, workspa
 			Reference: &decodableActionReference,
 			Encoders:  evaluationEncoders,
 			Type:      util.Must(protorecord.NewKey(evaluationActionType)),
+
+			CredentialGrant: credentialGrant.GetGrant(),
 		},
 		encryptedaction_pb.Action_AdditionalData_builder{
-			ExecutionTimeout: &durationpb.Duration{Seconds: 24 * 60 * 60},
+			ExecutionTimeout: durationpb.New(buildExecutionTimeout),
 		}.Build(),
 		&resultReference,
 		&errBuild,

@@ -64,6 +64,10 @@ message ApplicationConfiguration {
   // processes. These storage nodes are placed in a mirrored and sharded
   // configuration. This list can be used to specify all shards
   // belonging to the second replica of the mirror.
+  //
+  // If left empty, objects and tags are only stored in replica A, and
+  // no mirroring is performed. This halves the number of requests
+  // issued against shards, at the cost of having no redundancy.
   map<string, Shard> shards_replica_b = 7;
 
   // Cache that resides on disk of objects read from individual shards,
@@ -82,4 +86,14 @@ message ApplicationConfiguration {
   //
   // Recommended value: 10s
   google.protobuf.Duration watermark_poll_interval = 9;
+
+  // If set, obtain the key filters of storage shards at this interval,
+  // and answer lookups of tags that a shard certainly does not store
+  // without contacting it. Shards must have tag_key_filter_size_bytes
+  // set. Lookups that are incorrectly answered as absent, because the
+  // tag was written through another frontend after the last refresh,
+  // only cause clients to recompute the value.
+  //
+  // Recommended value: '10s'
+  google.protobuf.Duration tag_key_filter_refresh_interval = 10;
 }

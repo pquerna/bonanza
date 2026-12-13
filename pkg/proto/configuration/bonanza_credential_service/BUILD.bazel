@@ -1,0 +1,35 @@
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//proto:def.bzl", "go_proto_library")
+
+proto_library(
+    name = "bonanza_credential_service_proto",
+    srcs = ["bonanza_credential_service.proto"],
+    import_prefix = "bonanza.build",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@com_github_buildbarn_bb_storage//pkg/proto/configuration/auth:auth_proto",
+        "@com_github_buildbarn_bb_storage//pkg/proto/configuration/global:global_proto",
+        "@com_github_buildbarn_bb_storage//pkg/proto/configuration/grpc:grpc_proto",
+        "@protobuf//:duration_proto",
+    ],
+)
+
+go_proto_library(
+    name = "bonanza_credential_service_go_proto",
+    importpath = "bonanza.build/pkg/proto/configuration/bonanza_credential_service",
+    proto = ":bonanza_credential_service_proto",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@com_github_buildbarn_bb_storage//pkg/proto/configuration/auth",
+        "@com_github_buildbarn_bb_storage//pkg/proto/configuration/global",
+        "@com_github_buildbarn_bb_storage//pkg/proto/configuration/grpc",
+    ],
+)
+
+go_library(
+    name = "bonanza_credential_service",
+    embed = [":bonanza_credential_service_go_proto"],
+    importpath = "bonanza.build/pkg/proto/configuration/bonanza_credential_service",
+    visibility = ["//visibility:public"],
+)

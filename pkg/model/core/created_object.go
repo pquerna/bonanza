@@ -11,9 +11,13 @@ import (
 // ReferencePatcher. It also holds the metadata that was provided
 // to ReferencePatcher.AddReference(), provided in the same order
 // as the outgoing references of the created object.
+//
+// Kind describes what the object contains. It is set by writers like
+// MessageObjectWriter, and may be used by capturers to report metrics.
 type CreatedObject[TMetadata ReferenceMetadata] struct {
 	*object.Contents
 	Metadata []TMetadata
+	Kind     ObjectKind
 }
 
 // Capture the contents of a created object, returning the metadata of

@@ -18,10 +18,12 @@ import (
 type resolver struct {
 	client                       tag_pb.ResolverClient
 	leaseValidationContextSource object.LeaseValidationContextSource
+	verifySignatures             bool
 }
 
 // NewResolver creates a tag resolver that forwards all requests to
-// resolve tags to a remote server using gRPC.
+// resolve tags to a remote server using gRPC. The signatures of all
+// values returned by the server are verified.
 //
 // If leaseValidationContextSource is provided, its value is attached to
 // all requests. This should only be done by storage frontends, as it
@@ -31,6 +33,26 @@ func NewResolver(client tag_pb.ResolverClient, leaseValidationContextSource obje
 	return &resolver{
 		client:                       client,
 		leaseValidationContextSource: leaseValidationContextSource,
+		verifySignatures:             true,
+	}
+}
+
+// NewStorageShardResolver creates a tag resolver that is used by
+// storage frontends to forward requests to storage shards. It is
+// identical to NewResolver, except that verification of signatures of
+// values returned by storage shards can be disabled. This may only be
+// done by storage frontends that trust their storage shards, and whose
+// clients verify the signatures of all values they consume. Storage
+// frontends always provide a lease validation context source, which
+// prevents this function from being used by clients of storage.
+func NewStorageShardResolver(client tag_pb.ResolverClient, leaseValidationContextSource object.LeaseValidationContextSource, verifySignatures bool) tag.Resolver[object.Namespace] {
+	if leaseValidationContextSource == nil {
+		panic("Storage shard resolvers require a lease validation context source")
+	}
+	return &resolver{
+		client:                       client,
+		leaseValidationContextSource: leaseValidationContextSource,
+		verifySignatures:             verifySignatures,
 	}
 }
 
@@ -63,7 +85,12 @@ func (d *resolver) ResolveTag(ctx context.Context, namespace object.Namespace, k
 		return badSignedValue, false, err
 	}
 
-	signedValue, err := tag.NewSignedValueFromProto(response.GetSignedValue(), namespace.ReferenceFormat, key)
+	var signedValue tag.SignedValue
+	if d.verifySignatures {
+		signedValue, err = tag.NewSignedValueFromProto(response.GetSignedValue(), namespace.ReferenceFormat, key)
+	} else {
+		signedValue, err = tag.NewSignedValueFromProtoWithoutVerification(response.GetSignedValue(), namespace.ReferenceFormat)
+	}
 	if err != nil {
 		var badSignedValue tag.SignedValue
 		return badSignedValue, false, util.StatusWrapWithCode(err, codes.Internal, "Received invalid signed value from server")

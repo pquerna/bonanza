@@ -267,7 +267,7 @@ func TestSourceTreeRepoPlatform(t *testing.T) {
 		rootDirectory []*model_filesystem_pb.DirectoryEntryBuilder
 	}
 
-	compute := func(t *testing.T, keyPath string, hostPaths map[string]hostPathValue) (model_analysis.PatchedSourceTreeValue[model_core.CreatedObjectTree], error) {
+	computeOnRepoPlatform := func(t *testing.T, repoPlatformName, keyPath string, hostPaths map[string]hostPathValue) (model_analysis.PatchedSourceTreeValue[model_core.CreatedObjectTree], error) {
 		e := NewMockSourceTreeEnvironmentForTesting(ctrl)
 		e.EXPECT().GetDirectoryCreationParametersObject(
 			eqKey(&model_analysis_pb.DirectoryCreationParameters_KeyBuilder{}),
@@ -284,7 +284,9 @@ func TestSourceTreeRepoPlatform(t *testing.T) {
 			// Each path should only be requested once, even
 			// if symbolic links form a cycle.
 			e.EXPECT().GetRepoPlatformHostPathValue(
-				eqKey((&model_analysis_pb.RepoPlatformHostPath_KeyBuilder{}).SetAbsolutePath(hostPath)),
+				eqKey((&model_analysis_pb.RepoPlatformHostPath_KeyBuilder{}).
+					SetRepoPlatformName(repoPlatformName).
+					SetAbsolutePath(hostPath)),
 			).Return(newBuilderView[model_analysis_pb.RepoPlatformHostPath_ValueView](func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) *model_analysis_pb.RepoPlatformHostPath_ValueBuilder {
 				return setTestMessages(&model_analysis_pb.RepoPlatformHostPath_ValueBuilder{}, value.rootDirectory, (*model_analysis_pb.RepoPlatformHostPath_ValueBuilder).SetRootDirectory)
 			}))
@@ -298,6 +300,10 @@ func TestSourceTreeRepoPlatform(t *testing.T) {
 			testBuilderView[model_analysis_pb.SourceTree_KeyView]((&model_analysis_pb.SourceTree_KeyBuilder{}).SetPath(keyPath)),
 			e,
 		)
+	}
+
+	compute := func(t *testing.T, keyPath string, hostPaths map[string]hostPathValue) (model_analysis.PatchedSourceTreeValue[model_core.CreatedObjectTree], error) {
+		return computeOnRepoPlatform(t, "default", keyPath, hostPaths)
 	}
 
 	requireValue := func(t *testing.T, value model_analysis.PatchedSourceTreeValue[model_core.CreatedObjectTree], err error, want []*model_filesystem_pb.DirectoryEntryBuilder) {
@@ -774,6 +780,32 @@ func TestSourceTreeRepoPlatform(t *testing.T) {
 			_, err := compute(t, keyPath, nil)
 			require.ErrorContains(t, err, "invalid path component", keyPath)
 		}
+	})
+
+	t.Run("NamedRepoPlatform", func(t *testing.T) {
+		// Paths in the fictive repo of a named repo platform
+		// should be captured from that repo platform, and be
+		// placed in that fictive repo.
+		value, err := computeOnRepoPlatform(t, "macos", "copied_from_repo_platform.macos/usr/bin/java", map[string]hostPathValue{
+			"/usr/bin/java": {
+				rootDirectory: withDirectories(newTestDirectory(emptyLeaves),
+					directoryNode("usr", withDirectories(newTestDirectory(emptyLeaves),
+						directoryNode("bin", newTestDirectory(&testLeaves{
+							Files: []*testFileNode{file("java")},
+						})),
+					)),
+				),
+			},
+		})
+		requireValue(t, value, err, withDirectories(newTestDirectory(emptyLeaves),
+			directoryNode("copied_from_repo_platform.macos", withDirectories(newTestDirectory(emptyLeaves),
+				directoryNode("usr", withDirectories(newTestDirectory(emptyLeaves),
+					directoryNode("bin", newTestDirectory(&testLeaves{
+						Files: []*testFileNode{file("java")},
+					})),
+				)),
+			)),
+		))
 	})
 
 	t.Run("NonExistent", func(t *testing.T) {

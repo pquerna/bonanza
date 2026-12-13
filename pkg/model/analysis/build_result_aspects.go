@@ -23,7 +23,7 @@ func (c *baseComputer[TReference, TMetadata]) getTopLevelAspects(
 	ctx context.Context,
 	e BuildResultEnvironment[TReference, TMetadata],
 	thread *eval.Thread,
-	analysisEncoders *Encoders[TReference],
+	analysisEncoders *Encoders[TReference, TMetadata],
 	starlarkValueEncoders *StarlarkValueEncoders[TReference],
 	rootRepo label.CanonicalRepo,
 	key model_analysis_pb.BuildResult_KeyView,
@@ -93,8 +93,7 @@ func (c *baseComputer[TReference, TMetadata]) getTopLevelAspects(
 	for aspect := range labelAttrAspects.Message.GetAspects().Values() {
 		parameters, err := encodeAspectParameters(
 			thread,
-			c.referenceFormat,
-			analysisEncoders.Encoder,
+			analysisEncoders.Writers.AspectParameters,
 			valueEncodingOptions,
 			model_core.Nested(labelAttrAspects, aspect),
 			func(publicAttr model_starlark_pb.NamedAttrView) (eval.Value, error) {

@@ -157,13 +157,13 @@ func TestTargetProviders(t *testing.T) {
 		// The values of struct fields are stored in B-trees,
 		// meaning they may not be stored inline. Merging
 		// instances of OutputGroupInfo should still work.
-		valuesObject := newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
+		valuesObject := newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[list_pb.ListView[model_starlark_pb.ValueListView]] {
 			return (&list_pb.ListBuilder[model_starlark_pb.ValueListView]{}).SetElements(protorecord.BuildAll[model_starlark_pb.ValueListView]([]*model_starlark_pb.ValueListBuilder{
 				(&model_starlark_pb.ValueListBuilder{}).
 					SetLeaf(boolValue(false).Build()),
 				(&model_starlark_pb.ValueListBuilder{}).
 					SetLeaf(boolValue(true).Build()),
-			}))
+			})).Build()
 		})
 		e := newEnvironmentWithEncoders()
 		expectIncomingEdgeTransition(e, "@@main+//:foo")

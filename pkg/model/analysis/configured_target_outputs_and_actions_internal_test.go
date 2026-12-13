@@ -27,7 +27,7 @@ func TestEncodeTargetOutputsAndActions(t *testing.T) {
 		referenceFormat:    object.SHA256V1ReferenceFormat,
 		chunkingParameters: util.Must(chunking.NewParameters(1024, 8*1024, object.SHA256V1ReferenceFormat)),
 	}
-	analysisEncoders := &Encoders[object.LocalReference]{
+	analysisEncoders := &Encoders[object.LocalReference, model_core.CreatedObjectTree]{
 		Encoder: model_encoding.NewChainedDeterministicBinaryEncoder(nil),
 	}
 	capturer := model_core.CreatedObjectCapturerFunc[model_core.CreatedObjectTree](

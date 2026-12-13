@@ -33,6 +33,16 @@ type Action[TReference any] struct {
 	Reference *model_core.Decodable[TReference]
 	Encoders  protorecord.RepeatedMessage[model_encoding_pb.BinaryEncoderView]
 	Type      protorecord.Key[messagetype_pb.TypeView]
+
+	// Grant of the build that the action belongs to, which the
+	// worker may use to obtain credentials for the action. It is
+	// sent to the worker in the encrypted request only. It is not
+	// stored, and doesn't affect which results are cached.
+	CredentialGrant []byte
+	// Names of hosts for which a command run by the worker may
+	// obtain credentials using the grant. Like the grant, these
+	// are sent to the worker in the encrypted request only.
+	CredentialHosts []string
 }
 
 // NamespacedAction is an Action whose object, and any objects it
@@ -78,7 +88,9 @@ func (c *client) RunAction(
 		SetNamespace(action.Namespace.ToBuilder().Build()).
 		SetActionReference(model_core.OptionalDecodableLocalReferenceToWeakBuilder(action.Reference).Build()).
 		SetActionType(action.Type.Built()).
-		SetActionEncoders(protorecord.NewEmbedded(action.Encoders, func(int) *int { panic("binary encoder configurations cannot contain links") }))
+		SetActionEncoders(protorecord.NewEmbedded(action.Encoders, func(int) *int { panic("binary encoder configurations cannot contain links") })).
+		SetCredentialGrant(action.CredentialGrant).
+		SetCredentialHosts(protorecord.BuildRepeatedString(action.CredentialHosts...))
 
 	var resultMessage model_executewithstorage_pb.ResultView
 	var errBase error

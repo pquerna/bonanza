@@ -1194,6 +1194,10 @@ func (AliasView) validate(r protorecord.Region, maximumDepth, linkTableSize int)
 			if err := protorecord.ValidateMessageField[PackageGroupView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.starlark.Alias", "visibility", err)
 			}
+		case 3:
+			if err := protorecord.ValidateMessageField[Select_GroupView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.starlark.Alias", "target_compatible_with", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -1215,6 +1219,11 @@ func (v AliasView) GetVisibility() PackageGroupView {
 	return PackageGroupView{Message: protorecord.GetRecordMessage(v.Message, 2)}
 }
 
+// GetTargetCompatibleWith returns the value of field target_compatible_with.
+func (v AliasView) GetTargetCompatibleWith() protorecord.RepeatedMessage[Select_GroupView] {
+	return protorecord.NewRepeatedMessageFromValidatedField[Select_GroupView](v.Message, 3)
+}
+
 // AppendLinkSlots appends the locations of the indices of all links
 // contained in the message.
 func (v AliasView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
@@ -1231,12 +1240,14 @@ func (v AliasView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v AliasView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0xc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x1c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return Select_GroupView{Message: element}.HasUnknownFields()
 		case 2:
 			return PackageGroupView{Message: element}.HasUnknownFields()
+		case 3:
+			return Select_GroupView{Message: element}.HasUnknownFields()
 		}
 		return false
 	})

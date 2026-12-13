@@ -65,19 +65,23 @@ func TestGetRelativeSymlinkTarget(t *testing.T) {
 	// Symbolic links pointing to the repo platform, where
 	// resolution starts in copied_from_repo_platform.
 	for _, testCase := range []struct {
+		repoPlatformName string
 		symlinkDirectory string
 		target           string
 		newTarget        string
 	}{
-		{".", "/usr/lib/libfoo.so", "external/copied_from_repo_platform/usr/lib/libfoo.so"},
-		{"external/myrepo+/lib", "/usr/lib/libfoo.so", "../../copied_from_repo_platform/usr/lib/libfoo.so"},
-		{"external/myrepo+/lib", "/usr/lib/../bin/java", "../../copied_from_repo_platform/usr/lib/../bin/java"},
-		{"external/myrepo+/lib", "/etc/foo/", "../../copied_from_repo_platform/etc/foo/"},
+		{"default", ".", "/usr/lib/libfoo.so", "external/copied_from_repo_platform/usr/lib/libfoo.so"},
+		{"default", "external/myrepo+/lib", "/usr/lib/libfoo.so", "../../copied_from_repo_platform/usr/lib/libfoo.so"},
+		{"default", "external/myrepo+/lib", "/usr/lib/../bin/java", "../../copied_from_repo_platform/usr/lib/../bin/java"},
+		{"default", "external/myrepo+/lib", "/etc/foo/", "../../copied_from_repo_platform/etc/foo/"},
+		// Files of other repo platforms are placed in a
+		// directory of their own.
+		{"macos", "external/myrepo+/lib", "/usr/lib/libfoo.dylib", "../../copied_from_repo_platform.macos/usr/lib/libfoo.dylib"},
 	} {
 		symlinkDirectory, err := parseForwardPath(testCase.symlinkDirectory, path.NewRelativeScopeWalker)
 		require.NoError(t, err, testCase)
 		newTarget, err := getRelativeSymlinkTarget(
-			copiedFromRepoPlatformDirectoryPath,
+			getCopiedFromRepoPlatformDirectoryPath(testCase.repoPlatformName),
 			path.NewForceRelativeParser(path.UNIXFormat.NewParser(testCase.target)),
 			symlinkDirectory,
 		)

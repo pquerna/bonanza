@@ -1,0 +1,18 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "metrics",
+    srcs = [
+        "downloader.go",
+        "uploader.go",
+    ],
+    importpath = "bonanza.build/pkg/storage/object/metrics",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/storage/object",
+        "@com_github_buildbarn_bb_storage//pkg/clock",
+        "@com_github_buildbarn_bb_storage//pkg/util",
+        "@com_github_prometheus_client_golang//prometheus",
+        "@org_golang_google_grpc//status",
+    ],
+)

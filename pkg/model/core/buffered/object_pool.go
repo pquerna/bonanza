@@ -19,6 +19,7 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/eviction"
 	"github.com/buildbarn/bb-storage/pkg/program"
 	"github.com/buildbarn/bb-storage/pkg/util"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -64,6 +65,10 @@ const (
 type objectState struct {
 	contents *object.Contents
 	state    objectStateType
+
+	// Counters for the kind and height of the object. Only used
+	// for metrics.
+	metrics *objectMetrics
 
 	// Closed when the server reports that the object and all of
 	// its children have been written to storage. If writing fails,
@@ -201,6 +206,76 @@ type ObjectPool struct {
 	pendingProvides         []pendingProvide
 }
 
+var (
+	objectPoolPrometheusMetrics sync.Once
+
+	objectPoolObjectsCaptured = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "bonanza",
+			Subsystem: "buffered_object_pool",
+			Name:      "objects_captured_total",
+			Help:      "Number of objects added to the object pool, by kind and height.",
+		},
+		[]string{"kind", "height"},
+	)
+	objectPoolObjectsProvided = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "bonanza",
+			Subsystem: "buffered_object_pool",
+			Name:      "objects_provided_total",
+			Help:      "Number of objects whose contents were requested by storage, meaning they were not present yet, by kind and height.",
+		},
+		[]string{"kind", "height"},
+	)
+	objectPoolObjectsProvidedBytes = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "bonanza",
+			Subsystem: "buffered_object_pool",
+			Name:      "objects_provided_bytes_total",
+			Help:      "Combined size of objects whose contents were requested by storage, by kind and height.",
+		},
+		[]string{"kind", "height"},
+	)
+)
+
+// objectHeightLabels are the labels used to report the height of
+// objects in metrics. They are coarse, so that leaves can be
+// distinguished from parents without creating a label for every
+// height.
+var objectHeightLabels = [...]string{"0", "1", "2", "3+"}
+
+// objectMetrics holds the counters for objects of a given kind and
+// height. They are resolved once per kind and height, so that updating
+// them doesn't require constructing label values.
+type objectMetrics struct {
+	captured      prometheus.Counter
+	provided      prometheus.Counter
+	providedBytes prometheus.Counter
+}
+
+// objectMetricsByKind maps each ObjectKind to the counters for each of
+// the heights in objectHeightLabels.
+var objectMetricsByKind sync.Map
+
+// getObjectMetrics returns the counters for objects of a given kind and
+// height.
+func getObjectMetrics(kind model_core.ObjectKind, contents *object.Contents) *objectMetrics {
+	byHeight, ok := objectMetricsByKind.Load(kind)
+	if !ok {
+		var newByHeight [len(objectHeightLabels)]objectMetrics
+		kindLabel := kind.String()
+		for i, heightLabel := range objectHeightLabels {
+			newByHeight[i] = objectMetrics{
+				captured:      objectPoolObjectsCaptured.WithLabelValues(kindLabel, heightLabel),
+				provided:      objectPoolObjectsProvided.WithLabelValues(kindLabel, heightLabel),
+				providedBytes: objectPoolObjectsProvidedBytes.WithLabelValues(kindLabel, heightLabel),
+			}
+		}
+		byHeight, _ = objectMetricsByKind.LoadOrStore(kind, &newByHeight)
+	}
+	return &byHeight.(*[len(objectHeightLabels)]objectMetrics)[min(contents.GetHeight(), len(objectHeightLabels)-1)]
+}
+
 // NewObjectPool creates an ObjectPool that is empty. The provided limit
 // controls the maximum number of objects and their combined size that
 // may be stored in the pool. Calls to CaptureCreatedObject() block if
@@ -212,6 +287,11 @@ type ObjectPool struct {
 // they are captured or read, as both operations may be satisfied
 // without issuing any RPCs if the object is still present in the pool.
 func NewObjectPool(limit object.Limit, evictionSet eviction.Set[object.LocalReference]) *ObjectPool {
+	objectPoolPrometheusMetrics.Do(func() {
+		prometheus.MustRegister(objectPoolObjectsCaptured)
+		prometheus.MustRegister(objectPoolObjectsProvided)
+		prometheus.MustRegister(objectPoolObjectsProvidedBytes)
+	})
 	return &ObjectPool{
 		maximumLimit:   limit,
 		remainingLimit: limit,
@@ -374,6 +454,8 @@ func (op *ObjectPool) provideObjectContentsLocked(p pendingProvide) (*dag_pb.Upl
 			}.Build(),
 		}.Build(), nil
 	}
+	os.metrics.provided.Inc()
+	os.metrics.providedBytes.Add(float64(len(contents.GetFullData())))
 	return dag_pb.UploadDagsRequest_builder{
 		ProvideObjectContents: dag_pb.UploadDagsRequest_ProvideObjectContents_builder{
 			LowestReferenceIndex: p.lowestReferenceIndex,
@@ -771,9 +853,11 @@ func (om *objectManager) CaptureCreatedObject(ctx context.Context, createdObject
 
 	os := &objectState{
 		contents:  contents,
+		metrics:   getObjectMetrics(createdObject.Kind, contents),
 		done:      make(chan struct{}),
 		heapIndex: -1,
 	}
+	os.metrics.captured.Inc()
 	op.objects[reference] = os
 	if _, ok := op.referencesByReference[reference]; ok {
 		// The object is already part of a DAG that is being

@@ -628,11 +628,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTargetActionCommandValue(ct
 	if err != nil {
 		return PatchedTargetActionCommandValue[TMetadata]{}, err
 	}
-	createdCommand, err := model_core.MarshalAndEncodeDeterministic(
-		command,
-		referenceFormat,
-		actionEncoders.Encoder,
-	)
+	createdCommand, err := actionEncoders.Writers.CommandCommand.EncodeObject(model_core.BuildPatched(command))
 
 	return model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_analysis_pb.TargetActionCommand_ValueBuilder, error) {
 		capturedCommand, err := createdCommand.Value.Capture(ctx, e)

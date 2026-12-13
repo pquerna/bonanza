@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"sort"
@@ -40,6 +41,8 @@ type baseComputerFactory[TReference object.BasicReference, TMetadata model_core.
 	buildFileBuiltins    map[string]eval.Value
 	objectStoreSemaphore *semaphore.Weighted
 	binaryEncoderFactory model_encoding.BinaryEncoderFactory
+
+	credentialAuthorizationPublicKeys []ed25519.PublicKey
 }
 
 // NewBaseComputerFactory creates a factory that can be provided
@@ -52,6 +55,7 @@ func NewBaseComputerFactory[TReference object.BasicReference, TMetadata model_co
 	buildFileBuiltins map[string]eval.Value,
 	objectStoreSemaphore *semaphore.Weighted,
 	binaryEncoderFactory model_encoding.BinaryEncoderFactory,
+	credentialAuthorizationPublicKeys []ed25519.PublicKey,
 ) evaluation.ComputerFactory[TReference, TMetadata] {
 	return &baseComputerFactory[TReference, TMetadata]{
 		filePool:             filePool,
@@ -60,27 +64,33 @@ func NewBaseComputerFactory[TReference object.BasicReference, TMetadata model_co
 		buildFileBuiltins:    buildFileBuiltins,
 		objectStoreSemaphore: objectStoreSemaphore,
 		binaryEncoderFactory: binaryEncoderFactory,
+
+		credentialAuthorizationPublicKeys: credentialAuthorizationPublicKeys,
 	}
 }
 
-func (cf *baseComputerFactory[TReference, TMetadata]) NewComputer(namespace object.Namespace, parsedObjectPoolIngester *model_parser.ParsedObjectPoolIngester[TReference], objectExporter model_core.ObjectExporter[TReference, object.LocalReference], chunkingParameters chunking.Parameters) evaluation.Computer[TReference, TMetadata] {
+func (cf *baseComputerFactory[TReference, TMetadata]) NewComputer(namespace object.Namespace, parsedObjectPoolIngester *model_parser.ParsedObjectPoolIngester[TReference], objectExporter model_core.ObjectExporter[TReference, object.LocalReference], chunkingParameters chunking.Parameters, credentialGrant []byte, actionCache model_executewithstorage.ActionCache[TReference]) evaluation.Computer[TReference, TMetadata] {
+	executionClient := model_executewithstorage.NewObjectExportingClient(
+		model_executewithstorage.NewNamespaceAddingClient(
+			cf.executionClient,
+			namespace,
+		),
+		objectExporter,
+	)
 	return NewTypedComputer(
 		NewBaseComputer[TReference, TMetadata](
 			parsedObjectPoolIngester,
 			namespace.ReferenceFormat,
 			chunkingParameters,
 			cf.filePool,
-			model_executewithstorage.NewObjectExportingClient(
-				model_executewithstorage.NewNamespaceAddingClient(
-					cf.executionClient,
-					namespace,
-				),
-				objectExporter,
-			),
+			executionClient,
+			actionCache,
 			cf.bzlFileBuiltins,
 			cf.buildFileBuiltins,
 			cf.objectStoreSemaphore,
 			cf.binaryEncoderFactory,
+			credentialGrant,
+			cf.credentialAuthorizationPublicKeys,
 		),
 	)
 }
@@ -91,25 +101,47 @@ type baseComputer[TReference object.BasicReference, TMetadata model_core.Referen
 	chunkingParameters       chunking.Parameters
 	filePool                 pool.FilePool
 	executionClient          remoteexecution.Client[*model_executewithstorage.Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]]
+	actionCache              model_executewithstorage.ActionCache[TReference]
 	bzlFileBuiltins          map[string]eval.Value
 	buildFileBuiltins        map[string]eval.Value
 	discardingObjectCapturer model_core.ObjectCapturer[TReference, model_core.NoopReferenceMetadata]
 	objectStoreSemaphore     *semaphore.Weighted
 	binaryEncoderFactory     model_encoding.BinaryEncoderFactory
+
+	// Grant of the build, which is attached to fetch actions, so
+	// that the fetcher can obtain credentials for the hosts it
+	// accesses. It is not part of any key or value.
+	credentialGrant []byte
+
+	// Public keys of credential services whose statements of which
+	// hosts a build may obtain credentials for are trusted.
+	credentialAuthorizationPublicKeys []ed25519.PublicKey
 }
 
 // NewBaseComputer constructs a computer that is capable of performing
 // builds of Bazel projects.
+//
+// If actionCache is not nil, it is used to obtain the results of
+// actions that were executed previously. This allows changes to
+// parameters that only affect the shape of the evaluation graph (e.g.,
+// the hoisting limit or chunking parameters) to require reanalysis, but
+// not the execution of actions. The results of all commands are
+// cached. The results of fetches are only cached if they succeeded and
+// an integrity was provided, as the results of other fetches depend on
+// external state.
 func NewBaseComputer[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
 	parsedObjectPoolIngester *model_parser.ParsedObjectPoolIngester[TReference],
 	referenceFormat object.ReferenceFormat,
 	chunkingParameters chunking.Parameters,
 	filePool pool.FilePool,
 	executionClient remoteexecution.Client[*model_executewithstorage.Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]],
+	actionCache model_executewithstorage.ActionCache[TReference],
 	bzlFileBuiltins map[string]eval.Value,
 	buildFileBuiltins map[string]eval.Value,
 	objectStoreSemaphore *semaphore.Weighted,
 	binaryEncoderFactory model_encoding.BinaryEncoderFactory,
+	credentialGrant []byte,
+	credentialAuthorizationPublicKeys []ed25519.PublicKey,
 ) Computer[TReference, TMetadata] {
 	return &baseComputer[TReference, TMetadata]{
 		parsedObjectPoolIngester: parsedObjectPoolIngester,
@@ -117,11 +149,15 @@ func NewBaseComputer[TReference object.BasicReference, TMetadata model_core.Refe
 		chunkingParameters:       chunkingParameters,
 		filePool:                 filePool,
 		executionClient:          executionClient,
+		actionCache:              actionCache,
 		bzlFileBuiltins:          bzlFileBuiltins,
 		buildFileBuiltins:        buildFileBuiltins,
 		discardingObjectCapturer: model_core.NewDiscardingObjectCapturer[TReference](),
 		objectStoreSemaphore:     objectStoreSemaphore,
 		binaryEncoderFactory:     binaryEncoderFactory,
+		credentialGrant:          credentialGrant,
+
+		credentialAuthorizationPublicKeys: credentialAuthorizationPublicKeys,
 	}
 }
 
@@ -159,7 +195,7 @@ type valueEncodingOptionsFactory[TReference object.BasicReference, TMetadata mod
 
 // btreeOptions returns the options that are needed to construct B-trees
 // that are stored in analysis objects.
-func (c *baseComputer[TReference, TMetadata]) btreeOptions(capturer model_core.CreatedObjectCapturer[TMetadata], analysisEncoders *Encoders[TReference]) btree.Options[TMetadata] {
+func (c *baseComputer[TReference, TMetadata]) btreeOptions(capturer model_core.CreatedObjectCapturer[TMetadata], analysisEncoders *Encoders[TReference, TMetadata]) btree.Options[TMetadata] {
 	return btree.Options[TMetadata]{
 		Capturer:           capturer,
 		Encoder:            analysisEncoders.Encoder,
@@ -174,7 +210,12 @@ func (c *baseComputer[TReference, TMetadata]) newValueEncodingOptionsFactory(e v
 	// using the same parameters as files, so that they can share
 	// data with files.
 	fileCreationParameters, ok := e.GetFileCreationParametersObject(&model_analysis_pb.FileCreationParameters_KeyBuilder{})
-	if !ok {
+	if !ok || starlarkValueEncoders == nil {
+		// Callers obtain the Starlark value encoders before
+		// calling this function, and pass nil if they are not
+		// available yet. They may become available
+		// independently of the file creation parameters, e.g.
+		// when evaluation is fanned out across builders.
 		return nil, evaluation.ErrMissingDependency
 	}
 	return &valueEncodingOptionsFactory[TReference, TMetadata]{

@@ -118,4 +118,24 @@ message ApplicationConfiguration {
   //
   // Recommended value: '60s'
   google.protobuf.Duration watermark_lookahead = 8;
+
+  // The maximum number of operations of a single UploadObjects() stream
+  // that are processed concurrently. Further operations are only
+  // received once others have completed and their results have been
+  // sent, causing gRPC's flow control to apply backpressure to the
+  // client.
+  //
+  // Recommended value: 100
+  uint32 maximum_concurrent_uploads_per_stream = 9;
+
+  // If nonzero, maintain a Bloom filter of the keys of all tags stored
+  // in the tags map, of this size in bytes, and expose it through the
+  // GetKeyFilter() method of the Resolver service. Storage frontends
+  // can use it to answer lookups of tags that are certainly absent
+  // without contacting this shard. The filter is populated by scanning
+  // the tags map at startup.
+  //
+  // About 10 bits per entry of the tags map yield a false positive
+  // rate of about 1%.
+  uint64 tag_key_filter_size_bytes = 10;
 }

@@ -15,6 +15,7 @@ import (
 	object_local "bonanza.build/pkg/storage/object/local"
 	object_namespacemapping "bonanza.build/pkg/storage/object/namespacemapping"
 	"bonanza.build/pkg/storage/tag"
+	tag_keyfilter "bonanza.build/pkg/storage/tag/keyfilter"
 	tag_leasemarshaling "bonanza.build/pkg/storage/tag/leasemarshaling"
 	tag_local "bonanza.build/pkg/storage/tag/local"
 
@@ -66,6 +67,12 @@ func main() {
 		if err := watermarkLookahead.CheckValid(); err != nil {
 			return util.StatusWrap(err, "Invalid watermark lookahead")
 		}
+
+		maximumConcurrentUploadsPerStream := int(configuration.GetMaximumConcurrentUploadsPerStream())
+		if maximumConcurrentUploadsPerStream == 0 {
+			return status.Error(codes.InvalidArgument, "Maximum number of concurrent uploads per stream must be positive")
+		}
+
 		var localObjectStore object_local.Store
 		var clusterWatermark *object.Watermark
 		getWatermark := func() time.Time {
@@ -114,10 +121,24 @@ func main() {
 
 		// Create storage for tags. Tags can be used to assign
 		// arbitrary identifiers to objects.
+		tagRecordArrayFactory := tag_local.NewTagRecordArrayFactory(
+			/* verifySignaturesOnRead = */ tag.GetPrototypeVerificationMode().VerifySignaturesOnShardRead(),
+		)
+		var getTagKeyFilter func() *tag_pb.KeyFilter
+		if sizeBytes := configuration.GetTagKeyFilterSizeBytes(); sizeBytes > 0 {
+			tagKeyFilter := tag_keyfilter.New(int(sizeBytes))
+			tagRecordArrayFactory = tag_local.NewFilteringTagRecordArrayFactory(tagRecordArrayFactory, tagKeyFilter)
+			getTagKeyFilter = func() *tag_pb.KeyFilter {
+				return tag_pb.KeyFilter_builder{
+					Bits:      tagKeyFilter.Bytes(),
+					HashCount: tag_keyfilter.HashCount,
+				}.Build()
+			}
+		}
 		tagsMap, syncTagsMap, err := lossymap.NewHashMapFromConfiguration(
 			configuration.GetTagsMap(),
 			"TagsMap",
-			tag_local.TagRecordArrayFactory,
+			tagRecordArrayFactory,
 			/* recordKeyHasher = */ func(k *lossymap.RecordKey[tag.Key]) uint64 {
 				h := uint64(14695981039346656037)
 				for _, c := range k.Key.SignaturePublicKey {
@@ -229,6 +250,7 @@ func main() {
 						/* getWatermark = */ func() (time.Time, time.Time) {
 							return localObjectStore.GetWatermark(), clock.SystemClock.Now()
 						},
+						maximumConcurrentUploadsPerStream,
 					),
 				)
 				tag_pb.RegisterResolverServer(
@@ -236,6 +258,7 @@ func main() {
 					tag.NewResolverServer(
 						tagStore,
 						clusterWatermark,
+						getTagKeyFilter,
 					),
 				)
 				tag_pb.RegisterUpdaterServer(

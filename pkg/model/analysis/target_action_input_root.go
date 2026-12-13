@@ -11,8 +11,11 @@ import (
 	"bonanza.build/pkg/model/core/spill"
 	"bonanza.build/pkg/model/evaluation"
 	model_filesystem "bonanza.build/pkg/model/filesystem"
+	model_parser "bonanza.build/pkg/model/parser"
 	model_starlark "bonanza.build/pkg/model/starlark"
+	list_pb "bonanza.build/pkg/proto/encoding/protorecord/list"
 	model_analysis_pb "bonanza.build/pkg/proto/model/analysis"
+	model_filesystem_pb "bonanza.build/pkg/proto/model/filesystem"
 	"bonanza.build/pkg/storage/object"
 
 	"github.com/buildbarn/bb-storage/pkg/filesystem/path"
@@ -105,7 +108,7 @@ func (*baseComputer[TReference, TMetadata]) ComputeTargetActionInputRootValue(ct
 	}
 	var errIter error
 	for tool := range btree.AllLeaves(ctx, analysisReaders.FilesToRunProviderList, tools, &errIter) {
-		if _, err := addFilesToRunToMergedDirectory(ctx, e, analysisReaders, directoryReaders, tool, &rootDirectory); err != nil {
+		if _, err := addFilesToRunToMergedDirectory(ctx, e, analysisReaders, directoryReaders.DirectoryEntries, tool, &rootDirectory); err != nil {
 			if !errors.Is(err, evaluation.ErrMissingDependency) {
 				return PatchedTargetActionInputRootValue[TMetadata]{}, err
 			}
@@ -149,7 +152,7 @@ func addFilesToRunToMergedDirectory[TReference object.BasicReference, TMetadata 
 	ctx context.Context,
 	e addFilesToMergedDirectoryEnvironment[TReference, TMetadata],
 	analysisReaders *Readers[TReference],
-	directoryReaders *DirectoryReaders[TReference],
+	directoryEntriesReader model_parser.MessageObjectReader[TReference, list_pb.ListView[model_filesystem_pb.DirectoryEntryView]],
 	tool model_core.Message[model_analysis_pb.FilesToRunProviderView, TReference],
 	rootDirectory *model_filesystem.MergedDirectory[TReference],
 ) (string, error) {
@@ -161,7 +164,7 @@ func addFilesToRunToMergedDirectory[TReference object.BasicReference, TMetadata 
 	if err := addFileToMergedDirectory(
 		ctx,
 		e,
-		directoryReaders.DirectoryEntries,
+		directoryEntriesReader,
 		executable,
 		rootDirectory,
 		model_analysis_pb.DirectoryLayout_INPUT_ROOT,
@@ -195,7 +198,7 @@ func addFilesToRunToMergedDirectory[TReference object.BasicReference, TMetadata 
 	if err := addFileToMergedDirectory(
 		ctx,
 		e,
-		directoryReaders.DirectoryEntries,
+		directoryEntriesReader,
 		executable,
 		runfilesDirectory,
 		model_analysis_pb.DirectoryLayout_RUNFILES,
@@ -212,7 +215,7 @@ func addFilesToRunToMergedDirectory[TReference object.BasicReference, TMetadata 
 	if err := addFilesToMergedDirectory(
 		ctx,
 		e,
-		directoryReaders.DirectoryEntries,
+		directoryEntriesReader,
 		runfilesFiles,
 		runfilesDirectory,
 		model_analysis_pb.DirectoryLayout_RUNFILES,

@@ -710,21 +710,15 @@ func (cd *CreatedDirectory[TDirectory]) CaptureDirectoryReference(
 		cd.Discard()
 		return model_core.NewSimplePatchedMessage[TDirectory](cd.ToDirectoryReference(nil)), nil
 	}
-	createdObject, err := model_core.MarshalAndEncodeDeterministic(
-		cd.MoveContents(),
+	metadataEntry, err := model_core.NewMessageObjectWriter[TDirectory, list_pb.ListView[model_filesystem_pb.DirectoryEntryView]](
 		parameters.referenceFormat,
 		parameters.GetEncoder(),
-	)
+	).WriteObject(ctx, capturer, model_core.BuildPatched(cd.MoveContents()))
 	if err != nil {
 		return model_core.PatchedMessage[*model_filesystem_pb.DirectoryReferenceBuilder, TDirectory]{}, err
 	}
-	return model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TDirectory]) (*model_filesystem_pb.DirectoryReferenceBuilder, error) {
-		capturedObject, err := createdObject.Value.Capture(ctx, capturer)
-		if err != nil {
-			return nil, err
-		}
-		return cd.ToDirectoryReference(patcher.AddDecodableReference(model_core.CopyDecodable(createdObject, capturedObject))), nil
-	})
+	patcher := model_core.NewReferencePatcher[TDirectory]()
+	return model_core.NewPatchedMessage(cd.ToDirectoryReference(patcher.AddDecodableReference(metadataEntry)), patcher), nil
 }
 
 // CreateDirectoryMerkleTree creates a Merkle tree that corresponds to

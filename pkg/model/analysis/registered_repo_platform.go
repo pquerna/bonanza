@@ -2,33 +2,45 @@ package analysis
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"sort"
+	"strings"
 
-	model_command "bonanza.build/pkg/model/command"
 	model_core "bonanza.build/pkg/model/core"
-	"bonanza.build/pkg/model/core/btree"
 	"bonanza.build/pkg/model/evaluation"
-	model_parser "bonanza.build/pkg/model/parser"
-	list_pb "bonanza.build/pkg/proto/encoding/protorecord/list"
 	model_analysis_pb "bonanza.build/pkg/proto/model/analysis"
-	model_command_pb "bonanza.build/pkg/proto/model/command"
 )
 
 func (baseComputer[TReference, TMetadata]) ComputeRegisteredRepoPlatformValue(ctx context.Context, key model_analysis_pb.RegisteredRepoPlatform_KeyView, e RegisteredRepoPlatformEnvironment[TReference, TMetadata]) (PatchedRegisteredRepoPlatformValue[TMetadata], error) {
+	name := key.GetName()
+	if name == noneRepoPlatformName {
+		// Built-in repo platform that has no workers and no
+		// properties. As it doesn't depend on the build
+		// specification, module extensions and repository rules
+		// evaluated on it yield the same results in all builds.
+		return model_core.NewSimplePatchedMessage[TMetadata](
+			(&model_analysis_pb.RegisteredRepoPlatform_ValueBuilder{}).SetRepoPlatform(
+				(&model_analysis_pb.RepoPlatformBuilder{}).SetName(noneRepoPlatformName).Build(),
+			),
+		), nil
+	}
+
 	buildSpecification := e.GetBuildSpecificationValue(&model_analysis_pb.BuildSpecification_KeyBuilder{})
 	if !buildSpecification.IsSet() {
 		return PatchedRegisteredRepoPlatformValue[TMetadata]{}, evaluation.ErrMissingDependency
 	}
 
-	// The repo platform is provided by the client through the
-	// --repo_platform_* command line flags. Without it, we cannot
-	// execute any commands as part of module extensions and
-	// repository rules.
-	repoPlatform := buildSpecification.Message.GetRepoPlatform()
-	if !repoPlatform.IsSet() {
-		return PatchedRegisteredRepoPlatformValue[TMetadata]{}, errors.New("no repo platform specified, meaning module extensions and repository rules cannot be evaluated")
+	// Repo platforms are provided by the client through the
+	// --repo_platform* command line flags, sorted by name.
+	repoPlatforms := buildSpecification.Message.GetRepoPlatforms()
+	index, ok := sort.Find(
+		repoPlatforms.Len(),
+		func(i int) int { return strings.Compare(name, repoPlatforms.At(i).GetName()) },
+	)
+	if !ok {
+		return PatchedRegisteredRepoPlatformValue[TMetadata]{}, fmt.Errorf("repo platform %#v is not provided by the build specification", name)
 	}
+	repoPlatform := repoPlatforms.At(index)
 
 	patcher := model_core.NewReferencePatcher[TMetadata]()
 	return model_core.NewPatchedMessage(
@@ -39,30 +51,31 @@ func (baseComputer[TReference, TMetadata]) ComputeRegisteredRepoPlatformValue(ct
 	), nil
 }
 
-// getRepoEnvironmentVariables returns the environment variables of
-// module extensions and repository rules contained in the repo
-// platform as a map. String templates contained in their values are
-// expanded, using the stable input root path of the repo platform as
-// the absolute path of the input root. This path is only obtained if
-// any of the values actually reference it.
-func getRepoEnvironmentVariables[TReference any](
-	ctx context.Context,
-	reader model_parser.MessageObjectReader[TReference, list_pb.ListView[model_command_pb.EnvironmentVariableListView]],
-	repoPlatform model_core.Message[model_analysis_pb.RegisteredRepoPlatform_ValueView, TReference],
-	getInputRootAbsolutePath func() (string, error),
-) (map[string]string, error) {
-	environment := map[string]string{}
-	var errIter error
-	for environmentVariable := range btree.AllLeaves(ctx, reader, model_core.Nested(repoPlatform, repoPlatform.Message.GetRepoPlatform().GetEnvironmentVariables()), &errIter) {
-		name := environmentVariable.Message.GetName()
-		value, err := model_command.ExpandStringTemplate(environmentVariable.Message.GetValue(), getInputRootAbsolutePath)
-		if err != nil {
-			return nil, fmt.Errorf("environment variable %#v: %w", name, err)
-		}
-		environment[name] = value
+const (
+	// defaultRepoPlatformName is the name of the repo platform
+	// that the --repo_platform* flags that don't name a repo
+	// platform apply to. Files captured from it are placed in
+	// copied_from_repo_platform.
+	defaultRepoPlatformName = "default"
+	// noneRepoPlatformName is the name of the built-in repo
+	// platform that has no workers and no properties.
+	//
+	// Unlike Bazel, in which module extensions and repository rules
+	// always observe the host on which Bazel runs, this allows them
+	// to be evaluated without depending on any host.
+	noneRepoPlatformName = "none"
+)
+
+// getRepoPlatformExecPKIXPublicKey returns the public key of the
+// workers of a repo platform, which is needed to run commands on it.
+func getRepoPlatformExecPKIXPublicKey(repoPlatform model_analysis_pb.RepoPlatformView) ([]byte, error) {
+	execPKIXPublicKey := repoPlatform.GetExecPkixPublicKey()
+	if len(execPKIXPublicKey) == 0 {
+		return nil, fmt.Errorf("repo platform %#v has no workers, meaning commands cannot be run on it", repoPlatform.GetName())
 	}
-	if errIter != nil {
-		return nil, errIter
-	}
-	return environment, nil
+	return execPKIXPublicKey, nil
 }
+
+// RegisteredRepoPlatformEnvironmentForTesting is used to generate
+// mocks for testing ComputeRegisteredRepoPlatformValue().
+type RegisteredRepoPlatformEnvironmentForTesting RegisteredRepoPlatformEnvironment[model_core.CreatedObjectTree, model_core.CreatedObjectTree]

@@ -63,6 +63,9 @@ func (c *objectExportingClient[TInternal, TExternal]) RunAction(
 			Reference: externalActionReference,
 			Encoders:  action.Encoders,
 			Type:      action.Type,
+
+			CredentialGrant: action.CredentialGrant,
+			CredentialHosts: action.CredentialHosts,
 		},
 		actionAdditionalData,
 		&baseResultReference,

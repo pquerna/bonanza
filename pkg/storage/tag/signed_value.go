@@ -113,6 +113,29 @@ func NewSignedValueFromProto(m *tag_pb.SignedValue, referenceFormat object.Refer
 	return key.VerifySignature(value, (*[ed25519.SignatureSize]byte)(signature))
 }
 
+// NewSignedValueFromProtoWithoutVerification creates a signed value
+// from a Protobuf message, without validating the value's signature.
+// This may only be used in places where the sender of the message is
+// trusted to have validated the signature, or where the receiver of
+// the resulting value is known to validate it once more.
+func NewSignedValueFromProtoWithoutVerification(m *tag_pb.SignedValue, referenceFormat object.ReferenceFormat) (SignedValue, error) {
+	if m == nil {
+		return SignedValue{}, status.Error(codes.InvalidArgument, "No signed value provided")
+	}
+	value, err := NewValueFromProto(m.GetValue(), referenceFormat)
+	if err != nil {
+		return SignedValue{}, err
+	}
+	signature := m.GetSignature()
+	if len(signature) != ed25519.SignatureSize {
+		return SignedValue{}, status.Errorf(codes.InvalidArgument, "Signature is %d bytes in size, while %d bytes were expected", len(signature), ed25519.SignatureSize)
+	}
+	return SignedValue{
+		Value:     value,
+		Signature: *(*[ed25519.SignatureSize]byte)(signature),
+	}, nil
+}
+
 // Equal returns whether two signed tag values are equal, namely if they
 // refer to the same object, were created at the same time, and have the
 // same signature.

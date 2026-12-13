@@ -18,7 +18,6 @@ go_library(
     deps = [
         "//pkg/encoding/protorecord",
         "//pkg/model/core",
-        "//pkg/model/encoding",
         "//pkg/model/parser",
         "//pkg/proto/encoding/protorecord/messagetype",
         "//pkg/proto/model/initialsizeclass",

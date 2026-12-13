@@ -392,16 +392,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeModuleExtensionReposValue(c
 		moduleContext, err := c.newModuleOrRepositoryContext(ctx, e, []path.Component{
 			path.MustNewComponent("modextwd"),
 			path.MustNewComponent(moduleExtension.String()),
-		})
+		}, "module extension", moduleExtensionIdentifier.String())
 		if err != nil {
 			return PatchedModuleExtensionReposValue[TMetadata]{}, err
 		}
 		defer moduleContext.release()
 
-		repositoryOS, err := moduleContext.newRepositoryOS(thread)
-		if err != nil {
-			return PatchedModuleExtensionReposValue[TMetadata]{}, err
-		}
 		moduleCtx := model_starlark.NewStructFromDict[TReference, TMetadata](nil, map[string]any{
 			// Fields shared with repository_ctx.
 			"download":                           eval.NewBuiltin("module_ctx.download", moduleContext.doDownload),
@@ -410,7 +406,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeModuleExtensionReposValue(c
 			"extract":                            eval.NewBuiltin("module_ctx.extract", moduleContext.doExtract),
 			"file":                               eval.NewBuiltin("module_ctx.file", moduleContext.doFile),
 			"getenv":                             eval.NewBuiltin("module_ctx.getenv", moduleContext.doGetenv),
-			"os":                                 repositoryOS,
+			"os":                                 &repositoryOS[TReference, TMetadata]{moduleOrRepositoryContext: moduleContext},
 			"path":                               eval.NewBuiltin("module_ctx.path", moduleContext.doPath),
 			"read":                               eval.NewBuiltin("module_ctx.read", moduleContext.doRead),
 			"report_progress":                    eval.NewBuiltin("module_ctx.report_progress", moduleContext.doReportProgress),

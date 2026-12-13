@@ -10,7 +10,9 @@ pr_library(
         "//pkg/proto/encoding/protorecord/messagetype:messagetype_proto",
         "//pkg/proto/model/core:core_pr",
         "//pkg/proto/model/encoding:encoding_proto",
+        "//pkg/proto/model/tag:tag_proto",
         "//pkg/proto/storage/object:object_proto",
+        "@protobuf//:duration_proto",
     ],
 )
 
@@ -23,6 +25,7 @@ go_pr_library(
         "//pkg/proto/encoding/protorecord/messagetype",
         "//pkg/proto/model/core",
         "//pkg/proto/model/encoding",
+        "//pkg/proto/model/tag",
         "//pkg/proto/storage/object",
     ],
 )

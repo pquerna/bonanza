@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	model_core "bonanza.build/pkg/model/core"
-	model_encoding "bonanza.build/pkg/model/encoding"
 	model_starlark "bonanza.build/pkg/model/starlark"
 	model_analysis_pb "bonanza.build/pkg/proto/model/analysis"
 	model_starlark_pb "bonanza.build/pkg/proto/model/starlark"
@@ -23,8 +22,7 @@ import (
 // aspect's attrs are omitted. If no values remain, nil is returned.
 func encodeAspectParameters[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
 	thread *eval.Thread,
-	referenceFormat object.ReferenceFormat,
-	analysisEncoder model_encoding.DeterministicBinaryEncoder,
+	writer model_core.MessageObjectWriter[TMetadata, model_starlark_pb.Struct_FieldsView],
 	valueEncodingOptions *model_starlark.ValueEncodingOptions[TReference, TMetadata],
 	aspect model_core.Message[model_analysis_pb.LabelAttrAspects_Value_AspectView, TReference],
 	getValue func(publicAttr model_starlark_pb.NamedAttrView) (eval.Value, error),
@@ -96,11 +94,7 @@ func encodeAspectParameters[TReference object.BasicReference, TMetadata model_co
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode parameters of aspect %#v: %w", aspectIdentifier, err)
 	}
-	createdObject, err := model_core.MarshalAndEncodeDeterministic(
-		fields,
-		referenceFormat,
-		analysisEncoder,
-	)
+	createdObject, err := writer.EncodeObject(model_core.BuildPatched(fields))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create parameters of aspect %#v: %w", aspectIdentifier, err)
 	}

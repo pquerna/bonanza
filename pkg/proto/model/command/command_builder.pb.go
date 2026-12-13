@@ -1319,6 +1319,7 @@ type ResultBuilder struct {
 	f4    protorecord.Built[protorecord.RepeatedMessage[wellknown.AnyView]]
 	f5    protorecord.Built[protorecord.RepeatedMessage[WorkerIdPropertyView]]
 	f6    protorecord.Built[protorecord.RepeatedMessage[LogTimingView]]
+	f7    protorecord.Built[protorecord.RepeatedString]
 	state uint8
 }
 
@@ -1366,6 +1367,14 @@ func (b *ResultBuilder) SetWorkerId(value protorecord.Built[protorecord.Repeated
 func (b *ResultBuilder) SetLogTimings(value protorecord.Built[protorecord.RepeatedMessage[LogTimingView]]) *ResultBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.f6 = value
+	return b
+}
+
+// SetRequestedCredentialHosts sets repeated field requested_credential_hosts. Providing an
+// unset value clears the field.
+func (b *ResultBuilder) SetRequestedCredentialHosts(value protorecord.Built[protorecord.RepeatedString]) *ResultBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f7 = value
 	return b
 }
 
@@ -1422,14 +1431,20 @@ func (b *ResultBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		payloadsSize += uint64(elementsSize)
 		flags |= b.f6.Flags()
 	}
+	if b.f7.IsSet() {
+		mask |= 0x100
+		elementsSize, _ := b.f7.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f7.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [6]int
-	var layouts [6]protorecord.FieldLayout
+	var sizes [7]int
+	var layouts [7]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -1470,6 +1485,12 @@ func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 		sizes[n], layouts[n] = int(size), layout
 		n++
 	}
+	if b.f7.IsSet() {
+		mask |= 0x100
+		size, layout := b.f7.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -1491,6 +1512,9 @@ func (b *ResultBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x80 != 0 {
 		dst = b.f6.AppendTo(dst)
+	}
+	if mask&0x100 != 0 {
+		dst = b.f7.AppendTo(dst)
 	}
 	return dst
 }

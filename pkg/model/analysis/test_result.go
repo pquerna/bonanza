@@ -200,7 +200,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 	// Create an input root containing the test's executable and
 	// its runfiles.
 	var rootDirectory model_filesystem.MergedDirectory[TReference]
-	executablePath, err := addFilesToRunToMergedDirectory(ctx, e, analysisReaders, directoryReaders, filesToRun, &rootDirectory)
+	executablePath, err := addFilesToRunToMergedDirectory(ctx, e, analysisReaders, directoryReaders.DirectoryEntries, filesToRun, &rootDirectory)
 	if err != nil {
 		return PatchedTestResultValue[TMetadata]{}, fmt.Errorf("failed to add test executable to input root: %w", err)
 	}
@@ -325,16 +325,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 	if err != nil {
 		return PatchedTestResultValue[TMetadata]{}, err
 	}
-	createdCommand, err := model_core.MarshalAndEncodeDeterministic(
-		command,
-		referenceFormat,
-		actionEncoders.Encoder,
-	)
+	createdCommand, err := actionEncoders.Writers.CommandCommand.EncodeObject(model_core.BuildPatched(command))
 	if err != nil {
 		return PatchedTestResultValue[TMetadata]{}, fmt.Errorf("failed to create command: %w", err)
 	}
 
-	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (protorecord.PayloadBuilder, error) {
+	action, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_command_pb.ActionBuilder, error) {
 		commandReference, err := patcher.CaptureAndAddDecodableReference(ctx, createdCommand, e)
 		if err != nil {
 			return nil, err
@@ -350,7 +346,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTestResultValue(ctx context
 	if err != nil {
 		return PatchedTestResultValue[TMetadata]{}, fmt.Errorf("failed to create action: %w", err)
 	}
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(action, referenceFormat, actionEncoders.Encoder)
+	createdAction, err := actionEncoders.Writers.CommandAction.EncodeObject(model_core.BuildPatched(action))
 	if err != nil {
 		return PatchedTestResultValue[TMetadata]{}, fmt.Errorf("failed to encode action: %w", err)
 	}

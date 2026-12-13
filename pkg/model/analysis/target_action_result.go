@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"bonanza.build/pkg/encoding/protorecord"
 	"bonanza.build/pkg/encoding/protorecord/wellknown"
 	model_core "bonanza.build/pkg/model/core"
 	"bonanza.build/pkg/model/evaluation"
@@ -14,7 +13,7 @@ import (
 	model_command_pb "bonanza.build/pkg/proto/model/command"
 )
 
-func (c *baseComputer[TReference, TMetadata]) ComputeTargetActionResultValue(ctx context.Context, key model_core.Message[model_analysis_pb.TargetActionResult_KeyView, TReference], e TargetActionResultEnvironment[TReference, TMetadata]) (PatchedTargetActionResultValue[TMetadata], error) {
+func (*baseComputer[TReference, TMetadata]) ComputeTargetActionResultValue(ctx context.Context, key model_core.Message[model_analysis_pb.TargetActionResult_KeyView, TReference], e TargetActionResultEnvironment[TReference, TMetadata]) (PatchedTargetActionResultValue[TMetadata], error) {
 	id := model_core.Nested(key, key.Message.GetId())
 	if !id.Message.IsSet() {
 		return PatchedTargetActionResultValue[TMetadata]{}, errors.New("no target action identifier specified")
@@ -54,15 +53,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeTargetActionResultValue(ctx
 		return PatchedTargetActionResultValue[TMetadata]{}, errors.New("action definition missing")
 	}
 
-	referenceFormat := c.referenceFormat
-	createdAction, err := model_core.MarshalAndEncodeDeterministic(
-		model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) protorecord.PayloadBuilder {
+	createdAction, err := actionEncoders.Writers.CommandAction.EncodeObject(
+		model_core.BuildPatched(model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_command_pb.ActionBuilder {
 			return (&model_command_pb.ActionBuilder{}).
 				SetCommandReference(model_core.Patch(e, model_core.Nested(command, command.Message.GetCommandReference())).Merge(patcher)).
 				SetInputRootReference(model_core.Patch(e, model_core.Nested(inputRoot, inputRoot.Message.GetInputRootReference())).Merge(patcher))
-		}),
-		referenceFormat,
-		actionEncoders.Encoder,
+		})),
 	)
 	if err != nil {
 		return PatchedTargetActionResultValue[TMetadata]{}, fmt.Errorf("failed to create action: %w", err)

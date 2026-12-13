@@ -102,6 +102,7 @@ go_test(
         "mocks_starlark_test.go",
         "named_global_test.go",
         "native_test.go",
+        "package_function_test.go",
         "package_group_test.go",
         "provider_test.go",
         "repo_dot_bazel_repo_function_test.go",
