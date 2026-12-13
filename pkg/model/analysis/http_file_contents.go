@@ -98,10 +98,9 @@ func (c *baseComputer[TReference, TMetadata]) ComputeHTTPFileContentsValue(ctx c
 	// cache. Failures are reported as part of the result, and are
 	// not cached, as they may be transient.
 	//
-	// Commands also report failures as part of the result, but
-	// these are cached by NewCachingClient(). This is consistent
-	// with the evaluation cache, which already stores
-	// RawActionResult values regardless of their outcome.
+	// The same policy applies to commands, of which only results
+	// with status OK and exit code zero are cached (see
+	// ComputeRawActionResultValue()).
 	var resultReference *model_core.Decodable[TReference]
 	useActionCache := c.actionCache != nil && target.GetIntegrity().IsSet()
 	if useActionCache {

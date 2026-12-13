@@ -26,6 +26,8 @@ import (
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/stretchr/testify/require"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/durationpb"
 
@@ -60,6 +62,20 @@ func newTestWorkerResult(
 					SetTotalDelay(wellknown.NewDurationBuilderFromProto(durationpb.New(userTime)).Build()).
 					Build(),
 			)).
+			Build()
+	})
+}
+
+// newTestFailedWorkerResult creates a Result message, as returned by a
+// worker, for an action that failed with the provided status.
+func newTestFailedWorkerResult(
+	s *status.Status,
+	outputs model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]],
+) model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]] {
+	return newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[model_command_pb.ResultView] {
+		return (&model_command_pb.ResultBuilder{}).
+			SetStatus(wellknown.NewStatusBuilderFromProto(s.Proto()).Build()).
+			SetOutputsReference(attachObject(patcher, outputs).Build()).
 			Build()
 	})
 }
@@ -235,6 +251,38 @@ func TestComputeRawActionResultValue(t *testing.T) {
 			require.Empty(t, cachedResult.Message.GetWorkerId().ToSlice())
 			require.Empty(t, cachedResult.Message.GetAuxiliaryMetadata().ToSlice())
 			require.Empty(t, cachedResult.Message.GetLogTimings().ToSlice())
+		}
+	})
+
+	t.Run("ActionCacheOnlyStoresSuccesses", func(t *testing.T) {
+		// Only results of actions that completed with status
+		// OK and exit code zero should be stored in the action
+		// cache. Results of actions that failed should be
+		// returned to the caller, but running the action again
+		// should cause it to be executed once more, as the
+		// failure may have been transient.
+		for name, tc := range map[string]struct {
+			workerResult     model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]]
+			expectedCode     codes.Code
+			expectedExitCode int64
+		}{
+			"NonZeroExitCode": {newTestWorkerResult(1, outputs, "1", time.Second), codes.OK, 1},
+			"Timeout":         {newTestFailedWorkerResult(status.New(codes.DeadlineExceeded, "Command execution timed out"), outputs), codes.DeadlineExceeded, 0},
+			"InputsMissing":   {newTestFailedWorkerResult(status.New(codes.NotFound, "Failed to read action"), outputs), codes.NotFound, 0},
+		} {
+			t.Run(name, func(t *testing.T) {
+				actionCache := &fakeActionCache{}
+				bctWithCache := newBaseComputerTesterWithActionCache(ctrl, actionCache)
+				value1 := computeWithTester(t, bctWithCache, &tc.workerResult)
+				require.Empty(t, actionCache.results)
+				value2 := computeWithTester(t, bctWithCache, &tc.workerResult)
+				require.Empty(t, actionCache.results)
+				require.Equal(t, value1.Message.Raw(), value2.Message.Raw())
+
+				result := readResult(t, value1)
+				require.Equal(t, tc.expectedCode, status.FromProto(result.Message.GetStatus().ToProto()).Code())
+				require.Equal(t, tc.expectedExitCode, result.Message.GetExitCode())
+			})
 		}
 	})
 }

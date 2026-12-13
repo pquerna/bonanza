@@ -48,7 +48,14 @@ type ActionCache[TReference any] interface {
 // the worker that ran the action, or its resource usage). This ensures
 // that results obtained from the cache and results of actions that are
 // run are identical.
-type ResultPreparer[TReference any] func(ctx context.Context, resultReference *model_core.Decodable[TReference]) (*model_core.Decodable[TReference], error)
+//
+// The ResultPreparer also decides whether the result may be stored in
+// the cache at all, as only it is capable of interpreting the result.
+// Results should only be stored if the action succeeded. Failures may
+// be transient (e.g., timeouts on a busy worker, or the worker failing
+// to download inputs), and storing them would cause every subsequent
+// build to observe them.
+type ResultPreparer[TReference any] func(ctx context.Context, resultReference *model_core.Decodable[TReference]) (preparedResultReference *model_core.Decodable[TReference], store bool, err error)
 
 type cachingClient[TReference any] struct {
 	base          remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]]
@@ -68,7 +75,9 @@ type cachingClient[TReference any] struct {
 // cause clients to observe stale data.
 //
 // If prepareResult is not nil, it is applied to results of actions
-// that are run, before they are stored in the cache.
+// that are run, and determines whether they are stored in the cache.
+// If prepareResult is nil, all results of actions that are run to
+// completion are stored.
 func NewCachingClient[TReference any](
 	base remoteexecution.Client[*Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]],
 	cache ActionCache[TReference],
@@ -134,17 +143,21 @@ func (c *cachingClient[TReference]) RunAction(
 			*errOut = nil
 			return
 		}
+		store := true
 		if c.prepareResult != nil && baseResultReference != nil {
-			preparedResultReference, err := c.prepareResult(ctx, baseResultReference)
+			preparedResultReference, prepareStore, err := c.prepareResult(ctx, baseResultReference)
 			if err != nil {
 				*errOut = util.StatusWrap(err, "Failed to prepare action result for storage in cache")
 				return
 			}
 			baseResultReference = preparedResultReference
+			store = prepareStore
 		}
-		if err := c.cache.UpdateActionResult(ctx, platformECDHPublicKey, action, actionAdditionalData, baseResultReference); err != nil {
-			*errOut = util.StatusWrap(err, "Failed to store action result in cache")
-			return
+		if store {
+			if err := c.cache.UpdateActionResult(ctx, platformECDHPublicKey, action, actionAdditionalData, baseResultReference); err != nil {
+				*errOut = util.StatusWrap(err, "Failed to store action result in cache")
+				return
+			}
 		}
 		*resultReferenceOut = baseResultReference
 		*errOut = nil
