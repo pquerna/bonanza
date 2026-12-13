@@ -22,18 +22,33 @@ type resolver struct {
 }
 
 // NewResolver creates a tag resolver that forwards all requests to
-// resolve tags to a remote server using gRPC.
+// resolve tags to a remote server using gRPC. The signatures of all
+// values returned by the server are verified.
 //
 // If leaseValidationContextSource is provided, its value is attached to
 // all requests. This should only be done by storage frontends, as it
 // allows storage shards to validate leases of objects against the
 // watermark of the cluster they are part of.
-//
-// If verifySignatures is false, signatures of values returned by the
-// server are not verified. This may only be done by storage frontends
-// that trust their storage shards, and whose clients verify the
-// signatures of all values they consume.
-func NewResolver(client tag_pb.ResolverClient, leaseValidationContextSource object.LeaseValidationContextSource, verifySignatures bool) tag.Resolver[object.Namespace] {
+func NewResolver(client tag_pb.ResolverClient, leaseValidationContextSource object.LeaseValidationContextSource) tag.Resolver[object.Namespace] {
+	return &resolver{
+		client:                       client,
+		leaseValidationContextSource: leaseValidationContextSource,
+		verifySignatures:             true,
+	}
+}
+
+// NewStorageShardResolver creates a tag resolver that is used by
+// storage frontends to forward requests to storage shards. It is
+// identical to NewResolver, except that verification of signatures of
+// values returned by storage shards can be disabled. This may only be
+// done by storage frontends that trust their storage shards, and whose
+// clients verify the signatures of all values they consume. Storage
+// frontends always provide a lease validation context source, which
+// prevents this function from being used by clients of storage.
+func NewStorageShardResolver(client tag_pb.ResolverClient, leaseValidationContextSource object.LeaseValidationContextSource, verifySignatures bool) tag.Resolver[object.Namespace] {
+	if leaseValidationContextSource == nil {
+		panic("Storage shard resolvers require a lease validation context source")
+	}
 	return &resolver{
 		client:                       client,
 		leaseValidationContextSource: leaseValidationContextSource,
