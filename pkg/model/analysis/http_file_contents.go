@@ -134,18 +134,20 @@ func (c *baseComputer[TReference, TMetadata]) ComputeHTTPFileContentsValue(ctx c
 	// cache. Failures are reported as part of the result, and are
 	// not cached, as they may be transient.
 	//
-	// Commands also report failures as part of the result, but
-	// these are cached by NewCachingClient(). This is consistent
-	// with the evaluation cache, which already stores
-	// RawActionResult values regardless of their outcome.
+	// The same policy applies to commands, of which only results
+	// with status OK and exit code zero are cached (see
+	// ComputeRawActionResultValue()).
 	var resultReference *model_core.Decodable[TReference]
 	useActionCache := c.actionCache != nil && target.GetIntegrity().IsSet()
 	if useActionCache {
+		// The action cache is used on a best-effort basis.
+		// Failures to look up or store results are logged, and
+		// cause the fetch to be performed as if no cache was
+		// used.
 		cachedResultReference, found, err := c.actionCache.GetActionResult(ctx, fetchPlatformECDHPublicKey, action, actionAdditionalData)
 		if err != nil {
-			return PatchedHTTPFileContentsValue[TMetadata]{}, fmt.Errorf("failed to look up cached fetch result: %w", err)
-		}
-		if found && cachedResultReference != nil {
+			util.DefaultErrorLogger.Log(util.StatusWrap(err, "Failed to look up cached fetch result"))
+		} else if found && cachedResultReference != nil {
 			resultReference = cachedResultReference
 			// The cached result is already stored.
 			useActionCache = false
@@ -168,7 +170,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeHTTPFileContentsValue(ctx c
 	case model_fetch_pb.Result_Success_case:
 		if useActionCache {
 			if err := c.actionCache.UpdateActionResult(ctx, fetchPlatformECDHPublicKey, action, actionAdditionalData, resultReference); err != nil {
-				return PatchedHTTPFileContentsValue[TMetadata]{}, fmt.Errorf("failed to store fetch result in cache: %w", err)
+				util.DefaultErrorLogger.Log(util.StatusWrap(err, "Failed to store fetch result in cache"))
 			}
 		}
 		success := model_core.Patch(e, model_core.Nested(result, result.Message.GetSuccess()))

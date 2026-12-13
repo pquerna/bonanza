@@ -101,7 +101,6 @@ type baseComputer[TReference object.BasicReference, TMetadata model_core.Referen
 	chunkingParameters       chunking.Parameters
 	filePool                 pool.FilePool
 	executionClient          remoteexecution.Client[*model_executewithstorage.Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]]
-	commandExecutionClient   remoteexecution.Client[*model_executewithstorage.Action[TReference], *model_core.Decodable[TReference], *model_core.Decodable[TReference]]
 	actionCache              model_executewithstorage.ActionCache[TReference]
 	bzlFileBuiltins          map[string]eval.Value
 	buildFileBuiltins        map[string]eval.Value
@@ -144,17 +143,12 @@ func NewBaseComputer[TReference object.BasicReference, TMetadata model_core.Refe
 	credentialGrant []byte,
 	credentialAuthorizationPublicKeys []ed25519.PublicKey,
 ) Computer[TReference, TMetadata] {
-	commandExecutionClient := executionClient
-	if actionCache != nil {
-		commandExecutionClient = model_executewithstorage.NewCachingClient(executionClient, actionCache)
-	}
 	return &baseComputer[TReference, TMetadata]{
 		parsedObjectPoolIngester: parsedObjectPoolIngester,
 		referenceFormat:          referenceFormat,
 		chunkingParameters:       chunkingParameters,
 		filePool:                 filePool,
 		executionClient:          executionClient,
-		commandExecutionClient:   commandExecutionClient,
 		actionCache:              actionCache,
 		bzlFileBuiltins:          bzlFileBuiltins,
 		buildFileBuiltins:        buildFileBuiltins,

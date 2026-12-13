@@ -118,6 +118,8 @@ func TestActionCacheIndependentOfGraphShape(t *testing.T) {
 				),
 			),
 		),
+		/* prepareResult = */ nil,
+		util.DefaultErrorLogger,
 	)
 
 	// Keys for which overrides are provided.

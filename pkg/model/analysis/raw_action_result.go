@@ -29,6 +29,8 @@ import (
 	"bonanza.build/pkg/storage/object"
 
 	"github.com/buildbarn/bb-storage/pkg/util"
+
+	"google.golang.org/grpc/status"
 )
 
 var commandActionObjectType = util.Must(protorecord.NewKey(model_command_pb.ActionView{}.Type()))
@@ -70,9 +72,47 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRawActionResultValue(ctx co
 	}
 	commandReferenceSHA256 := sha256.Sum256(commandReference.Value.GetRawReference())
 
+	// If an action cache is used, store results without any fields
+	// that differ between runs, so that results obtained from the
+	// cache are identical to those of actions that are run.
+	//
+	// Only results of actions that succeeded (i.e., that have
+	// status OK and exit code zero) are stored, which matches the
+	// default behavior of Bazel's remote cache. Failures may be
+	// transient (e.g., timeouts, or the worker failing to download
+	// inputs), and non-zero exit codes are often caused by flaky
+	// tests. Not storing these ensures that they are retried by
+	// subsequent builds.
+	//
+	// Successful results are stored regardless of whether the
+	// action depends on state of the worker that is not captured by
+	// the action (e.g., repository_ctx.execute() and
+	// repository_ctx.which(), or probes for paths on the host).
+	// These results were already stored as part of the evaluation
+	// cache through values of RawActionResult, under keys that also
+	// only depend on the action. Failed probes (e.g., a tool that is
+	// not installed yet) are no longer stored.
+	executionClient := c.executionClient
+	var outcomeOnlyResultReference *model_core.Decodable[TReference]
+	if c.actionCache != nil {
+		executionClient = model_executewithstorage.NewCachingClient(
+			executionClient,
+			c.actionCache,
+			func(ctx context.Context, resultReference *model_core.Decodable[TReference]) (*model_core.Decodable[TReference], bool, error) {
+				r, succeeded, err := storeOutcomeOnlyResult(ctx, actionEncoders, e, *resultReference)
+				if err != nil {
+					return nil, false, err
+				}
+				outcomeOnlyResultReference = &r
+				return outcomeOnlyResultReference, succeeded, nil
+			},
+			util.DefaultErrorLogger,
+		)
+	}
+
 	var resultReference *model_core.Decodable[TReference]
 	var errExecution error
-	for update := range c.commandExecutionClient.RunAction(
+	for update := range executionClient.RunAction(
 		ctx,
 		platformECDHPublicKey,
 		&model_executewithstorage.Action[TReference]{
@@ -100,25 +140,53 @@ func (c *baseComputer[TReference, TMetadata]) ComputeRawActionResultValue(ctx co
 		return PatchedRawActionResultValue[TMetadata]{}, errors.New("worker did not return a result")
 	}
 
-	result, err := actionEncoders.Readers.CommandResult.ReadObject(ctx, *resultReference)
-	if err != nil {
-		return PatchedRawActionResultValue[TMetadata]{}, fmt.Errorf("failed to read completion event: %w", err)
-	}
-	createdResult, err := model_core.NewMessageObjectWriter[TMetadata, model_command_pb.ResultView](
-		c.referenceFormat,
-		actionEncoders.Encoder,
-	).EncodeObject(model_core.BuildPatched(newOutcomeOnlyResult(e, result)))
-	if err != nil {
-		return PatchedRawActionResultValue[TMetadata]{}, fmt.Errorf("failed to create result: %w", err)
+	if outcomeOnlyResultReference == nil {
+		// The result was obtained from the cache, or no cache
+		// is used. Results in the cache are already stored
+		// without any fields that differ between runs, in which
+		// case this yields an identical object.
+		r, _, err := storeOutcomeOnlyResult(ctx, actionEncoders, e, *resultReference)
+		if err != nil {
+			return PatchedRawActionResultValue[TMetadata]{}, err
+		}
+		outcomeOnlyResultReference = &r
 	}
 
-	return model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_analysis_pb.RawActionResult_ValueBuilder, error) {
-		resultReference, err := patcher.CaptureAndAddDecodableReference(ctx, createdResult, e)
-		if err != nil {
-			return nil, err
-		}
-		return (&model_analysis_pb.RawActionResult_ValueBuilder{}).SetResultReference(resultReference.Build()), nil
-	})
+	return model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_analysis_pb.RawActionResult_ValueBuilder {
+		return (&model_analysis_pb.RawActionResult_ValueBuilder{}).SetResultReference(patcher.AddDecodableReference(
+			model_core.CopyDecodable(
+				*outcomeOnlyResultReference,
+				model_core.CaptureExistingObject(e, outcomeOnlyResultReference.Value),
+			),
+		).Build())
+	}), nil
+}
+
+// storeOutcomeOnlyResult reads a Result message returned by a worker,
+// and stores a copy of it that only contains the fields that describe
+// the outcome of the action. It returns a reference to the copy, and
+// whether the action succeeded, meaning that it has status OK and exit
+// code zero.
+func storeOutcomeOnlyResult[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	ctx context.Context,
+	actionEncoders *ActionEncoders[TReference, TMetadata],
+	objectManager model_core.ObjectManager[TReference, TMetadata],
+	resultReference model_core.Decodable[TReference],
+) (model_core.Decodable[TReference], bool, error) {
+	result, err := actionEncoders.Readers.CommandResult.ReadObject(ctx, resultReference)
+	if err != nil {
+		return model_core.Decodable[TReference]{}, false, fmt.Errorf("failed to read completion event: %w", err)
+	}
+	createdResult, err := actionEncoders.Writers.CommandResult.EncodeObject(model_core.BuildPatched(newOutcomeOnlyResult(objectManager, result)))
+	if err != nil {
+		return model_core.Decodable[TReference]{}, false, fmt.Errorf("failed to create result: %w", err)
+	}
+	capturedResult, err := createdResult.Value.Capture(ctx, objectManager)
+	if err != nil {
+		return model_core.Decodable[TReference]{}, false, fmt.Errorf("failed to capture result: %w", err)
+	}
+	succeeded := status.ErrorProto(result.Message.GetStatus().ToProto()) == nil && result.Message.GetExitCode() == 0
+	return model_core.CopyDecodable(createdResult, objectManager.ReferenceObject(capturedResult)), succeeded, nil
 }
 
 // newOutcomeOnlyResult creates a copy of a Result message returned by a

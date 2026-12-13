@@ -77,6 +77,7 @@ go_test(
     name = "evaluation_test",
     srcs = [
         "action_cache_test.go",
+        "executor_action_cache_test.go",
         "export_test.go",
         "fanout_remote_test.go",
         "graphlet_hit_index_internal_test.go",
@@ -111,6 +112,7 @@ go_test(
         "//pkg/proto/encoding/protorecord/messagetype",
         "//pkg/proto/encryptedaction",
         "//pkg/proto/model/analysis",
+        "//pkg/proto/model/chunking",
         "//pkg/proto/model/core",
         "//pkg/proto/model/core/btree",  # keep
         "//pkg/proto/model/core/spill",
@@ -122,6 +124,8 @@ go_test(
         "//pkg/proto/model/fetch",
         "//pkg/proto/model/tag",
         "//pkg/proto/remoteexecution",
+        "//pkg/proto/remoteworker",
+        "//pkg/proto/storage/dag",
         "//pkg/proto/storage/object",
         "//pkg/remoteexecution",
         "//pkg/storage/object",
@@ -129,6 +133,7 @@ go_test(
         "@com_github_buildbarn_bb_storage//pkg/clock",
         "@com_github_buildbarn_bb_storage//pkg/eviction",
         "@com_github_buildbarn_bb_storage//pkg/program",
+        "@com_github_buildbarn_bb_storage//pkg/proto/configuration/eviction",
         "@com_github_buildbarn_bb_storage//pkg/testutil",
         "@com_github_buildbarn_bb_storage//pkg/util",
         "@com_github_prometheus_client_golang//prometheus",
