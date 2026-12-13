@@ -1409,6 +1409,130 @@ func TestQueryExpansion(t *testing.T) {
 		}
 	})
 
+	t.Run("AttrVisibility", func(t *testing.T) {
+		// Visibility is stored as a package group. Like Bazel,
+		// attr() should match it against the labels that
+		// declare it, such as //visibility:public.
+		subpackages := func(includeSubpackages bool, packages ...*model_starlark_pb.PackageGroup_PackageBuilder) *model_starlark_pb.PackageGroup_SubpackagesBuilder {
+			b := (&model_starlark_pb.PackageGroup_SubpackagesBuilder{}).SetIncludeSubpackages(includeSubpackages)
+			if len(packages) > 0 {
+				b.SetOverrides(newInlinePackageGroupOverrides(packages))
+			}
+			return b
+		}
+		pkg := func(component string, includePackage bool, children *model_starlark_pb.PackageGroup_SubpackagesBuilder) *model_starlark_pb.PackageGroup_PackageBuilder {
+			return (&model_starlark_pb.PackageGroup_PackageBuilder{}).
+				SetComponent(component).
+				SetIncludePackage(includePackage).
+				SetSubpackages(children.Build())
+		}
+		targetWithDefinition := func(definition *model_starlark_pb.Target_DefinitionBuilder) model_core.Message[*model_analysis_pb.Target_ValueBuilder, model_core.CreatedObjectTree] {
+			return model_core.NewSimpleMessage[model_core.CreatedObjectTree]((&model_analysis_pb.Target_ValueBuilder{}).
+				SetDefinition(definition.Build()))
+		}
+		ruleTargetWithVisibility := func(visibility *model_starlark_pb.PackageGroupBuilder) model_core.Message[*model_analysis_pb.Target_ValueBuilder, model_core.CreatedObjectTree] {
+			return model_core.NewSimpleMessage[model_core.CreatedObjectTree]((&model_analysis_pb.Target_ValueBuilder{}).
+				SetDefinition((&model_starlark_pb.Target_DefinitionBuilder{}).
+					SetRuleTarget((&model_starlark_pb.RuleTargetBuilder{}).
+						SetRuleIdentifier("@@rules+//:defs.bzl%my_rule").
+						SetInheritableAttrs((&model_starlark_pb.InheritableAttrsBuilder{}).
+							SetVisibility(visibility.Build()).Build()).Build()).Build()))
+		}
+		targets := map[string]model_core.Message[*model_analysis_pb.Target_ValueBuilder, model_core.CreatedObjectTree]{
+			"@@main+//:private": ruleTargetWithVisibility((&model_starlark_pb.PackageGroupBuilder{}).
+				SetTree(subpackages(false).Build())),
+			"@@main+//:public": ruleTargetWithVisibility((&model_starlark_pb.PackageGroupBuilder{}).
+				SetTree(subpackages(true).Build())),
+			// visibility = [
+			//     "//:__pkg__",
+			//     "//a/b:__pkg__",
+			//     "//c:__subpackages__",
+			//     "@other//:__pkg__",
+			//     "//:group",
+			// ]
+			"@@main+//:packages": ruleTargetWithVisibility((&model_starlark_pb.PackageGroupBuilder{}).
+				SetTree(subpackages(
+					false,
+					pkg("main+", true, subpackages(
+						false,
+						pkg("a", false, subpackages(false, pkg("b", true, subpackages(false)))),
+						pkg("c", true, subpackages(true)),
+					)),
+					pkg("other+", true, subpackages(false)),
+				).Build()).
+				SetIncludePackageGroups(protorecord.BuildRepeatedString("@@main+//:group"))),
+			// Targets that are not rule targets also have a
+			// visibility, except for package groups.
+			"@@main+//:alias": targetWithDefinition((&model_starlark_pb.Target_DefinitionBuilder{}).
+				SetAlias((&model_starlark_pb.AliasBuilder{}).
+					SetVisibility((&model_starlark_pb.PackageGroupBuilder{}).
+						SetTree(subpackages(true).Build()).Build()).Build())),
+			"@@main+//:group": targetWithDefinition((&model_starlark_pb.Target_DefinitionBuilder{}).
+				SetPackageGroup((&model_starlark_pb.PackageGroupBuilder{}).
+					SetTree(subpackages(true).Build()).Build())),
+			"@@main+//:label_setting": targetWithDefinition((&model_starlark_pb.Target_DefinitionBuilder{}).
+				SetLabelSetting((&model_starlark_pb.LabelSettingBuilder{}).
+					SetVisibility((&model_starlark_pb.PackageGroupBuilder{}).
+						SetTree(subpackages(false, pkg("main+", true, subpackages(false))).Build()).Build()).Build())),
+			// Predeclared outputs have the visibility of the
+			// rule target that owns them.
+			"@@main+//:output": targetWithDefinition((&model_starlark_pb.Target_DefinitionBuilder{}).
+				SetPredeclaredOutputFileTarget((&model_starlark_pb.PredeclaredOutputFileTargetBuilder{}).
+					SetOwnerTargetName("public").Build())),
+			"@@main+//:source": newSourceFileTargetValue(),
+			"@@main+//:suite": targetWithDefinition((&model_starlark_pb.Target_DefinitionBuilder{}).
+				SetTestSuite((&model_starlark_pb.TestSuiteBuilder{}).
+					SetVisibility((&model_starlark_pb.PackageGroupBuilder{}).
+						SetTree(subpackages(false, pkg("other+", true, subpackages(false))).Build()).Build()).Build())),
+		}
+		e := NewMockQueryExpansionEnvironmentForTesting(ctrl)
+		e.EXPECT().GetAnalysisEncodersObject(gomock.Any()).Return(bct.newAnalysisEncoders(), true).AnyTimes()
+		e.EXPECT().GetStarlarkValueEncodersObject(gomock.Any()).Return(bct.newStarlarkValueEncoders(), true).AnyTimes()
+		e.EXPECT().GetFileAccessParametersObject(gomock.Any()).Return(nil, true).AnyTimes()
+		expectQueryExpansion(e, "@@main+//:*", newQueryExpansionValue(slices.Sorted(maps.Keys(targets))...)).AnyTimes()
+		for l, target := range targets {
+			e.EXPECT().GetTargetValue(
+				eqKey((&model_analysis_pb.Target_KeyBuilder{}).SetLabel(l)),
+			).Return(testMessageBuilderView[model_analysis_pb.Target_ValueView](target)).AnyTimes()
+		}
+		e.EXPECT().GetCompiledBzlFileGlobalValue(
+			eqKey((&model_analysis_pb.CompiledBzlFileGlobal_KeyBuilder{}).SetIdentifier("@@rules+//:defs.bzl%my_rule")),
+		).Return(testMessageBuilderView[model_analysis_pb.CompiledBzlFileGlobal_ValueView](newRuleDefinitionValue(model_starlark_pb.Rule_Definition_NON_EXECUTABLE))).AnyTimes()
+
+		for query, expectedLabels := range map[string][]string{
+			"attr(visibility, public, @@main+//:*)":                         {"@@main+//:alias", "@@main+//:output", "@@main+//:public"},
+			"attr(visibility, '^\\[//visibility:public\\]$', @@main+//:*)":  {"@@main+//:alias", "@@main+//:output", "@@main+//:public"},
+			"attr(visibility, '^\\[//visibility:private\\]$', @@main+//:*)": {"@@main+//:private", "@@main+//:source"},
+			"attr(visibility, '^\\[@@main\\+//:__pkg__, @@main\\+//a/b:__pkg__, @@main\\+//c:__subpackages__, @@other\\+//:__pkg__, @@main\\+//:group\\]$', @@main+//:*)": {"@@main+//:packages"},
+			"attr(visibility, '^\\[@@main\\+//:__pkg__\\]$', @@main+//:*)":  {"@@main+//:label_setting"},
+			"attr(visibility, '^\\[@@other\\+//:__pkg__\\]$', @@main+//:*)": {"@@main+//:suite"},
+			"attr(visibility, '.', @@main+//:*)": {
+				"@@main+//:alias",
+				"@@main+//:label_setting",
+				"@@main+//:output",
+				"@@main+//:packages",
+				"@@main+//:private",
+				"@@main+//:public",
+				"@@main+//:source",
+				"@@main+//:suite",
+			},
+			// //visibility:public and //visibility:private
+			// don't refer to targets, so labels() only
+			// returns the other labels.
+			"labels(visibility, @@main+//:*)": {
+				"@@main+//:__pkg__",
+				"@@main+//:group",
+				"@@main+//a/b:__pkg__",
+				"@@main+//c:__subpackages__",
+				"@@other+//:__pkg__",
+			},
+		} {
+			labels, err := computeQueryExpansion(e, query)
+			require.NoError(t, err, query)
+			require.Equal(t, expectedLabels, labels, query)
+		}
+	})
+
 	t.Run("AttrTooManyValues", func(t *testing.T) {
 		// Concatenating select() expressions causes the number
 		// of possible values of an attribute to grow

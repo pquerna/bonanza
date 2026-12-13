@@ -1390,7 +1390,9 @@ type forEachQueryRuleTargetAttrEnvironment[TReference any] interface {
 }
 
 // forEachQueryRuleTargetAttr calls a function for each rule target in
-// a set of targets that has an attribute with a given name.
+// a set of targets that has an attribute with a given name. The
+// "visibility" attribute is provided for all kinds of targets that have
+// a visibility, as opposed to just rule targets.
 func (c *baseComputer[TReference, TMetadata]) forEachQueryRuleTargetAttr(ctx context.Context, e forEachQueryRuleTargetAttrEnvironment[TReference], analysisReaders *Readers[TReference], valueReaders *model_starlark.ValueReaders[TReference], labels []label.CanonicalLabel, attrName string, f func(l label.CanonicalLabel, attr *queryAttr[TReference]) error) error {
 	definitions, err := getQueryTargetDefinitions(e, labels)
 	if err != nil {
@@ -1398,6 +1400,28 @@ func (c *baseComputer[TReference, TMetadata]) forEachQueryRuleTargetAttr(ctx con
 	}
 	missingDependencies := false
 	for i, definition := range definitions {
+		if attrName == "visibility" {
+			// Visibility is stored as a package group, as
+			// opposed to an attr value. Like Bazel, provide
+			// the labels from which it was constructed.
+			// Unlike Bazel, do this for all kinds of
+			// targets, as opposed to just rule targets.
+			attr, err := c.getQueryVisibilityAttr(ctx, e, valueReaders, labels[i], definition)
+			if err != nil {
+				if errors.Is(err, evaluation.ErrMissingDependency) {
+					missingDependencies = true
+					continue
+				}
+				return fmt.Errorf("failed to obtain visibility of target %#v: %w", labels[i].String(), err)
+			}
+			if attr != nil {
+				if err := f(labels[i], attr); err != nil {
+					return fmt.Errorf("attr %#v of target %#v: %w", attrName, labels[i].String(), err)
+				}
+			}
+			continue
+		}
+
 		var t *queryRuleTarget[TReference]
 		var err error
 		switch definition.Message.WhichKind() {
@@ -1425,6 +1449,42 @@ func (c *baseComputer[TReference, TMetadata]) forEachQueryRuleTargetAttr(ctx con
 		return evaluation.ErrMissingDependency
 	}
 	return nil
+}
+
+// getQueryVisibilityAttr returns the "visibility" attribute of a
+// target, as a list of labels. Bazel's query functions attr() and
+// labels() provide the labels that were used to declare the visibility,
+// or the package's default visibility. Bonanza only stores the
+// resulting package group, so equivalent labels are reconstructed from
+// it. For targets that don't have a visibility (i.e., package groups),
+// nil is returned.
+func (*baseComputer[TReference, TMetadata]) getQueryVisibilityAttr(ctx context.Context, e TargetValueGetter[TReference], valueReaders *model_starlark.ValueReaders[TReference], targetLabel label.CanonicalLabel, definition model_core.Message[model_starlark_pb.Target_DefinitionView, TReference]) (*queryAttr[TReference], error) {
+	visibility, hasVisibility, err := getTargetVisibility(e, targetLabel, definition)
+	if err != nil || !hasVisibility {
+		return nil, err
+	}
+	visibilityLabels, err := model_starlark.GetPackageGroupVisibilityLabels(ctx, valueReaders, visibility)
+	if err != nil {
+		return nil, err
+	}
+	return &queryAttr[TReference]{
+		name:       "visibility",
+		isExplicit: true,
+		parts: [][]model_core.Message[model_starlark_pb.ValueView, TReference]{{
+			newQueryListValue[TReference](visibilityLabels, func(l label.AbsoluteLabel) *model_starlark_pb.ValueBuilder {
+				if _, err := label.NewCanonicalLabel(l.String()); err != nil {
+					// //visibility:public and
+					// //visibility:private don't refer
+					// to targets, and don't belong to
+					// any repo. Provide them as strings,
+					// so that attr() can match them, but
+					// labels() does not return them.
+					return newQueryStringValue(l.String())
+				}
+				return (&model_starlark_pb.ValueBuilder{}).SetLabel(l.String())
+			}),
+		}},
+	}, nil
 }
 
 // targetLabelsMergeCursor keeps track of the position in a B-tree of
