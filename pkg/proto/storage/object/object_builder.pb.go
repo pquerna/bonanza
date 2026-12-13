@@ -1123,6 +1123,90 @@ func NewUploadObjectsResponse_Result_IncompleteBuilderFromProto(m *UploadObjects
 	return b
 }
 
+// GetWatermarkRequestBuilder constructs message bonanza.storage.object.GetWatermarkRequest.
+type GetWatermarkRequestBuilder struct {
+	f1    protorecord.Built[LeaseValidationContextView]
+	state uint8
+}
+
+var _ protorecord.PayloadBuilder = (*GetWatermarkRequestBuilder)(nil)
+
+// SetLeaseValidationContext sets field lease_validation_context. Providing an unset value clears the field.
+func (b *GetWatermarkRequestBuilder) SetLeaseValidationContext(value protorecord.Built[LeaseValidationContextView]) *GetWatermarkRequestBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f1 = value
+	return b
+}
+
+// HasLeaseValidationContext returns whether field lease_validation_context is set.
+func (b *GetWatermarkRequestBuilder) HasLeaseValidationContext() bool {
+	return b.f1.IsSet()
+}
+
+// ComputeSize returns the size of the marshaled message, and its
+// flags.
+func (b *GetWatermarkRequestBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
+	var mask uint64
+	var payloadsSize uint64
+	var flags protorecord.PayloadFlags
+	if b.f1.IsSet() {
+		mask |= 0x4
+		payloadsSize += uint64(b.f1.SizeBytes())
+		flags |= b.f1.Flags()
+	}
+	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
+}
+
+// AppendTo appends the marshaled message to a buffer.
+func (b *GetWatermarkRequestBuilder) AppendTo(dst []byte) []byte {
+	var mask uint64
+	var sizes [1]int
+	var layouts [1]protorecord.FieldLayout
+	n := 0
+	if b.f1.IsSet() {
+		mask |= 0x4
+		sizes[n] = int(b.f1.SizeBytes())
+		if b.f1.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
+	if mask == 0 {
+		return dst
+	}
+	dst = protorecord.AppendRecordHeader(dst, mask, sizes[:n], layouts[:n])
+	if mask&0x4 != 0 {
+		dst = b.f1.AppendTo(dst)
+	}
+	return dst
+}
+
+// Build freezes the message, so that it can be stored in fields of
+// other messages under construction, or be marshaled. The builder
+// may no longer be modified afterwards. Calling Build() on a nil
+// builder yields an unset message, so that fields set to it are
+// cleared.
+func (b *GetWatermarkRequestBuilder) Build() protorecord.Built[GetWatermarkRequestView] {
+	if b == nil {
+		return protorecord.Built[GetWatermarkRequestView]{}
+	}
+	b.state |= 0x1
+	return protorecord.BuildPayload[GetWatermarkRequestView](b)
+}
+
+// NewGetWatermarkRequestBuilderFromProto converts a regular message to a builder. If
+// the message is nil, nil is returned.
+func NewGetWatermarkRequestBuilderFromProto(m *GetWatermarkRequest) *GetWatermarkRequestBuilder {
+	if m == nil {
+		return nil
+	}
+	b := &GetWatermarkRequestBuilder{}
+	if value := m.GetLeaseValidationContext(); value != nil {
+		b.SetLeaseValidationContext(NewLeaseValidationContextBuilderFromProto(value).Build())
+	}
+	return b
+}
+
 // GetWatermarkResponseBuilder constructs message bonanza.storage.object.GetWatermarkResponse.
 type GetWatermarkResponseBuilder struct {
 	f1    protorecord.Built[WatermarkView]
@@ -1354,6 +1438,7 @@ type LeaseValidationContextBuilder struct {
 	f1    protorecord.Built[WatermarkView]
 	f2    []byte
 	f3    []byte
+	f4    protorecord.Built[wellknown.TimestampView]
 	state uint8
 }
 
@@ -1380,6 +1465,13 @@ func (b *LeaseValidationContextBuilder) SetExpectedIncarnation(value []byte) *Le
 	return b
 }
 
+// SetExpectedIncarnationObtainedAt sets field expected_incarnation_obtained_at. Providing an unset value clears the field.
+func (b *LeaseValidationContextBuilder) SetExpectedIncarnationObtainedAt(value protorecord.Built[wellknown.TimestampView]) *LeaseValidationContextBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f4 = value
+	return b
+}
+
 // HasWatermark returns whether field watermark is set.
 func (b *LeaseValidationContextBuilder) HasWatermark() bool {
 	return b.f1.IsSet()
@@ -1393,6 +1485,11 @@ func (b *LeaseValidationContextBuilder) GetIncarnationsHash() []byte {
 // GetExpectedIncarnation returns the value of field expected_incarnation.
 func (b *LeaseValidationContextBuilder) GetExpectedIncarnation() []byte {
 	return b.f3
+}
+
+// HasExpectedIncarnationObtainedAt returns whether field expected_incarnation_obtained_at is set.
+func (b *LeaseValidationContextBuilder) HasExpectedIncarnationObtainedAt() bool {
+	return b.f4.IsSet()
 }
 
 // ComputeSize returns the size of the marshaled message, and its
@@ -1414,14 +1511,19 @@ func (b *LeaseValidationContextBuilder) ComputeSize() (uint32, protorecord.Paylo
 		mask |= 0x10
 		payloadsSize += uint64(len(b.f3))
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		payloadsSize += uint64(b.f4.SizeBytes())
+		flags |= b.f4.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *LeaseValidationContextBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [3]int
-	var layouts [3]protorecord.FieldLayout
+	var sizes [4]int
+	var layouts [4]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -1441,6 +1543,14 @@ func (b *LeaseValidationContextBuilder) AppendTo(dst []byte) []byte {
 		sizes[n] = len(b.f3)
 		n++
 	}
+	if b.f4.IsSet() {
+		mask |= 0x20
+		sizes[n] = int(b.f4.SizeBytes())
+		if b.f4.ContainsLinks() {
+			layouts[n] = protorecord.FieldLayoutLinkOrMessageWithLinks
+		}
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -1453,6 +1563,9 @@ func (b *LeaseValidationContextBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x10 != 0 {
 		dst = append(dst, b.f3...)
+	}
+	if mask&0x20 != 0 {
+		dst = b.f4.AppendTo(dst)
 	}
 	return dst
 }
@@ -1482,6 +1595,9 @@ func NewLeaseValidationContextBuilderFromProto(m *LeaseValidationContext) *Lease
 	}
 	b.f2 = m.GetIncarnationsHash()
 	b.f3 = m.GetExpectedIncarnation()
+	if value := m.GetExpectedIncarnationObtainedAt(); value != nil {
+		b.SetExpectedIncarnationObtainedAt(wellknown.NewTimestampBuilderFromProto(value).Build())
+	}
 	return b
 }
 

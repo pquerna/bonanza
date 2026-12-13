@@ -1271,6 +1271,111 @@ func (v UploadObjectsResponse_Result_IncompleteView) ToProto() *UploadObjectsRes
 	return m
 }
 
+// GetWatermarkRequestView is a read-only view of message bonanza.storage.object.GetWatermarkRequest.
+type GetWatermarkRequestView struct {
+	protorecord.Message
+}
+
+// FromValidatedRegion creates a view of a message contained in a
+// region of a buffer that has already been validated. It is
+// provided, so that generic code can create views of a given type.
+func (GetWatermarkRequestView) FromValidatedRegion(r protorecord.Region) GetWatermarkRequestView {
+	return GetWatermarkRequestView{Message: r.ValidatedMessage()}
+}
+
+// Type returns the type of message bonanza.storage.object.GetWatermarkRequest. It is provided,
+// so that generic code can describe the format of payloads
+// containing views of a given type.
+func (GetWatermarkRequestView) Type() protorecord.Built[messagetype.TypeView] {
+	return (&messagetype.TypeBuilder{}).SetPackage("bonanza.storage.object").SetMessages(protorecord.BuildRepeatedMessage((&messagetype.Type_MessageBuilder{}).SetName("GetWatermarkRequest").Build())).Build()
+}
+
+// Parse validates the marshaled form of message bonanza.storage.object.GetWatermarkRequest
+// contained in a region of a buffer, and returns a view of it. The
+// view refers to the data in the buffer, which must therefore not be
+// modified while the view is in use. As it has a value receiver, it can
+// be called against the zero value of the view.
+//
+// The message may contain up to maximumDepth levels of nested
+// messages. All links contained in the message must have an index
+// below linkTableSize, which is the number of entries in the table
+// that links refer to.
+func (v GetWatermarkRequestView) Parse(r protorecord.Region, maximumDepth, linkTableSize int) (GetWatermarkRequestView, error) {
+	if err := v.validate(r, maximumDepth, linkTableSize); err != nil {
+		return GetWatermarkRequestView{}, err
+	}
+	return GetWatermarkRequestView{Message: r.ValidatedMessage()}, nil
+}
+
+// validate validates the marshaled form of message bonanza.storage.object.GetWatermarkRequest.
+func (GetWatermarkRequestView) validate(r protorecord.Region, maximumDepth, linkTableSize int) error {
+	if err := protorecord.CheckDepth(maximumDepth); err != nil {
+		return err
+	}
+	record, err := protorecord.ParseRecord(r)
+	if err != nil {
+		return err
+	}
+	for num, field := range record.Fields() {
+		switch num {
+		case 1:
+			if err := protorecord.ValidateMessageField[LeaseValidationContextView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.storage.object.GetWatermarkRequest", "lease_validation_context", err)
+			}
+		default:
+			// Unknown fields can only be validated to the extent needed to locate
+			// the links contained in them.
+			if err := protorecord.ValidateLinksOfLayout(field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// GetLeaseValidationContext returns the value of field lease_validation_context.
+func (v GetWatermarkRequestView) GetLeaseValidationContext() LeaseValidationContextView {
+	return LeaseValidationContextView{Message: protorecord.GetRecordMessage(v.Message, 1)}
+}
+
+// AppendLinkSlots appends the locations of the indices of all links
+// contained in the message.
+func (v GetWatermarkRequestView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
+	return protorecord.AppendRecordLinkSlots(dst, v.Region(), offset)
+}
+
+// ContainsLinks returns whether the message contains any links,
+// including those contained in fields that are unknown to the schema.
+func (v GetWatermarkRequestView) ContainsLinks() bool {
+	return protorecord.RecordHasLinks(v.Region())
+}
+
+// HasUnknownFields returns whether the message contains fields that
+// are unknown to the schema, either directly or in messages nested in
+// it.
+func (v GetWatermarkRequestView) HasUnknownFields() bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x4, 0x4, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+		switch num {
+		case 1:
+			return LeaseValidationContextView{Message: element}.HasUnknownFields()
+		}
+		return false
+	})
+}
+
+// ToProto converts the view to a regular message, copying all data
+// out of the view. If the view is not set, nil is returned.
+func (v GetWatermarkRequestView) ToProto() *GetWatermarkRequest {
+	if !v.IsSet() {
+		return nil
+	}
+	m := &GetWatermarkRequest{}
+	if value := v.GetLeaseValidationContext().ToProto(); value != nil {
+		m.SetLeaseValidationContext(value)
+	}
+	return m
+}
+
 // GetWatermarkResponseView is a read-only view of message bonanza.storage.object.GetWatermarkResponse.
 type GetWatermarkResponseView struct {
 	protorecord.Message
@@ -1580,6 +1685,10 @@ func (LeaseValidationContextView) validate(r protorecord.Region, maximumDepth, l
 			}); err != nil {
 				return protorecord.FieldError("bonanza.storage.object.LeaseValidationContext", "expected_incarnation", err)
 			}
+		case 4:
+			if err := protorecord.ValidateMessageField[wellknown.TimestampView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.storage.object.LeaseValidationContext", "expected_incarnation_obtained_at", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -1608,6 +1717,11 @@ func (v LeaseValidationContextView) GetExpectedIncarnation() []byte {
 	return payload
 }
 
+// GetExpectedIncarnationObtainedAt returns the value of field expected_incarnation_obtained_at.
+func (v LeaseValidationContextView) GetExpectedIncarnationObtainedAt() wellknown.TimestampView {
+	return wellknown.TimestampView{Message: protorecord.GetRecordMessage(v.Message, 4)}
+}
+
 // AppendLinkSlots appends the locations of the indices of all links
 // contained in the message.
 func (v LeaseValidationContextView) AppendLinkSlots(dst []protorecord.LinkSlot, offset int) []protorecord.LinkSlot {
@@ -1624,10 +1738,12 @@ func (v LeaseValidationContextView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v LeaseValidationContextView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x4, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x3c, 0x24, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return WatermarkView{Message: element}.HasUnknownFields()
+		case 4:
+			return wellknown.TimestampView{Message: element}.HasUnknownFields()
 		}
 		return false
 	})
@@ -1645,6 +1761,9 @@ func (v LeaseValidationContextView) ToProto() *LeaseValidationContext {
 	}
 	m.SetIncarnationsHash(protorecord.CloneBytes(v.GetIncarnationsHash()))
 	m.SetExpectedIncarnation(protorecord.CloneBytes(v.GetExpectedIncarnation()))
+	if value := v.GetExpectedIncarnationObtainedAt().ToProto(); value != nil {
+		m.SetExpectedIncarnationObtainedAt(value)
+	}
 	return m
 }
 
