@@ -2,6 +2,7 @@ package local_test
 
 import (
 	"crypto/ed25519"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
@@ -37,7 +38,7 @@ func TestBlockDeviceBackedTagRecordArray(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { file.Close() })
 		require.NoError(t, file.Truncate(int64(4*recordSize)))
-		recordArray := tag_local.NewTagRecordArrayFactory(verifySignaturesOnRead, true).NewBlockDeviceBackedRecordArray(file)
+		recordArray := tag_local.NewTagRecordArrayFactory(verifySignaturesOnRead).NewBlockDeviceBackedRecordArray(file)
 
 		// Records that were never written must be invalid.
 		_, err = recordArray.Get(0, struct{}{})
@@ -88,63 +89,41 @@ func TestBlockDeviceBackedTagRecordArray(t *testing.T) {
 	}
 }
 
-func TestBlockDeviceBackedTagRecordArrayUnverifiedRecords(t *testing.T) {
-	// Records written by a storage shard that does not verify
-	// signatures before writing must not be trusted by a storage
-	// shard that only trusts records that were verified before
-	// they were written. This happens when the same block device
-	// is used in different modes over time.
-	publicKey, privateKey, err := ed25519.GenerateKey(nil)
-	require.NoError(t, err)
-	key := tag.Key{
-		SignaturePublicKey: *(*[ed25519.PublicKeySize]byte)(publicKey),
-		Hash:               [...]byte{1, 31: 0},
-	}
-	value := tag.Value{
-		Reference: object.MustNewSHA256V1LocalReference("185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969", 100, 0, 0, 0),
-		Timestamp: time.Unix(1000, 0),
-	}
-	signedValue, err := value.Sign(privateKey, key.Hash)
-	require.NoError(t, err)
-	forgedValue := tag.SignedValue{Value: tag.Value{
-		Reference: value.Reference,
-		Timestamp: time.Date(2200, 1, 1, 0, 0, 0, 0, time.Local),
-	}}
-	validRecord := lossymap.Record[tag.Key, tag_local.ValueWithLease]{
-		RecordKey: lossymap.RecordKey[tag.Key]{Key: key, Attempt: 1},
-		Value:     tag_local.ValueWithLease{SignedValue: signedValue, Lease: 123},
-	}
+func TestBlockDeviceBackedTagRecordArrayClientOnlyRecords(t *testing.T) {
+	// Storage shards running a prototype mode that has since been
+	// removed wrote records without verifying their signatures,
+	// XORing 0x9e3779b97f4a7c15 into their checksums. Such records
+	// may remain on disk. As they were never verified, they must
+	// read as empty, regardless of whether signatures are verified
+	// upon reading.
+	key := tag.Key{Hash: [...]byte{1, 31: 0}}
 	forgedRecord := lossymap.Record[tag.Key, tag_local.ValueWithLease]{
 		RecordKey: lossymap.RecordKey[tag.Key]{Key: key, Attempt: 1},
-		Value:     tag_local.ValueWithLease{SignedValue: forgedValue, Lease: 123},
+		Value: tag_local.ValueWithLease{
+			SignedValue: tag.SignedValue{Value: tag.Value{
+				Reference: object.MustNewSHA256V1LocalReference("185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969", 100, 0, 0, 0),
+				Timestamp: time.Date(2200, 1, 1, 0, 0, 0, 0, time.Local),
+			}},
+			Lease: 123,
+		},
 	}
 
 	recordSize := tag_local.TagRecordArrayFactory.GetBlockDeviceBackedRecordSize()
 	file, err := os.Create(filepath.Join(t.TempDir(), "tags"))
 	require.NoError(t, err)
 	t.Cleanup(func() { file.Close() })
-	require.NoError(t, file.Truncate(int64(2*recordSize)))
+	require.NoError(t, file.Truncate(int64(recordSize)))
 
-	// Write records without verifying them.
-	clientOnly := tag_local.NewTagRecordArrayFactory(false, false).NewBlockDeviceBackedRecordArray(file)
-	require.NoError(t, clientOnly.Put(0, validRecord, struct{}{}))
-	require.NoError(t, clientOnly.Put(1, forgedRecord, struct{}{}))
-
-	// A storage shard that does not verify signatures at all
-	// trusts them.
-	readRecord, err := clientOnly.Get(1, struct{}{})
+	require.NoError(t, tag_local.NewTagRecordArrayFactory(false).NewBlockDeviceBackedRecordArray(file).Put(0, forgedRecord, struct{}{}))
+	var checksum [8]byte
+	_, err = file.ReadAt(checksum[:], int64(recordSize-8))
 	require.NoError(t, err)
-	require.Equal(t, forgedRecord, readRecord)
+	binary.LittleEndian.PutUint64(checksum[:], binary.LittleEndian.Uint64(checksum[:])^0x9e3779b97f4a7c15)
+	_, err = file.WriteAt(checksum[:], int64(recordSize-8))
+	require.NoError(t, err)
 
-	// Storage shards that verify signatures before writing must
-	// verify these records upon reading, regardless of whether
-	// they verify the records they wrote themselves.
 	for _, verifySignaturesOnRead := range []bool{true, false} {
-		recordArray := tag_local.NewTagRecordArrayFactory(verifySignaturesOnRead, true).NewBlockDeviceBackedRecordArray(file)
-		readRecord, err := recordArray.Get(0, struct{}{})
-		require.NoError(t, err)
-		require.Equal(t, validRecord, readRecord)
-		_, err = recordArray.Get(1, struct{}{})
+		_, err := tag_local.NewTagRecordArrayFactory(verifySignaturesOnRead).NewBlockDeviceBackedRecordArray(file).Get(0, struct{}{})
 		require.Equal(t, lossymap.ErrRecordInvalidOrExpired, err)
 	}
 }

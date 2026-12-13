@@ -64,46 +64,39 @@ func TestUpdaterServer(t *testing.T) {
 			}.Build(),
 		}.Build()
 	}
-	newServer := func(updater *recordingUpdater, verifySignatures bool) tag_pb.UpdaterServer {
+	newServer := func(updater *recordingUpdater) tag_pb.UpdaterServer {
 		return tag.NewUpdaterServer(
 			updater,
 			object.NewWatermark(clock.SystemClock, time.Minute, []byte("incarnation"), []byte("hash"), func() {}),
-			verifySignatures,
 		)
 	}
 
-	t.Run("VerifyValidSignature", func(t *testing.T) {
+	t.Run("ValidSignature", func(t *testing.T) {
 		updater := &recordingUpdater{}
-		_, err := newServer(updater, true).UpdateTag(context.Background(), newRequest(signedValue))
+		_, err := newServer(updater).UpdateTag(context.Background(), newRequest(signedValue))
 		require.NoError(t, err)
 		require.Equal(t, []tag.SignedValue{signedValue}, updater.values)
 	})
 
-	t.Run("VerifyInvalidSignature", func(t *testing.T) {
-		// Values carrying an invalid signature must not be
-		// stored if signatures are verified.
-		updater := &recordingUpdater{}
-		_, err := newServer(updater, true).UpdateTag(context.Background(), newRequest(forgedValue))
-		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Invalid signed value: Invalid signature"), err)
-		require.Empty(t, updater.values)
+	t.Run("InvalidSignature", func(t *testing.T) {
+		// Values carrying an invalid signature must never be
+		// stored. Storage shards may trust the records they
+		// wrote, and there is no way to disable this check,
+		// regardless of the value of BONANZA_PROTO_C3.
+		for _, value := range []string{"", "boundary", "client-only"} {
+			t.Setenv("BONANZA_PROTO_C3", value)
+			updater := &recordingUpdater{}
+			_, err := newServer(updater).UpdateTag(context.Background(), newRequest(forgedValue))
+			testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Invalid signed value: Invalid signature"), err)
+			require.Empty(t, updater.values)
+		}
 	})
 
-	t.Run("NoVerifyInvalidSignature", func(t *testing.T) {
-		// If signatures are not verified, values are stored
-		// as is.
-		updater := &recordingUpdater{}
-		_, err := newServer(updater, false).UpdateTag(context.Background(), newRequest(forgedValue))
-		require.NoError(t, err)
-		require.Equal(t, []tag.SignedValue{forgedValue}, updater.values)
-	})
-
-	t.Run("NoVerifyMalformedSignature", func(t *testing.T) {
-		// Even if signatures are not verified, they must be
-		// of the right size.
+	t.Run("MalformedSignature", func(t *testing.T) {
 		updater := &recordingUpdater{}
 		request := newRequest(signedValue)
 		request.GetSignedValue().SetSignature([]byte{1, 2, 3})
-		_, err := newServer(updater, false).UpdateTag(context.Background(), request)
+		_, err := newServer(updater).UpdateTag(context.Background(), request)
 		testutil.RequireEqualStatus(t, status.Error(codes.InvalidArgument, "Invalid signed value: Signature is 3 bytes in size, while 64 bytes were expected"), err)
 		require.Empty(t, updater.values)
 	})
@@ -112,25 +105,29 @@ func TestUpdaterServer(t *testing.T) {
 func TestPrototypeVerificationMode(t *testing.T) {
 	for _, tc := range []struct {
 		value          string
+		mode           tag.PrototypeVerificationMode
 		shardRead      bool
-		shardUpdate    bool
 		frontendVerify bool
 	}{
 		// Unset and unrecognized values must keep verifying
-		// signatures everywhere.
-		{"", true, true, true},
-		{"all", true, true, true},
-		{"Boundary", true, true, true},
-		{"boundary", false, true, false},
-		{"client-only", false, false, false},
+		// signatures everywhere. This includes "client-only",
+		// which used to disable verification inside storage
+		// shards.
+		{"", tag.PrototypeVerificationModeAll, true, true},
+		{"all", tag.PrototypeVerificationModeAll, true, true},
+		{"Boundary", tag.PrototypeVerificationModeAll, true, true},
+		{"client-only", tag.PrototypeVerificationModeAll, true, true},
+		{"boundary", tag.PrototypeVerificationModeBoundary, false, false},
 	} {
 		mode := tag.ParsePrototypeVerificationMode(tc.value)
+		require.Equal(t, tc.mode, mode, tc.value)
 		require.Equal(t, tc.shardRead, mode.VerifySignaturesOnShardRead(), tc.value)
-		require.Equal(t, tc.shardUpdate, mode.VerifySignaturesOnShardUpdate(), tc.value)
 		require.Equal(t, tc.frontendVerify, mode.VerifySignaturesInFrontend(), tc.value)
 	}
 
 	t.Setenv("BONANZA_PROTO_C3", "")
+	require.Equal(t, tag.PrototypeVerificationModeAll, tag.GetPrototypeVerificationMode())
+	t.Setenv("BONANZA_PROTO_C3", "client-only")
 	require.Equal(t, tag.PrototypeVerificationModeAll, tag.GetPrototypeVerificationMode())
 	t.Setenv("BONANZA_PROTO_C3", "boundary")
 	require.Equal(t, tag.PrototypeVerificationModeBoundary, tag.GetPrototypeVerificationMode())
