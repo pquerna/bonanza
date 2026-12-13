@@ -156,7 +156,13 @@ func TestWatermarkPoller(t *testing.T) {
 	// expected incarnation depends on the storage server to which
 	// the request is sent.
 	now.set(time.Unix(1005, 0))
-	testutil.RequireEqualProto(t, leaseValidationContext(950, 1000, hash1, "a1"), <-getAsync(sourceA))
+	leaseValidationContextA := <-getAsync(sourceA)
+	testutil.RequireEqualProto(t, leaseValidationContext(950, 1000, hash1, "a1"), leaseValidationContextA)
+
+	// Until the watermarks are polled again, the same message
+	// should be returned, so that callers can detect that requests
+	// may share it.
+	require.Same(t, leaseValidationContextA, <-getAsync(sourceA))
 
 	// If the watermark of a storage server cannot be obtained,
 	// the one obtained previously continues to be used. The time

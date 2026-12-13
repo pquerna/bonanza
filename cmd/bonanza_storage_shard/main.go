@@ -66,6 +66,12 @@ func main() {
 		if err := watermarkLookahead.CheckValid(); err != nil {
 			return util.StatusWrap(err, "Invalid watermark lookahead")
 		}
+
+		maximumConcurrentUploadsPerStream := int(configuration.GetMaximumConcurrentUploadsPerStream())
+		if maximumConcurrentUploadsPerStream == 0 {
+			return status.Error(codes.InvalidArgument, "Maximum number of concurrent uploads per stream must be positive")
+		}
+
 		var localObjectStore object_local.Store
 		var clusterWatermark *object.Watermark
 		getWatermark := func() time.Time {
@@ -229,6 +235,7 @@ func main() {
 						/* getWatermark = */ func() (time.Time, time.Time) {
 							return localObjectStore.GetWatermark(), clock.SystemClock.Now()
 						},
+						maximumConcurrentUploadsPerStream,
 					),
 				)
 				tag_pb.RegisterResolverServer(

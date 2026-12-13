@@ -120,15 +120,15 @@ var Downloader_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Uploader_UploadObject_FullMethodName = "/bonanza.storage.object.Uploader/UploadObject"
-	Uploader_GetWatermark_FullMethodName = "/bonanza.storage.object.Uploader/GetWatermark"
+	Uploader_UploadObjects_FullMethodName = "/bonanza.storage.object.Uploader/UploadObjects"
+	Uploader_GetWatermark_FullMethodName  = "/bonanza.storage.object.Uploader/GetWatermark"
 )
 
 // UploaderClient is the client API for Uploader service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type UploaderClient interface {
-	UploadObject(ctx context.Context, in *UploadObjectRequest, opts ...grpc.CallOption) (*UploadObjectResponse, error)
+	UploadObjects(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[UploadObjectsRequest, UploadObjectsResponse], error)
 	GetWatermark(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*GetWatermarkResponse, error)
 }
 
@@ -140,15 +140,18 @@ func NewUploaderClient(cc grpc.ClientConnInterface) UploaderClient {
 	return &uploaderClient{cc}
 }
 
-func (c *uploaderClient) UploadObject(ctx context.Context, in *UploadObjectRequest, opts ...grpc.CallOption) (*UploadObjectResponse, error) {
+func (c *uploaderClient) UploadObjects(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[UploadObjectsRequest, UploadObjectsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(UploadObjectResponse)
-	err := c.cc.Invoke(ctx, Uploader_UploadObject_FullMethodName, in, out, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Uploader_ServiceDesc.Streams[0], Uploader_UploadObjects_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	x := &grpc.GenericClientStream[UploadObjectsRequest, UploadObjectsResponse]{ClientStream: stream}
+	return x, nil
 }
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Uploader_UploadObjectsClient = grpc.BidiStreamingClient[UploadObjectsRequest, UploadObjectsResponse]
 
 func (c *uploaderClient) GetWatermark(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*GetWatermarkResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -164,7 +167,7 @@ func (c *uploaderClient) GetWatermark(ctx context.Context, in *emptypb.Empty, op
 // All implementations should embed UnimplementedUploaderServer
 // for forward compatibility.
 type UploaderServer interface {
-	UploadObject(context.Context, *UploadObjectRequest) (*UploadObjectResponse, error)
+	UploadObjects(grpc.BidiStreamingServer[UploadObjectsRequest, UploadObjectsResponse]) error
 	GetWatermark(context.Context, *emptypb.Empty) (*GetWatermarkResponse, error)
 }
 
@@ -175,8 +178,8 @@ type UploaderServer interface {
 // pointer dereference when methods are called.
 type UnimplementedUploaderServer struct{}
 
-func (UnimplementedUploaderServer) UploadObject(context.Context, *UploadObjectRequest) (*UploadObjectResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method UploadObject not implemented")
+func (UnimplementedUploaderServer) UploadObjects(grpc.BidiStreamingServer[UploadObjectsRequest, UploadObjectsResponse]) error {
+	return status.Error(codes.Unimplemented, "method UploadObjects not implemented")
 }
 func (UnimplementedUploaderServer) GetWatermark(context.Context, *emptypb.Empty) (*GetWatermarkResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetWatermark not implemented")
@@ -201,23 +204,12 @@ func RegisterUploaderServer(s grpc.ServiceRegistrar, srv UploaderServer) {
 	s.RegisterService(&Uploader_ServiceDesc, srv)
 }
 
-func _Uploader_UploadObject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(UploadObjectRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(UploaderServer).UploadObject(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: Uploader_UploadObject_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(UploaderServer).UploadObject(ctx, req.(*UploadObjectRequest))
-	}
-	return interceptor(ctx, in, info, handler)
+func _Uploader_UploadObjects_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(UploaderServer).UploadObjects(&grpc.GenericServerStream[UploadObjectsRequest, UploadObjectsResponse]{ServerStream: stream})
 }
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Uploader_UploadObjectsServer = grpc.BidiStreamingServer[UploadObjectsRequest, UploadObjectsResponse]
 
 func _Uploader_GetWatermark_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(emptypb.Empty)
@@ -245,14 +237,17 @@ var Uploader_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*UploaderServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
-			MethodName: "UploadObject",
-			Handler:    _Uploader_UploadObject_Handler,
-		},
-		{
 			MethodName: "GetWatermark",
 			Handler:    _Uploader_GetWatermark_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "UploadObjects",
+			Handler:       _Uploader_UploadObjects_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "bonanza.build/pkg/proto/storage/object/object.proto",
 }

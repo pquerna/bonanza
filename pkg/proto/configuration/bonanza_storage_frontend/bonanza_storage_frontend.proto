@@ -64,6 +64,10 @@ message ApplicationConfiguration {
   // processes. These storage nodes are placed in a mirrored and sharded
   // configuration. This list can be used to specify all shards
   // belonging to the second replica of the mirror.
+  //
+  // If left empty, objects and tags are only stored in replica A, and
+  // no mirroring is performed. This halves the number of requests
+  // issued against shards, at the cost of having no redundancy.
   map<string, Shard> shards_replica_b = 7;
 
   // Cache that resides on disk of objects read from individual shards,

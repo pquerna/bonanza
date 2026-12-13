@@ -9,7 +9,7 @@ import (
 )
 
 const rawObjectFileDescriptor = "" +
-	"\x1e\xc0\x12\x1c\x13\x1a\x00N\x00\xe2\x00\x82\x01\xfa\x01x\x03\x1c\x04\x9e\x04t\x05\x16\x06\xa2\x06\x84\a\x00\b\xb8\b" +
+	"\x1e\xfc\x15X\x16\x1e\x00N\x00\xe2\x00\x82\x01\xfa\x01\xbe\x02\x18\x04\x96\x04\x92\x05$\x06\n\a\xac\a8\b\x1a\t\x96\tN\n" +
 	"\x04bonanza.storage.object.ReferenceFormat" +
 	"\f\x82\x00bonanza.storage.object.Namespace\x02\"" +
 	"\x1c04instanceName\x01\n" +
@@ -19,33 +19,42 @@ const rawObjectFileDescriptor = "" +
 	"\x1c$(reference\x02\v" +
 	"\f\xb4bonanza.storage.object.DownloadObjectResponse" +
 	"\x1c $contents\x01\v" +
-	"\f\xaa\x00bonanza.storage.object.UploadObjectRequest\n\x00\"\x00>\x00X\x00\x96\x00\xd0\x00" +
-	"\x9c\x01$(,namespace\x01\r\x01" +
-	"\x1c$(reference\x02\v" +
-	"\x1c $contents\x03\v" +
-	"<`dhoutgoingReferencesLeases\x04\v\x01" +
-	"\x1c`dwantContentsIfIncomplete\x05\x01" +
-	"\x9c\x01X\\`leaseValidationContext\x06\r\n" +
-	"\f\xae\x00bonanza.storage.object.UploadObjectResponse\x02 " +
-	"\x9c\x01 $(complete\x01\r\x06" +
-	"\x9c\x01(,0incomplete\x02\r\a" +
-	"\f\xd0\x00bonanza.storage.object.UploadObjectResponse.Complete" +
+	"\f\xae\x00bonanza.storage.object.UploadObjectsRequest\x02<" +
+	"\x9c\x01X\\`leaseValidationContext\x01\r\f" +
+	"\xbc\x01(,04operations\x02\r\x01\x05" +
+	"\f\xd6\x00bonanza.storage.object.UploadObjectsRequest.Operation\n\x0e0Lf\xa4" +
+	"\x1c\b\fid\x01\a" +
+	"\x9c\x01$(,namespace\x02\r\x01" +
+	"\x1c$(reference\x03\v" +
+	"\x1c $contents\x04\v" +
+	"<`dhoutgoingReferencesLeases\x05\v\x01" +
+	"\x1c`dwantContentsIfIncomplete\x06\x01" +
+	"\f\xb0bonanza.storage.object.UploadObjectsResponse" +
+	"\xbc\x01\x1c $(results\x01\r\x01\a" +
+	"\f\xce\x00bonanza.storage.object.UploadObjectsResponse.Result\b\x0e.Rn" +
+	"\x1c\b\fid\x01\a" +
+	"\x9c\x01 $(complete\x02\r\b" +
+	"\x9c\x01(,0incomplete\x03\r\t" +
+	"\\\x1c $missing\x04\r\x01" +
+	"\\\x14\x18\x1cerror\x05\r\x03" +
+	"\f\xf0\x00bonanza.storage.object.UploadObjectsResponse.Result.Complete" +
 	"\x1c\x14\x18lease\x01\v" +
-	"\f\xda\x00bonanza.storage.object.UploadObjectResponse.Incomplete\x02\x1a" +
+	"\f\xfa\x00bonanza.storage.object.UploadObjectsResponse.Result.Incomplet" +
+	"e\x02\x1a" +
 	"\x1c $contents\x01\v" +
 	"<ptxwantOutgoingReferencesLeases\x02\x06\x01" +
 	"\f\xae\x00bonanza.storage.object.GetWatermarkResponse\x02\"" +
-	"\x9c\x01$(,watermark\x01\r\t" +
+	"\x9c\x01$(,watermark\x01\r\v" +
 	"\x1c,0incarnation\x02\v" +
 	"\f\x82\x00bonanza.storage.object.Watermark\x02 " +
 	"\\$(,watermark\x01\r\x02" +
 	"\\(,0obtainedAt\x02\r\x02" +
 	"\f\xb6\x00bonanza.storage.object.LeaseValidationContext\x04\"L" +
-	"\x9c\x01$(,watermark\x01\r\t" +
+	"\x9c\x01$(,watermark\x01\r\v" +
 	"\x1c@DincarnationsHash\x02\v" +
 	"\x1cLPexpectedIncarnation\x03\v" +
 	"\f\xb0bonanza.storage.object.IncarnationsHashInput" +
-	"\xbc\x01\x18\x1c $shards\x01\r\x01\f" +
+	"\xbc\x01\x18\x1c $shards\x01\r\x01\x0e" +
 	"\f\xca\x00bonanza.storage.object.IncarnationsHashInput.Shard\x04\x12(" +
 	"\x1c\x10\x14name\x01\n" +
 	"\x1c\x18\x1cweight\x02\x06" +
@@ -58,4 +67,4 @@ const rawObjectFileDescriptor = "" +
 	"\f$SHA256_V1\x01bonanza.storage.object"
 
 // ObjectFileDescriptor contains the schema of bonanza.build/pkg/proto/storage/object/object.proto.
-var ObjectFileDescriptor = reflection.NewFileDescriptor(rawObjectFileDescriptor, wellknown.EmptyFileDescriptor, wellknown.TimestampFileDescriptor)
+var ObjectFileDescriptor = reflection.NewFileDescriptor(rawObjectFileDescriptor, wellknown.EmptyFileDescriptor, wellknown.TimestampFileDescriptor, wellknown.StatusFileDescriptor)

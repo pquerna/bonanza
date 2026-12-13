@@ -118,4 +118,13 @@ message ApplicationConfiguration {
   //
   // Recommended value: '60s'
   google.protobuf.Duration watermark_lookahead = 8;
+
+  // The maximum number of operations of a single UploadObjects() stream
+  // that are processed concurrently. Further operations are only
+  // received once others have completed and their results have been
+  // sent, causing gRPC's flow control to apply backpressure to the
+  // client.
+  //
+  // Recommended value: 100
+  uint32 maximum_concurrent_uploads_per_stream = 9;
 }

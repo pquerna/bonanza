@@ -16,6 +16,7 @@ go_library(
         "//pkg/storage/object",
         "//pkg/storage/object/grpc",
         "//pkg/storage/object/local",
+        "//pkg/storage/object/metrics",
         "//pkg/storage/object/mirrored",
         "//pkg/storage/object/readcaching",
         "//pkg/storage/object/sharded",

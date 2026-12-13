@@ -7,6 +7,7 @@
 package object
 
 import (
+	status "google.golang.org/genproto/googleapis/rpc/status"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	emptypb "google.golang.org/protobuf/types/known/emptypb"
@@ -322,32 +323,28 @@ func (b0 DownloadObjectResponse_builder) Build() *DownloadObjectResponse {
 	return m0
 }
 
-type UploadObjectRequest struct {
-	state                               protoimpl.MessageState  `protogen:"opaque.v1"`
-	xxx_hidden_Namespace                *Namespace              `protobuf:"bytes,1,opt,name=namespace"`
-	xxx_hidden_Reference                []byte                  `protobuf:"bytes,2,opt,name=reference"`
-	xxx_hidden_Contents                 []byte                  `protobuf:"bytes,3,opt,name=contents"`
-	xxx_hidden_OutgoingReferencesLeases [][]byte                `protobuf:"bytes,4,rep,name=outgoing_references_leases,json=outgoingReferencesLeases"`
-	xxx_hidden_WantContentsIfIncomplete bool                    `protobuf:"varint,5,opt,name=want_contents_if_incomplete,json=wantContentsIfIncomplete"`
-	xxx_hidden_LeaseValidationContext   *LeaseValidationContext `protobuf:"bytes,6,opt,name=lease_validation_context,json=leaseValidationContext"`
-	unknownFields                       protoimpl.UnknownFields
-	sizeCache                           protoimpl.SizeCache
+type UploadObjectsRequest struct {
+	state                             protoimpl.MessageState             `protogen:"opaque.v1"`
+	xxx_hidden_LeaseValidationContext *LeaseValidationContext            `protobuf:"bytes,1,opt,name=lease_validation_context,json=leaseValidationContext"`
+	xxx_hidden_Operations             *[]*UploadObjectsRequest_Operation `protobuf:"bytes,2,rep,name=operations"`
+	unknownFields                     protoimpl.UnknownFields
+	sizeCache                         protoimpl.SizeCache
 }
 
-func (x *UploadObjectRequest) Reset() {
-	*x = UploadObjectRequest{}
+func (x *UploadObjectsRequest) Reset() {
+	*x = UploadObjectsRequest{}
 	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *UploadObjectRequest) String() string {
+func (x *UploadObjectsRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*UploadObjectRequest) ProtoMessage() {}
+func (*UploadObjectsRequest) ProtoMessage() {}
 
-func (x *UploadObjectRequest) ProtoReflect() protoreflect.Message {
+func (x *UploadObjectsRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -359,145 +356,78 @@ func (x *UploadObjectRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-func (x *UploadObjectRequest) GetNamespace() *Namespace {
-	if x != nil {
-		return x.xxx_hidden_Namespace
-	}
-	return nil
-}
-
-func (x *UploadObjectRequest) GetReference() []byte {
-	if x != nil {
-		return x.xxx_hidden_Reference
-	}
-	return nil
-}
-
-func (x *UploadObjectRequest) GetContents() []byte {
-	if x != nil {
-		return x.xxx_hidden_Contents
-	}
-	return nil
-}
-
-func (x *UploadObjectRequest) GetOutgoingReferencesLeases() [][]byte {
-	if x != nil {
-		return x.xxx_hidden_OutgoingReferencesLeases
-	}
-	return nil
-}
-
-func (x *UploadObjectRequest) GetWantContentsIfIncomplete() bool {
-	if x != nil {
-		return x.xxx_hidden_WantContentsIfIncomplete
-	}
-	return false
-}
-
-func (x *UploadObjectRequest) GetLeaseValidationContext() *LeaseValidationContext {
+func (x *UploadObjectsRequest) GetLeaseValidationContext() *LeaseValidationContext {
 	if x != nil {
 		return x.xxx_hidden_LeaseValidationContext
 	}
 	return nil
 }
 
-func (x *UploadObjectRequest) SetNamespace(v *Namespace) {
-	x.xxx_hidden_Namespace = v
-}
-
-func (x *UploadObjectRequest) SetReference(v []byte) {
-	if v == nil {
-		v = []byte{}
+func (x *UploadObjectsRequest) GetOperations() []*UploadObjectsRequest_Operation {
+	if x != nil {
+		if x.xxx_hidden_Operations != nil {
+			return *x.xxx_hidden_Operations
+		}
 	}
-	x.xxx_hidden_Reference = v
+	return nil
 }
 
-func (x *UploadObjectRequest) SetContents(v []byte) {
-	if v == nil {
-		v = []byte{}
-	}
-	x.xxx_hidden_Contents = v
-}
-
-func (x *UploadObjectRequest) SetOutgoingReferencesLeases(v [][]byte) {
-	x.xxx_hidden_OutgoingReferencesLeases = v
-}
-
-func (x *UploadObjectRequest) SetWantContentsIfIncomplete(v bool) {
-	x.xxx_hidden_WantContentsIfIncomplete = v
-}
-
-func (x *UploadObjectRequest) SetLeaseValidationContext(v *LeaseValidationContext) {
+func (x *UploadObjectsRequest) SetLeaseValidationContext(v *LeaseValidationContext) {
 	x.xxx_hidden_LeaseValidationContext = v
 }
 
-func (x *UploadObjectRequest) HasNamespace() bool {
-	if x == nil {
-		return false
-	}
-	return x.xxx_hidden_Namespace != nil
+func (x *UploadObjectsRequest) SetOperations(v []*UploadObjectsRequest_Operation) {
+	x.xxx_hidden_Operations = &v
 }
 
-func (x *UploadObjectRequest) HasLeaseValidationContext() bool {
+func (x *UploadObjectsRequest) HasLeaseValidationContext() bool {
 	if x == nil {
 		return false
 	}
 	return x.xxx_hidden_LeaseValidationContext != nil
 }
 
-func (x *UploadObjectRequest) ClearNamespace() {
-	x.xxx_hidden_Namespace = nil
-}
-
-func (x *UploadObjectRequest) ClearLeaseValidationContext() {
+func (x *UploadObjectsRequest) ClearLeaseValidationContext() {
 	x.xxx_hidden_LeaseValidationContext = nil
 }
 
-type UploadObjectRequest_builder struct {
+type UploadObjectsRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Namespace                *Namespace
-	Reference                []byte
-	Contents                 []byte
-	OutgoingReferencesLeases [][]byte
-	WantContentsIfIncomplete bool
-	LeaseValidationContext   *LeaseValidationContext
+	LeaseValidationContext *LeaseValidationContext
+	Operations             []*UploadObjectsRequest_Operation
 }
 
-func (b0 UploadObjectRequest_builder) Build() *UploadObjectRequest {
-	m0 := &UploadObjectRequest{}
+func (b0 UploadObjectsRequest_builder) Build() *UploadObjectsRequest {
+	m0 := &UploadObjectsRequest{}
 	b, x := &b0, m0
 	_, _ = b, x
-	x.xxx_hidden_Namespace = b.Namespace
-	x.xxx_hidden_Reference = b.Reference
-	x.xxx_hidden_Contents = b.Contents
-	x.xxx_hidden_OutgoingReferencesLeases = b.OutgoingReferencesLeases
-	x.xxx_hidden_WantContentsIfIncomplete = b.WantContentsIfIncomplete
 	x.xxx_hidden_LeaseValidationContext = b.LeaseValidationContext
+	x.xxx_hidden_Operations = &b.Operations
 	return m0
 }
 
-type UploadObjectResponse struct {
-	state           protoimpl.MessageState      `protogen:"opaque.v1"`
-	xxx_hidden_Type isUploadObjectResponse_Type `protobuf_oneof:"type"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+type UploadObjectsResponse struct {
+	state              protoimpl.MessageState           `protogen:"opaque.v1"`
+	xxx_hidden_Results *[]*UploadObjectsResponse_Result `protobuf:"bytes,1,rep,name=results"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
-func (x *UploadObjectResponse) Reset() {
-	*x = UploadObjectResponse{}
+func (x *UploadObjectsResponse) Reset() {
+	*x = UploadObjectsResponse{}
 	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *UploadObjectResponse) String() string {
+func (x *UploadObjectsResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*UploadObjectResponse) ProtoMessage() {}
+func (*UploadObjectsResponse) ProtoMessage() {}
 
-func (x *UploadObjectResponse) ProtoReflect() protoreflect.Message {
+func (x *UploadObjectsResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -509,144 +439,32 @@ func (x *UploadObjectResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-func (x *UploadObjectResponse) GetComplete() *UploadObjectResponse_Complete {
+func (x *UploadObjectsResponse) GetResults() []*UploadObjectsResponse_Result {
 	if x != nil {
-		if x, ok := x.xxx_hidden_Type.(*uploadObjectResponse_Complete_); ok {
-			return x.Complete
+		if x.xxx_hidden_Results != nil {
+			return *x.xxx_hidden_Results
 		}
 	}
 	return nil
 }
 
-func (x *UploadObjectResponse) GetIncomplete() *UploadObjectResponse_Incomplete {
-	if x != nil {
-		if x, ok := x.xxx_hidden_Type.(*uploadObjectResponse_Incomplete_); ok {
-			return x.Incomplete
-		}
-	}
-	return nil
+func (x *UploadObjectsResponse) SetResults(v []*UploadObjectsResponse_Result) {
+	x.xxx_hidden_Results = &v
 }
 
-func (x *UploadObjectResponse) SetComplete(v *UploadObjectResponse_Complete) {
-	if v == nil {
-		x.xxx_hidden_Type = nil
-		return
-	}
-	x.xxx_hidden_Type = &uploadObjectResponse_Complete_{v}
-}
-
-func (x *UploadObjectResponse) SetIncomplete(v *UploadObjectResponse_Incomplete) {
-	if v == nil {
-		x.xxx_hidden_Type = nil
-		return
-	}
-	x.xxx_hidden_Type = &uploadObjectResponse_Incomplete_{v}
-}
-
-func (x *UploadObjectResponse) HasType() bool {
-	if x == nil {
-		return false
-	}
-	return x.xxx_hidden_Type != nil
-}
-
-func (x *UploadObjectResponse) HasComplete() bool {
-	if x == nil {
-		return false
-	}
-	_, ok := x.xxx_hidden_Type.(*uploadObjectResponse_Complete_)
-	return ok
-}
-
-func (x *UploadObjectResponse) HasIncomplete() bool {
-	if x == nil {
-		return false
-	}
-	_, ok := x.xxx_hidden_Type.(*uploadObjectResponse_Incomplete_)
-	return ok
-}
-
-func (x *UploadObjectResponse) ClearType() {
-	x.xxx_hidden_Type = nil
-}
-
-func (x *UploadObjectResponse) ClearComplete() {
-	if _, ok := x.xxx_hidden_Type.(*uploadObjectResponse_Complete_); ok {
-		x.xxx_hidden_Type = nil
-	}
-}
-
-func (x *UploadObjectResponse) ClearIncomplete() {
-	if _, ok := x.xxx_hidden_Type.(*uploadObjectResponse_Incomplete_); ok {
-		x.xxx_hidden_Type = nil
-	}
-}
-
-const UploadObjectResponse_Type_not_set_case case_UploadObjectResponse_Type = 0
-const UploadObjectResponse_Complete_case case_UploadObjectResponse_Type = 1
-const UploadObjectResponse_Incomplete_case case_UploadObjectResponse_Type = 2
-
-func (x *UploadObjectResponse) WhichType() case_UploadObjectResponse_Type {
-	if x == nil {
-		return UploadObjectResponse_Type_not_set_case
-	}
-	switch x.xxx_hidden_Type.(type) {
-	case *uploadObjectResponse_Complete_:
-		return UploadObjectResponse_Complete_case
-	case *uploadObjectResponse_Incomplete_:
-		return UploadObjectResponse_Incomplete_case
-	default:
-		return UploadObjectResponse_Type_not_set_case
-	}
-}
-
-type UploadObjectResponse_builder struct {
+type UploadObjectsResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	// Fields of oneof xxx_hidden_Type:
-	Complete   *UploadObjectResponse_Complete
-	Incomplete *UploadObjectResponse_Incomplete
-	// -- end of xxx_hidden_Type
+	Results []*UploadObjectsResponse_Result
 }
 
-func (b0 UploadObjectResponse_builder) Build() *UploadObjectResponse {
-	m0 := &UploadObjectResponse{}
+func (b0 UploadObjectsResponse_builder) Build() *UploadObjectsResponse {
+	m0 := &UploadObjectsResponse{}
 	b, x := &b0, m0
 	_, _ = b, x
-	if b.Complete != nil {
-		x.xxx_hidden_Type = &uploadObjectResponse_Complete_{b.Complete}
-	}
-	if b.Incomplete != nil {
-		x.xxx_hidden_Type = &uploadObjectResponse_Incomplete_{b.Incomplete}
-	}
+	x.xxx_hidden_Results = &b.Results
 	return m0
 }
-
-type case_UploadObjectResponse_Type protoreflect.FieldNumber
-
-func (x case_UploadObjectResponse_Type) String() string {
-	md := file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[5].Descriptor()
-	if x == 0 {
-		return "not set"
-	}
-	return protoimpl.X.MessageFieldStringOf(md, protoreflect.FieldNumber(x))
-}
-
-type isUploadObjectResponse_Type interface {
-	isUploadObjectResponse_Type()
-}
-
-type uploadObjectResponse_Complete_ struct {
-	Complete *UploadObjectResponse_Complete `protobuf:"bytes,1,opt,name=complete,oneof"`
-}
-
-type uploadObjectResponse_Incomplete_ struct {
-	Incomplete *UploadObjectResponse_Incomplete `protobuf:"bytes,2,opt,name=incomplete,oneof"`
-}
-
-func (*uploadObjectResponse_Complete_) isUploadObjectResponse_Type() {}
-
-func (*uploadObjectResponse_Incomplete_) isUploadObjectResponse_Type() {}
 
 type GetWatermarkResponse struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
@@ -1058,27 +876,32 @@ func (b0 Limit_builder) Build() *Limit {
 	return m0
 }
 
-type UploadObjectResponse_Complete struct {
-	state            protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Lease []byte                 `protobuf:"bytes,1,opt,name=lease"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+type UploadObjectsRequest_Operation struct {
+	state                               protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Id                       uint64                 `protobuf:"varint,1,opt,name=id"`
+	xxx_hidden_Namespace                *Namespace             `protobuf:"bytes,2,opt,name=namespace"`
+	xxx_hidden_Reference                []byte                 `protobuf:"bytes,3,opt,name=reference"`
+	xxx_hidden_Contents                 []byte                 `protobuf:"bytes,4,opt,name=contents"`
+	xxx_hidden_OutgoingReferencesLeases [][]byte               `protobuf:"bytes,5,rep,name=outgoing_references_leases,json=outgoingReferencesLeases"`
+	xxx_hidden_WantContentsIfIncomplete bool                   `protobuf:"varint,6,opt,name=want_contents_if_incomplete,json=wantContentsIfIncomplete"`
+	unknownFields                       protoimpl.UnknownFields
+	sizeCache                           protoimpl.SizeCache
 }
 
-func (x *UploadObjectResponse_Complete) Reset() {
-	*x = UploadObjectResponse_Complete{}
+func (x *UploadObjectsRequest_Operation) Reset() {
+	*x = UploadObjectsRequest_Operation{}
 	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *UploadObjectResponse_Complete) String() string {
+func (x *UploadObjectsRequest_Operation) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*UploadObjectResponse_Complete) ProtoMessage() {}
+func (*UploadObjectsRequest_Operation) ProtoMessage() {}
 
-func (x *UploadObjectResponse_Complete) ProtoReflect() protoreflect.Message {
+func (x *UploadObjectsRequest_Operation) ProtoReflect() protoreflect.Message {
 	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1090,35 +913,447 @@ func (x *UploadObjectResponse_Complete) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-func (x *UploadObjectResponse_Complete) GetLease() []byte {
+func (x *UploadObjectsRequest_Operation) GetId() uint64 {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return 0
+}
+
+func (x *UploadObjectsRequest_Operation) GetNamespace() *Namespace {
+	if x != nil {
+		return x.xxx_hidden_Namespace
+	}
+	return nil
+}
+
+func (x *UploadObjectsRequest_Operation) GetReference() []byte {
+	if x != nil {
+		return x.xxx_hidden_Reference
+	}
+	return nil
+}
+
+func (x *UploadObjectsRequest_Operation) GetContents() []byte {
+	if x != nil {
+		return x.xxx_hidden_Contents
+	}
+	return nil
+}
+
+func (x *UploadObjectsRequest_Operation) GetOutgoingReferencesLeases() [][]byte {
+	if x != nil {
+		return x.xxx_hidden_OutgoingReferencesLeases
+	}
+	return nil
+}
+
+func (x *UploadObjectsRequest_Operation) GetWantContentsIfIncomplete() bool {
+	if x != nil {
+		return x.xxx_hidden_WantContentsIfIncomplete
+	}
+	return false
+}
+
+func (x *UploadObjectsRequest_Operation) SetId(v uint64) {
+	x.xxx_hidden_Id = v
+}
+
+func (x *UploadObjectsRequest_Operation) SetNamespace(v *Namespace) {
+	x.xxx_hidden_Namespace = v
+}
+
+func (x *UploadObjectsRequest_Operation) SetReference(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Reference = v
+}
+
+func (x *UploadObjectsRequest_Operation) SetContents(v []byte) {
+	if v == nil {
+		v = []byte{}
+	}
+	x.xxx_hidden_Contents = v
+}
+
+func (x *UploadObjectsRequest_Operation) SetOutgoingReferencesLeases(v [][]byte) {
+	x.xxx_hidden_OutgoingReferencesLeases = v
+}
+
+func (x *UploadObjectsRequest_Operation) SetWantContentsIfIncomplete(v bool) {
+	x.xxx_hidden_WantContentsIfIncomplete = v
+}
+
+func (x *UploadObjectsRequest_Operation) HasNamespace() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Namespace != nil
+}
+
+func (x *UploadObjectsRequest_Operation) ClearNamespace() {
+	x.xxx_hidden_Namespace = nil
+}
+
+type UploadObjectsRequest_Operation_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id                       uint64
+	Namespace                *Namespace
+	Reference                []byte
+	Contents                 []byte
+	OutgoingReferencesLeases [][]byte
+	WantContentsIfIncomplete bool
+}
+
+func (b0 UploadObjectsRequest_Operation_builder) Build() *UploadObjectsRequest_Operation {
+	m0 := &UploadObjectsRequest_Operation{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Id = b.Id
+	x.xxx_hidden_Namespace = b.Namespace
+	x.xxx_hidden_Reference = b.Reference
+	x.xxx_hidden_Contents = b.Contents
+	x.xxx_hidden_OutgoingReferencesLeases = b.OutgoingReferencesLeases
+	x.xxx_hidden_WantContentsIfIncomplete = b.WantContentsIfIncomplete
+	return m0
+}
+
+type UploadObjectsResponse_Result struct {
+	state           protoimpl.MessageState              `protogen:"opaque.v1"`
+	xxx_hidden_Id   uint64                              `protobuf:"varint,1,opt,name=id"`
+	xxx_hidden_Type isUploadObjectsResponse_Result_Type `protobuf_oneof:"type"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *UploadObjectsResponse_Result) Reset() {
+	*x = UploadObjectsResponse_Result{}
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UploadObjectsResponse_Result) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UploadObjectsResponse_Result) ProtoMessage() {}
+
+func (x *UploadObjectsResponse_Result) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *UploadObjectsResponse_Result) GetId() uint64 {
+	if x != nil {
+		return x.xxx_hidden_Id
+	}
+	return 0
+}
+
+func (x *UploadObjectsResponse_Result) GetComplete() *UploadObjectsResponse_Result_Complete {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Complete_); ok {
+			return x.Complete
+		}
+	}
+	return nil
+}
+
+func (x *UploadObjectsResponse_Result) GetIncomplete() *UploadObjectsResponse_Result_Incomplete {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Incomplete_); ok {
+			return x.Incomplete
+		}
+	}
+	return nil
+}
+
+func (x *UploadObjectsResponse_Result) GetMissing() *emptypb.Empty {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Missing); ok {
+			return x.Missing
+		}
+	}
+	return nil
+}
+
+func (x *UploadObjectsResponse_Result) GetError() *status.Status {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Error); ok {
+			return x.Error
+		}
+	}
+	return nil
+}
+
+func (x *UploadObjectsResponse_Result) SetId(v uint64) {
+	x.xxx_hidden_Id = v
+}
+
+func (x *UploadObjectsResponse_Result) SetComplete(v *UploadObjectsResponse_Result_Complete) {
+	if v == nil {
+		x.xxx_hidden_Type = nil
+		return
+	}
+	x.xxx_hidden_Type = &uploadObjectsResponse_Result_Complete_{v}
+}
+
+func (x *UploadObjectsResponse_Result) SetIncomplete(v *UploadObjectsResponse_Result_Incomplete) {
+	if v == nil {
+		x.xxx_hidden_Type = nil
+		return
+	}
+	x.xxx_hidden_Type = &uploadObjectsResponse_Result_Incomplete_{v}
+}
+
+func (x *UploadObjectsResponse_Result) SetMissing(v *emptypb.Empty) {
+	if v == nil {
+		x.xxx_hidden_Type = nil
+		return
+	}
+	x.xxx_hidden_Type = &uploadObjectsResponse_Result_Missing{v}
+}
+
+func (x *UploadObjectsResponse_Result) SetError(v *status.Status) {
+	if v == nil {
+		x.xxx_hidden_Type = nil
+		return
+	}
+	x.xxx_hidden_Type = &uploadObjectsResponse_Result_Error{v}
+}
+
+func (x *UploadObjectsResponse_Result) HasType() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Type != nil
+}
+
+func (x *UploadObjectsResponse_Result) HasComplete() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Complete_)
+	return ok
+}
+
+func (x *UploadObjectsResponse_Result) HasIncomplete() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Incomplete_)
+	return ok
+}
+
+func (x *UploadObjectsResponse_Result) HasMissing() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Missing)
+	return ok
+}
+
+func (x *UploadObjectsResponse_Result) HasError() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Error)
+	return ok
+}
+
+func (x *UploadObjectsResponse_Result) ClearType() {
+	x.xxx_hidden_Type = nil
+}
+
+func (x *UploadObjectsResponse_Result) ClearComplete() {
+	if _, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Complete_); ok {
+		x.xxx_hidden_Type = nil
+	}
+}
+
+func (x *UploadObjectsResponse_Result) ClearIncomplete() {
+	if _, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Incomplete_); ok {
+		x.xxx_hidden_Type = nil
+	}
+}
+
+func (x *UploadObjectsResponse_Result) ClearMissing() {
+	if _, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Missing); ok {
+		x.xxx_hidden_Type = nil
+	}
+}
+
+func (x *UploadObjectsResponse_Result) ClearError() {
+	if _, ok := x.xxx_hidden_Type.(*uploadObjectsResponse_Result_Error); ok {
+		x.xxx_hidden_Type = nil
+	}
+}
+
+const UploadObjectsResponse_Result_Type_not_set_case case_UploadObjectsResponse_Result_Type = 0
+const UploadObjectsResponse_Result_Complete_case case_UploadObjectsResponse_Result_Type = 2
+const UploadObjectsResponse_Result_Incomplete_case case_UploadObjectsResponse_Result_Type = 3
+const UploadObjectsResponse_Result_Missing_case case_UploadObjectsResponse_Result_Type = 4
+const UploadObjectsResponse_Result_Error_case case_UploadObjectsResponse_Result_Type = 5
+
+func (x *UploadObjectsResponse_Result) WhichType() case_UploadObjectsResponse_Result_Type {
+	if x == nil {
+		return UploadObjectsResponse_Result_Type_not_set_case
+	}
+	switch x.xxx_hidden_Type.(type) {
+	case *uploadObjectsResponse_Result_Complete_:
+		return UploadObjectsResponse_Result_Complete_case
+	case *uploadObjectsResponse_Result_Incomplete_:
+		return UploadObjectsResponse_Result_Incomplete_case
+	case *uploadObjectsResponse_Result_Missing:
+		return UploadObjectsResponse_Result_Missing_case
+	case *uploadObjectsResponse_Result_Error:
+		return UploadObjectsResponse_Result_Error_case
+	default:
+		return UploadObjectsResponse_Result_Type_not_set_case
+	}
+}
+
+type UploadObjectsResponse_Result_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Id uint64
+	// Fields of oneof xxx_hidden_Type:
+	Complete   *UploadObjectsResponse_Result_Complete
+	Incomplete *UploadObjectsResponse_Result_Incomplete
+	Missing    *emptypb.Empty
+	Error      *status.Status
+	// -- end of xxx_hidden_Type
+}
+
+func (b0 UploadObjectsResponse_Result_builder) Build() *UploadObjectsResponse_Result {
+	m0 := &UploadObjectsResponse_Result{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Id = b.Id
+	if b.Complete != nil {
+		x.xxx_hidden_Type = &uploadObjectsResponse_Result_Complete_{b.Complete}
+	}
+	if b.Incomplete != nil {
+		x.xxx_hidden_Type = &uploadObjectsResponse_Result_Incomplete_{b.Incomplete}
+	}
+	if b.Missing != nil {
+		x.xxx_hidden_Type = &uploadObjectsResponse_Result_Missing{b.Missing}
+	}
+	if b.Error != nil {
+		x.xxx_hidden_Type = &uploadObjectsResponse_Result_Error{b.Error}
+	}
+	return m0
+}
+
+type case_UploadObjectsResponse_Result_Type protoreflect.FieldNumber
+
+func (x case_UploadObjectsResponse_Result_Type) String() string {
+	md := file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12].Descriptor()
+	if x == 0 {
+		return "not set"
+	}
+	return protoimpl.X.MessageFieldStringOf(md, protoreflect.FieldNumber(x))
+}
+
+type isUploadObjectsResponse_Result_Type interface {
+	isUploadObjectsResponse_Result_Type()
+}
+
+type uploadObjectsResponse_Result_Complete_ struct {
+	Complete *UploadObjectsResponse_Result_Complete `protobuf:"bytes,2,opt,name=complete,oneof"`
+}
+
+type uploadObjectsResponse_Result_Incomplete_ struct {
+	Incomplete *UploadObjectsResponse_Result_Incomplete `protobuf:"bytes,3,opt,name=incomplete,oneof"`
+}
+
+type uploadObjectsResponse_Result_Missing struct {
+	Missing *emptypb.Empty `protobuf:"bytes,4,opt,name=missing,oneof"`
+}
+
+type uploadObjectsResponse_Result_Error struct {
+	Error *status.Status `protobuf:"bytes,5,opt,name=error,oneof"`
+}
+
+func (*uploadObjectsResponse_Result_Complete_) isUploadObjectsResponse_Result_Type() {}
+
+func (*uploadObjectsResponse_Result_Incomplete_) isUploadObjectsResponse_Result_Type() {}
+
+func (*uploadObjectsResponse_Result_Missing) isUploadObjectsResponse_Result_Type() {}
+
+func (*uploadObjectsResponse_Result_Error) isUploadObjectsResponse_Result_Type() {}
+
+type UploadObjectsResponse_Result_Complete struct {
+	state            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Lease []byte                 `protobuf:"bytes,1,opt,name=lease"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *UploadObjectsResponse_Result_Complete) Reset() {
+	*x = UploadObjectsResponse_Result_Complete{}
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UploadObjectsResponse_Result_Complete) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UploadObjectsResponse_Result_Complete) ProtoMessage() {}
+
+func (x *UploadObjectsResponse_Result_Complete) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *UploadObjectsResponse_Result_Complete) GetLease() []byte {
 	if x != nil {
 		return x.xxx_hidden_Lease
 	}
 	return nil
 }
 
-func (x *UploadObjectResponse_Complete) SetLease(v []byte) {
+func (x *UploadObjectsResponse_Result_Complete) SetLease(v []byte) {
 	if v == nil {
 		v = []byte{}
 	}
 	x.xxx_hidden_Lease = v
 }
 
-type UploadObjectResponse_Complete_builder struct {
+type UploadObjectsResponse_Result_Complete_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	Lease []byte
 }
 
-func (b0 UploadObjectResponse_Complete_builder) Build() *UploadObjectResponse_Complete {
-	m0 := &UploadObjectResponse_Complete{}
+func (b0 UploadObjectsResponse_Result_Complete_builder) Build() *UploadObjectsResponse_Result_Complete {
+	m0 := &UploadObjectsResponse_Result_Complete{}
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_Lease = b.Lease
 	return m0
 }
 
-type UploadObjectResponse_Incomplete struct {
+type UploadObjectsResponse_Result_Incomplete struct {
 	state                                   protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Contents                     []byte                 `protobuf:"bytes,1,opt,name=contents"`
 	xxx_hidden_WantOutgoingReferencesLeases []uint32               `protobuf:"varint,2,rep,packed,name=want_outgoing_references_leases,json=wantOutgoingReferencesLeases"`
@@ -1126,21 +1361,21 @@ type UploadObjectResponse_Incomplete struct {
 	sizeCache                               protoimpl.SizeCache
 }
 
-func (x *UploadObjectResponse_Incomplete) Reset() {
-	*x = UploadObjectResponse_Incomplete{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12]
+func (x *UploadObjectsResponse_Result_Incomplete) Reset() {
+	*x = UploadObjectsResponse_Result_Incomplete{}
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *UploadObjectResponse_Incomplete) String() string {
+func (x *UploadObjectsResponse_Result_Incomplete) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*UploadObjectResponse_Incomplete) ProtoMessage() {}
+func (*UploadObjectsResponse_Result_Incomplete) ProtoMessage() {}
 
-func (x *UploadObjectResponse_Incomplete) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12]
+func (x *UploadObjectsResponse_Result_Incomplete) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1151,40 +1386,40 @@ func (x *UploadObjectResponse_Incomplete) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-func (x *UploadObjectResponse_Incomplete) GetContents() []byte {
+func (x *UploadObjectsResponse_Result_Incomplete) GetContents() []byte {
 	if x != nil {
 		return x.xxx_hidden_Contents
 	}
 	return nil
 }
 
-func (x *UploadObjectResponse_Incomplete) GetWantOutgoingReferencesLeases() []uint32 {
+func (x *UploadObjectsResponse_Result_Incomplete) GetWantOutgoingReferencesLeases() []uint32 {
 	if x != nil {
 		return x.xxx_hidden_WantOutgoingReferencesLeases
 	}
 	return nil
 }
 
-func (x *UploadObjectResponse_Incomplete) SetContents(v []byte) {
+func (x *UploadObjectsResponse_Result_Incomplete) SetContents(v []byte) {
 	if v == nil {
 		v = []byte{}
 	}
 	x.xxx_hidden_Contents = v
 }
 
-func (x *UploadObjectResponse_Incomplete) SetWantOutgoingReferencesLeases(v []uint32) {
+func (x *UploadObjectsResponse_Result_Incomplete) SetWantOutgoingReferencesLeases(v []uint32) {
 	x.xxx_hidden_WantOutgoingReferencesLeases = v
 }
 
-type UploadObjectResponse_Incomplete_builder struct {
+type UploadObjectsResponse_Result_Incomplete_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	Contents                     []byte
 	WantOutgoingReferencesLeases []uint32
 }
 
-func (b0 UploadObjectResponse_Incomplete_builder) Build() *UploadObjectResponse_Incomplete {
-	m0 := &UploadObjectResponse_Incomplete{}
+func (b0 UploadObjectsResponse_Result_Incomplete_builder) Build() *UploadObjectsResponse_Result_Incomplete {
+	m0 := &UploadObjectsResponse_Result_Incomplete{}
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_Contents = b.Contents
@@ -1203,7 +1438,7 @@ type IncarnationsHashInput_Shard struct {
 
 func (x *IncarnationsHashInput_Shard) Reset() {
 	*x = IncarnationsHashInput_Shard{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[13]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1215,7 +1450,7 @@ func (x *IncarnationsHashInput_Shard) String() string {
 func (*IncarnationsHashInput_Shard) ProtoMessage() {}
 
 func (x *IncarnationsHashInput_Shard) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[13]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1284,7 +1519,7 @@ var File_bonanza_build_pkg_proto_storage_object_object_proto protoreflect.FileDe
 
 const file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc = "" +
 	"\n" +
-	"3bonanza.build/pkg/proto/storage/object/object.proto\x12\x16bonanza.storage.object\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"8\n" +
+	"3bonanza.build/pkg/proto/storage/object/object.proto\x12\x16bonanza.storage.object\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17google/rpc/status.proto\"8\n" +
 	"\x0fReferenceFormat\"%\n" +
 	"\x05Value\x12\v\n" +
 	"\aUNKNOWN\x10\x00\x12\r\n" +
@@ -1296,19 +1531,29 @@ const file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc = "" +
 	"\tnamespace\x18\x01 \x01(\v2!.bonanza.storage.object.NamespaceR\tnamespace\x12\x1c\n" +
 	"\treference\x18\x02 \x01(\fR\treference\"4\n" +
 	"\x16DownloadObjectResponse\x12\x1a\n" +
-	"\bcontents\x18\x01 \x01(\fR\bcontents\"\xf7\x02\n" +
-	"\x13UploadObjectRequest\x12?\n" +
-	"\tnamespace\x18\x01 \x01(\v2!.bonanza.storage.object.NamespaceR\tnamespace\x12\x1c\n" +
-	"\treference\x18\x02 \x01(\fR\treference\x12\x1a\n" +
-	"\bcontents\x18\x03 \x01(\fR\bcontents\x12<\n" +
-	"\x1aoutgoing_references_leases\x18\x04 \x03(\fR\x18outgoingReferencesLeases\x12=\n" +
-	"\x1bwant_contents_if_incomplete\x18\x05 \x01(\bR\x18wantContentsIfIncomplete\x12h\n" +
-	"\x18lease_validation_context\x18\x06 \x01(\v2..bonanza.storage.object.LeaseValidationContextR\x16leaseValidationContext\"\xe1\x02\n" +
-	"\x14UploadObjectResponse\x12S\n" +
-	"\bcomplete\x18\x01 \x01(\v25.bonanza.storage.object.UploadObjectResponse.CompleteH\x00R\bcomplete\x12Y\n" +
+	"\bcontents\x18\x01 \x01(\fR\bcontents\"\xee\x03\n" +
+	"\x14UploadObjectsRequest\x12h\n" +
+	"\x18lease_validation_context\x18\x01 \x01(\v2..bonanza.storage.object.LeaseValidationContextR\x16leaseValidationContext\x12V\n" +
 	"\n" +
-	"incomplete\x18\x02 \x01(\v27.bonanza.storage.object.UploadObjectResponse.IncompleteH\x00R\n" +
-	"incomplete\x1a \n" +
+	"operations\x18\x02 \x03(\v26.bonanza.storage.object.UploadObjectsRequest.OperationR\n" +
+	"operations\x1a\x93\x02\n" +
+	"\tOperation\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12?\n" +
+	"\tnamespace\x18\x02 \x01(\v2!.bonanza.storage.object.NamespaceR\tnamespace\x12\x1c\n" +
+	"\treference\x18\x03 \x01(\fR\treference\x12\x1a\n" +
+	"\bcontents\x18\x04 \x01(\fR\bcontents\x12<\n" +
+	"\x1aoutgoing_references_leases\x18\x05 \x03(\fR\x18outgoingReferencesLeases\x12=\n" +
+	"\x1bwant_contents_if_incomplete\x18\x06 \x01(\bR\x18wantContentsIfIncomplete\"\xbd\x04\n" +
+	"\x15UploadObjectsResponse\x12N\n" +
+	"\aresults\x18\x01 \x03(\v24.bonanza.storage.object.UploadObjectsResponse.ResultR\aresults\x1a\xd3\x03\n" +
+	"\x06Result\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12[\n" +
+	"\bcomplete\x18\x02 \x01(\v2=.bonanza.storage.object.UploadObjectsResponse.Result.CompleteH\x00R\bcomplete\x12a\n" +
+	"\n" +
+	"incomplete\x18\x03 \x01(\v2?.bonanza.storage.object.UploadObjectsResponse.Result.IncompleteH\x00R\n" +
+	"incomplete\x122\n" +
+	"\amissing\x18\x04 \x01(\v2\x16.google.protobuf.EmptyH\x00R\amissing\x12*\n" +
+	"\x05error\x18\x05 \x01(\v2\x12.google.rpc.StatusH\x00R\x05error\x1a \n" +
 	"\bComplete\x12\x14\n" +
 	"\x05lease\x18\x01 \x01(\fR\x05lease\x1ao\n" +
 	"\n" +
@@ -1339,55 +1584,62 @@ const file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc = "" +
 	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes2}\n" +
 	"\n" +
 	"Downloader\x12o\n" +
-	"\x0eDownloadObject\x12-.bonanza.storage.object.DownloadObjectRequest\x1a..bonanza.storage.object.DownloadObjectResponse2\xcb\x01\n" +
-	"\bUploader\x12i\n" +
-	"\fUploadObject\x12+.bonanza.storage.object.UploadObjectRequest\x1a,.bonanza.storage.object.UploadObjectResponse\x12T\n" +
+	"\x0eDownloadObject\x12-.bonanza.storage.object.DownloadObjectRequest\x1a..bonanza.storage.object.DownloadObjectResponse2\xd2\x01\n" +
+	"\bUploader\x12p\n" +
+	"\rUploadObjects\x12,.bonanza.storage.object.UploadObjectsRequest\x1a-.bonanza.storage.object.UploadObjectsResponse(\x010\x01\x12T\n" +
 	"\fGetWatermark\x12\x16.google.protobuf.Empty\x1a,.bonanza.storage.object.GetWatermarkResponseB-Z&bonanza.build/pkg/proto/storage/object\x92\x03\x02\b\x02b\beditionsp\xe9\a"
 
 var file_bonanza_build_pkg_proto_storage_object_object_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_bonanza_build_pkg_proto_storage_object_object_proto_goTypes = []any{
-	(ReferenceFormat_Value)(0),              // 0: bonanza.storage.object.ReferenceFormat.Value
-	(*ReferenceFormat)(nil),                 // 1: bonanza.storage.object.ReferenceFormat
-	(*Namespace)(nil),                       // 2: bonanza.storage.object.Namespace
-	(*DownloadObjectRequest)(nil),           // 3: bonanza.storage.object.DownloadObjectRequest
-	(*DownloadObjectResponse)(nil),          // 4: bonanza.storage.object.DownloadObjectResponse
-	(*UploadObjectRequest)(nil),             // 5: bonanza.storage.object.UploadObjectRequest
-	(*UploadObjectResponse)(nil),            // 6: bonanza.storage.object.UploadObjectResponse
-	(*GetWatermarkResponse)(nil),            // 7: bonanza.storage.object.GetWatermarkResponse
-	(*Watermark)(nil),                       // 8: bonanza.storage.object.Watermark
-	(*LeaseValidationContext)(nil),          // 9: bonanza.storage.object.LeaseValidationContext
-	(*IncarnationsHashInput)(nil),           // 10: bonanza.storage.object.IncarnationsHashInput
-	(*Limit)(nil),                           // 11: bonanza.storage.object.Limit
-	(*UploadObjectResponse_Complete)(nil),   // 12: bonanza.storage.object.UploadObjectResponse.Complete
-	(*UploadObjectResponse_Incomplete)(nil), // 13: bonanza.storage.object.UploadObjectResponse.Incomplete
-	(*IncarnationsHashInput_Shard)(nil),     // 14: bonanza.storage.object.IncarnationsHashInput.Shard
-	(*timestamppb.Timestamp)(nil),           // 15: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                   // 16: google.protobuf.Empty
+	(ReferenceFormat_Value)(0),                      // 0: bonanza.storage.object.ReferenceFormat.Value
+	(*ReferenceFormat)(nil),                         // 1: bonanza.storage.object.ReferenceFormat
+	(*Namespace)(nil),                               // 2: bonanza.storage.object.Namespace
+	(*DownloadObjectRequest)(nil),                   // 3: bonanza.storage.object.DownloadObjectRequest
+	(*DownloadObjectResponse)(nil),                  // 4: bonanza.storage.object.DownloadObjectResponse
+	(*UploadObjectsRequest)(nil),                    // 5: bonanza.storage.object.UploadObjectsRequest
+	(*UploadObjectsResponse)(nil),                   // 6: bonanza.storage.object.UploadObjectsResponse
+	(*GetWatermarkResponse)(nil),                    // 7: bonanza.storage.object.GetWatermarkResponse
+	(*Watermark)(nil),                               // 8: bonanza.storage.object.Watermark
+	(*LeaseValidationContext)(nil),                  // 9: bonanza.storage.object.LeaseValidationContext
+	(*IncarnationsHashInput)(nil),                   // 10: bonanza.storage.object.IncarnationsHashInput
+	(*Limit)(nil),                                   // 11: bonanza.storage.object.Limit
+	(*UploadObjectsRequest_Operation)(nil),          // 12: bonanza.storage.object.UploadObjectsRequest.Operation
+	(*UploadObjectsResponse_Result)(nil),            // 13: bonanza.storage.object.UploadObjectsResponse.Result
+	(*UploadObjectsResponse_Result_Complete)(nil),   // 14: bonanza.storage.object.UploadObjectsResponse.Result.Complete
+	(*UploadObjectsResponse_Result_Incomplete)(nil), // 15: bonanza.storage.object.UploadObjectsResponse.Result.Incomplete
+	(*IncarnationsHashInput_Shard)(nil),             // 16: bonanza.storage.object.IncarnationsHashInput.Shard
+	(*timestamppb.Timestamp)(nil),                   // 17: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),                           // 18: google.protobuf.Empty
+	(*status.Status)(nil),                           // 19: google.rpc.Status
 }
 var file_bonanza_build_pkg_proto_storage_object_object_proto_depIdxs = []int32{
 	0,  // 0: bonanza.storage.object.Namespace.reference_format:type_name -> bonanza.storage.object.ReferenceFormat.Value
 	2,  // 1: bonanza.storage.object.DownloadObjectRequest.namespace:type_name -> bonanza.storage.object.Namespace
-	2,  // 2: bonanza.storage.object.UploadObjectRequest.namespace:type_name -> bonanza.storage.object.Namespace
-	9,  // 3: bonanza.storage.object.UploadObjectRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
-	12, // 4: bonanza.storage.object.UploadObjectResponse.complete:type_name -> bonanza.storage.object.UploadObjectResponse.Complete
-	13, // 5: bonanza.storage.object.UploadObjectResponse.incomplete:type_name -> bonanza.storage.object.UploadObjectResponse.Incomplete
-	8,  // 6: bonanza.storage.object.GetWatermarkResponse.watermark:type_name -> bonanza.storage.object.Watermark
-	15, // 7: bonanza.storage.object.Watermark.watermark:type_name -> google.protobuf.Timestamp
-	15, // 8: bonanza.storage.object.Watermark.obtained_at:type_name -> google.protobuf.Timestamp
-	8,  // 9: bonanza.storage.object.LeaseValidationContext.watermark:type_name -> bonanza.storage.object.Watermark
-	14, // 10: bonanza.storage.object.IncarnationsHashInput.shards:type_name -> bonanza.storage.object.IncarnationsHashInput.Shard
-	3,  // 11: bonanza.storage.object.Downloader.DownloadObject:input_type -> bonanza.storage.object.DownloadObjectRequest
-	5,  // 12: bonanza.storage.object.Uploader.UploadObject:input_type -> bonanza.storage.object.UploadObjectRequest
-	16, // 13: bonanza.storage.object.Uploader.GetWatermark:input_type -> google.protobuf.Empty
-	4,  // 14: bonanza.storage.object.Downloader.DownloadObject:output_type -> bonanza.storage.object.DownloadObjectResponse
-	6,  // 15: bonanza.storage.object.Uploader.UploadObject:output_type -> bonanza.storage.object.UploadObjectResponse
-	7,  // 16: bonanza.storage.object.Uploader.GetWatermark:output_type -> bonanza.storage.object.GetWatermarkResponse
-	14, // [14:17] is the sub-list for method output_type
-	11, // [11:14] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	9,  // 2: bonanza.storage.object.UploadObjectsRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
+	12, // 3: bonanza.storage.object.UploadObjectsRequest.operations:type_name -> bonanza.storage.object.UploadObjectsRequest.Operation
+	13, // 4: bonanza.storage.object.UploadObjectsResponse.results:type_name -> bonanza.storage.object.UploadObjectsResponse.Result
+	8,  // 5: bonanza.storage.object.GetWatermarkResponse.watermark:type_name -> bonanza.storage.object.Watermark
+	17, // 6: bonanza.storage.object.Watermark.watermark:type_name -> google.protobuf.Timestamp
+	17, // 7: bonanza.storage.object.Watermark.obtained_at:type_name -> google.protobuf.Timestamp
+	8,  // 8: bonanza.storage.object.LeaseValidationContext.watermark:type_name -> bonanza.storage.object.Watermark
+	16, // 9: bonanza.storage.object.IncarnationsHashInput.shards:type_name -> bonanza.storage.object.IncarnationsHashInput.Shard
+	2,  // 10: bonanza.storage.object.UploadObjectsRequest.Operation.namespace:type_name -> bonanza.storage.object.Namespace
+	14, // 11: bonanza.storage.object.UploadObjectsResponse.Result.complete:type_name -> bonanza.storage.object.UploadObjectsResponse.Result.Complete
+	15, // 12: bonanza.storage.object.UploadObjectsResponse.Result.incomplete:type_name -> bonanza.storage.object.UploadObjectsResponse.Result.Incomplete
+	18, // 13: bonanza.storage.object.UploadObjectsResponse.Result.missing:type_name -> google.protobuf.Empty
+	19, // 14: bonanza.storage.object.UploadObjectsResponse.Result.error:type_name -> google.rpc.Status
+	3,  // 15: bonanza.storage.object.Downloader.DownloadObject:input_type -> bonanza.storage.object.DownloadObjectRequest
+	5,  // 16: bonanza.storage.object.Uploader.UploadObjects:input_type -> bonanza.storage.object.UploadObjectsRequest
+	18, // 17: bonanza.storage.object.Uploader.GetWatermark:input_type -> google.protobuf.Empty
+	4,  // 18: bonanza.storage.object.Downloader.DownloadObject:output_type -> bonanza.storage.object.DownloadObjectResponse
+	6,  // 19: bonanza.storage.object.Uploader.UploadObjects:output_type -> bonanza.storage.object.UploadObjectsResponse
+	7,  // 20: bonanza.storage.object.Uploader.GetWatermark:output_type -> bonanza.storage.object.GetWatermarkResponse
+	18, // [18:21] is the sub-list for method output_type
+	15, // [15:18] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_bonanza_build_pkg_proto_storage_object_object_proto_init() }
@@ -1395,9 +1647,11 @@ func file_bonanza_build_pkg_proto_storage_object_object_proto_init() {
 	if File_bonanza_build_pkg_proto_storage_object_object_proto != nil {
 		return
 	}
-	file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[5].OneofWrappers = []any{
-		(*uploadObjectResponse_Complete_)(nil),
-		(*uploadObjectResponse_Incomplete_)(nil),
+	file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12].OneofWrappers = []any{
+		(*uploadObjectsResponse_Result_Complete_)(nil),
+		(*uploadObjectsResponse_Result_Incomplete_)(nil),
+		(*uploadObjectsResponse_Result_Missing)(nil),
+		(*uploadObjectsResponse_Result_Error)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1405,7 +1659,7 @@ func file_bonanza_build_pkg_proto_storage_object_object_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc), len(file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -73,6 +73,11 @@ type WatermarkPoller struct {
 	// Cached hash of the names, weights and incarnations of all
 	// storage servers. Nil if it needs to be recomputed.
 	incarnationsHash []byte
+	// Cached lease validation contexts for each storage server.
+	// Elements are nil if they need to be recomputed. Returning
+	// the same message until the states change allows callers to
+	// detect that requests can share a lease validation context.
+	leaseValidationContexts []*object_pb.LeaseValidationContext
 	// Whether polling is suspended due to inactivity, meaning
 	// that the next request needs to wake up Run().
 	suspended bool
@@ -125,10 +130,11 @@ func NewWatermarkPoller(shards []WatermarkPollerShard, clock clock.Clock, interv
 		interval:           interval,
 		errorLogger:        errorLogger,
 
-		wakeup:            make(chan struct{}, 1),
-		states:            make([]shardState, len(shards)),
-		suspended:         true,
-		nextPollCompleted: make(chan struct{}),
+		wakeup:                  make(chan struct{}, 1),
+		states:                  make([]shardState, len(shards)),
+		leaseValidationContexts: make([]*object_pb.LeaseValidationContext, len(shards)),
+		suspended:               true,
+		nextPollCompleted:       make(chan struct{}),
 	}
 }
 
@@ -172,7 +178,6 @@ func (p *WatermarkPoller) getIncarnationsHashLocked() []byte {
 // before it can be computed.
 func (p *WatermarkPoller) getLeaseValidationContextLocked(shardIndex int, now time.Time) (*object_pb.LeaseValidationContext, bool) {
 	var oldestRequestedAt time.Time
-	var highestWatermark, oldestObtainedAt *timestamppb.Timestamp
 	for _, state := range p.states {
 		if state.requestedAt.IsZero() {
 			return nil, false
@@ -180,22 +185,30 @@ func (p *WatermarkPoller) getLeaseValidationContextLocked(shardIndex int, now ti
 		if oldestRequestedAt.IsZero() || state.requestedAt.Before(oldestRequestedAt) {
 			oldestRequestedAt = state.requestedAt
 		}
-		if state.watermark != nil && (highestWatermark == nil || state.watermark.AsTime().After(highestWatermark.AsTime())) {
-			highestWatermark = state.watermark
-		}
-		if oldestObtainedAt == nil || state.obtainedAt.AsTime().Before(oldestObtainedAt.AsTime()) {
-			oldestObtainedAt = state.obtainedAt
-		}
 	}
-	return object_pb.LeaseValidationContext_builder{
+
+	leaseValidationContext := p.leaseValidationContexts[shardIndex]
+	if leaseValidationContext == nil {
+		var highestWatermark, oldestObtainedAt *timestamppb.Timestamp
+		for _, state := range p.states {
+			if state.watermark != nil && (highestWatermark == nil || state.watermark.AsTime().After(highestWatermark.AsTime())) {
+				highestWatermark = state.watermark
+			}
+			if oldestObtainedAt == nil || state.obtainedAt.AsTime().Before(oldestObtainedAt.AsTime()) {
+				oldestObtainedAt = state.obtainedAt
+			}
+		}
+		leaseValidationContext = object_pb.LeaseValidationContext_builder{
 			Watermark: object_pb.Watermark_builder{
 				Watermark:  highestWatermark,
 				ObtainedAt: oldestObtainedAt,
 			}.Build(),
 			IncarnationsHash:    p.getIncarnationsHashLocked(),
 			ExpectedIncarnation: p.states[shardIndex].incarnation,
-		}.Build(),
-		!now.After(oldestRequestedAt.Add(2*p.interval)) && p.states[shardIndex].refreshByPoll == 0
+		}.Build()
+		p.leaseValidationContexts[shardIndex] = leaseValidationContext
+	}
+	return leaseValidationContext, !now.After(oldestRequestedAt.Add(2*p.interval)) && p.states[shardIndex].refreshByPoll == 0
 }
 
 // getLeaseValidationContext returns the lease validation context for
@@ -303,6 +316,7 @@ func (p *WatermarkPoller) pollOnce(ctx context.Context) {
 			state.watermark = watermarkTime
 			state.obtainedAt = watermark.GetObtainedAt()
 			state.incarnation = response.GetIncarnation()
+			clear(p.leaseValidationContexts)
 			p.lock.Unlock()
 		}()
 	}

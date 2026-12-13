@@ -25,6 +25,10 @@ type LeaseValidationContextSource interface {
 	// use calls to this method to determine whether the information
 	// contained in it needs to be refreshed, and may block until it
 	// has been refreshed.
+	//
+	// Implementations should return the same message for as long
+	// as its contents don't change, so that callers can combine
+	// requests that use it without comparing the contents.
 	GetLeaseValidationContext(ctx context.Context) (*object_pb.LeaseValidationContext, error)
 
 	// ReportIncarnationMismatch is called when a storage server
