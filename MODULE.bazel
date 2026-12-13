@@ -20,10 +20,20 @@ bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "toolchains_llvm", version = "1.13.0")
 
 single_version_override(
+    module_name = "aspect_bazel_lib",
+    patches = [
+        # https://github.com/bazel-contrib/bazel-lib/pull/1325
+        "//:patches/bazel_lib/write_source_file.diff",
+    ],
+)
+
+single_version_override(
     module_name = "bazel_lib",
     patches = [
         # https://github.com/bazel-contrib/bazel-lib/pull/1323
         "//:patches/bazel_lib/repo_name.diff",
+        # https://github.com/bazel-contrib/bazel-lib/pull/1325
+        "//:patches/bazel_lib/write_source_file.diff",
     ],
 )
 
