@@ -2,7 +2,9 @@
 
 Design document, companion to `docs/query-design.md` (its QD24). Docs only: nothing in this branch changes code.
 
-What was read: the evaluator's handling of failed dependencies (`pkg/model/evaluation/recursive_computer.go`, `environment.go`, `fanout.go`), `evaluation.pr`, the query functions and the client (`pkg/bazelclient/commands/query`, `logging/console_logger.go`, the flag definitions); `docs/query-measurements.md` (`ace4972`); and Bazel 9.0.0's sources: `site/en/run/scripts.md`, `site/en/query/guide.md`, `KeepGoingOption.java`, `AbstractBlazeQueryEnvironment.java`, `BlazeQueryEnvironment.java`, `QueryEnvironmentBasedCommand.java`.
+What was read: the evaluator's handling of failed dependencies (`pkg/model/evaluation/recursive_computer.go`, `environment.go`, `fanout.go`), `evaluation.pr`, the query functions and the client (`pkg/bazelclient/commands/query`, `logging/console_logger.go`, the flag definitions); `docs/query-measurements.md` (`ace4972`); and Bazel 9.0.0's sources: `site/en/run/scripts.md`, `site/en/query/guide.md`, `KeepGoingOption.java`, `AbstractBlazeQueryEnvironment.java`, `BlazeQueryEnvironment.java`, `QueryEnvironmentBasedCommand.java`, and for packages in error `PackageFactory.java`, `Packageoid.java`, `PackageErrorFunction.java`, `LabelVisitor.java` and `TargetEdgeErrorObserver.java` of the query package.
+
+**Revision 2** records the user's answers to the open questions (§7), the check of Bazel's behaviour for a package that fails part of the way (§3.1, §4.10), and a measurement step before any design for storing failures (§6, K4).
 
 Nothing was built or run. Each claim is marked **C** (confirmed by reading the code, a document or a measurement) or **E** (my estimate or argument).
 
@@ -12,7 +14,7 @@ Nothing was built or run. Each claim is marked **C** (confirmed by reading the c
 - With `--keep_going`, a query function can be told that something it asked for failed, and go on without it. The client prints the results it gets, the errors, Bazel's warning, and exits with 3.
 - **Nothing that was computed with knowledge of a failure is stored.** Such values are returned to the client and forgotten. Everything else is stored as today. So stored entries stay functions of content, and a query that does not fail stores and costs exactly what it does today, with or without the flag.
 - The flag travels in the action, not in any key. Results of queries without failures are shared between both modes.
-- Storing failures, so that failing queries become cheap to repeat, is a separate step with its own question (§4.9).
+- Storing failures, so that failing queries become cheap to repeat, is not designed. Step K4 first measures how often failing queries are repeated (§4.9).
 
 ## 2. Today
 
@@ -37,7 +39,14 @@ Each is one package out of about 1,200. `--keep_going` does not repair these pac
 - Without the flag, an error ends the query: `Evaluation of query "..." failed`, or `... failed due to BUILD file errors` (`AbstractBlazeQueryEnvironment.java`). No results are reported as valid.
 - With the flag, errors are reported as they are found, evaluation continues, and at the end Bazel warns: `--keep_going specified, ignoring errors. Results may be inaccurate`. The command result is `PARTIAL_ANALYSIS_FAILURE` (`QueryEnvironmentBasedCommand.java`).
 - Exit codes (`scripts.md`, "For `bazel query`"): "`3` - Partial success, but the query encountered 1 or more errors in the input BUILD file set and therefore the results of the operation are not 100% reliable. This is likely due to a `--keep_going` option on the command line." and "`7` - Command failure." `0` is success and `2` a command line problem, for all commands.
-- Not verified here: which targets of a package Bazel still reports when its `BUILD` file fails part of the way through (open question 2).
+### 3.1 A package whose `BUILD` file fails part of the way (C, Bazel 9.0.0 source; Bazel was not run)
+
+- **The package is kept, marked as in error.** When the evaluation of a `BUILD` file throws, `PackageFactory` reports the error and calls `setContainsErrors()` on the package under construction. It does not discard the package (`PackageFactory.java`, the `catch (EvalException ex)` around `Starlark.execFileProgram`). The package is then finished with the targets that were defined before the error.
+- **What the mark means** (`Packageoid.containsErrors`): "If a packageoid contains errors, it may be incomplete and its contents should not be relied upon for critical operations. All rules in such a packageoid will have their `Rule#containsErrors()` flag set to true."
+- **Keep-going callers get the package; others get an error.** `PackageErrorFunction` exists for a caller that wishes "to ignore the Skyframe error from a `PackageValue` in keep_going mode, but to shut down the build in nokeep_going mode", for a package "that loaded, but was in error".
+- **Query visits the targets of such a package and records an error.** The visitor of the transitive closure calls `node(target)` for every target it visits, and `TargetEdgeErrorObserver.node` sets its error flag if the target's package contains errors, or the rule does. The target is part of the visited graph. A label that cannot be resolved at all goes through `missingEdge`, which also sets the flag; that edge has no target. After the visit, `BlazeQueryEnvironment` reports "errors were encountered while computing transitive closure", which ends the query without `--keep_going` and is an event with it.
+
+So with `--keep_going`, Bazel's query includes the targets that a failing `BUILD` file defined before its error, reports the package's error, warns, and exits with 3. Targets that would have been defined after the error are missing, and a reference to one of them is a missing target.
 
 ## 4. Design
 
@@ -54,7 +63,7 @@ This is the addition that `docs/query-design.md` §4.8 describes for cycles, in 
 
 - **Tolerated:** errors that a function returned about its input. Starlark errors, `fail()`, unsupported arguments, a missing target or package.
 - **Never tolerated:** failures of the machinery. A cancelled context; storage, scheduler or worker errors with the gRPC codes `Canceled`, `DeadlineExceeded`, `Unavailable`, `ResourceExhausted`, `Aborted`, `Internal`, `DataLoss`, `Unauthenticated` and `PermissionDenied`. These fail the query in both modes, so that a result is never silently short because of an outage.
-- Errors of functions are plain Go errors today and carry no class (C: they become code `Unknown` when converted to a status, `executor.go`). The rule is therefore a list of codes that are not tolerated, and everything else is. This may be generous, because nothing tainted is stored: a wrongly tolerated failure costs one inaccurate answer, with a warning, and leaves nothing behind. Storing failures would need the opposite, an explicit mark on errors that are functions of content (§4.9).
+- Errors of functions are plain Go errors today and carry no class (C: they become code `Unknown` when converted to a status, `executor.go`). The rule is therefore a list of codes that are not tolerated, and everything else is (KD11). This may be generous, because nothing tainted is stored: a wrongly tolerated failure costs one inaccurate answer, with a warning, and leaves nothing behind. Storing failures would need the opposite, an explicit mark on errors that are functions of content (§4.9).
 
 ### 4.3 Partial results, and what is stored
 
@@ -109,13 +118,13 @@ A table depends on its package and on the rule definitions it uses. If either fa
 - **Output with `--keep_going` and failures.** Results on stdout, in the format and order asked for. On stderr one `ERROR:` line per failure, rendered as failures are today, then Bazel's line: `WARNING: --keep_going specified, ignoring errors. Results may be inaccurate`. Exit code 3.
 - **Output without `--keep_going` and a failure.** As today, and then `ERROR: Evaluation of query "..." failed`. No results. Exit code 7, where today it is 1.
 - **No failures.** Exit code 0 in both modes.
-- **Failures of the machinery.** Unchanged: exit code 1 (open question 1).
+- **Failures of the machinery.** Unchanged: exit code 1.
 
 ### 4.7 Streaming
 
 With `--order_output=no`, parts are printed before the end (`docs/query-design.md` §6). A part is a value that was stored, so it saw no failure, and printing it early is right in either mode when the query succeeds or is partial.
 
-Without `--keep_going`, a failure found late would come after results were printed. Bazel reports no results as valid in that case. So: the client asks for early parts only when `--keep_going` is set as well; without it, `--order_output=no` prints at the end (open question 4).
+Without `--keep_going`, a failure found late would come after results were printed. Bazel reports no results as valid in that case. So: the client asks for early parts only when `--keep_going` is set as well; without it, `--order_output=no` prints at the end (KD9).
 
 ### 4.8 Storage exposure
 
@@ -127,7 +136,22 @@ A failing query is evaluated again every time: the failed keys, and the tainted 
 
 Storing a failure as the outcome of a key, with the dependencies it read, would let it be found like a value. Tainted keys could then be stored as well, because the failure they saw would have a value to be keyed by, and the staleness of §4.3 would be gone. It would also make failing queries and failing builds without `--keep_going` cheap to repeat.
 
-It needs three things this step avoids: a new kind of stored outcome; an explicit mark on errors that are functions of content, since a stored transient failure would stick; and a decision for builds, whose failures would be stored too. It is open question 3.
+It needs three things this step avoids: a new kind of stored outcome; an explicit mark on errors that are functions of content, since a stored transient failure would stick; and a decision for builds, whose failures would be stored too. Whether to design it is decided after the measurement of step K4 (KD10).
+
+### 4.10 Known limitation: a package that fails part of the way
+
+Bazel keeps the targets defined before the error (§3.1). Here `Package(p)` fails as a whole, so with `--keep_going` the package contributes no targets, and what is reachable only through them is missing too. The user accepted this for now, and ruled out changing the `Package` value that builds read for it.
+
+| | Bazel 9.0.0 | this design |
+|---|---|---|
+| Targets defined before the error | in the result | left out |
+| The error | reported; the package is marked as in error | reported, with the package named |
+| Targets after the error | missing | missing |
+| Warning and exit code | Bazel's warning, 3 | the same |
+
+The difference shows only in packages that fail, and the output says which those are. For the failures measured on bb-storage it is small: the distroless and launcher packages are leaves of the queries that reach them.
+
+**A possible later fix that leaves `Package` alone.** A second key, requested only after `Package(p)` has failed and only with `keep_going`: it evaluates the `BUILD` file again and yields the targets defined before the error, together with the error. Its value is a function of the file and what it loads, error included, so it can be stored, and a key that reads it is not tainted by doing so. It costs a second evaluation of failing packages only. Builds never request it. It is not in the plan.
 
 ## 5. Decisions
 
@@ -136,23 +160,30 @@ It needs three things this step avoids: a new kind of stored outcome; an explici
 | KD1 | **A function can be told that a request failed, and can report an error of its own as tolerated.** Both only when the action has `keep_going`. Otherwise both behave as today. |
 | KD2 | **A key that was told of a failure is tainted, and so is every key that reads it. Tainted keys are not stored.** The exception is a failure by a cycle, under the rule of `docs/query-design.md` §4.8. |
 | KD3 | **A stored entry whose dependency fails is not used with `keep_going`;** the key is computed. |
-| KD4 | **Failures of the machinery are never tolerated.** They are recognised by a list of status codes. |
+| KD4 | **Failures of the machinery are never tolerated.** They are recognised by a list of status codes (§4.2). |
 | KD5 | **The flag is a field of the action, outside every key.** Queries without failures share all entries between modes. |
 | KD6 | **Tolerance is in the query functions only**, at the sites of §4.4. Tables, packages and other shared keys fail as today. |
 | KD7 | **Tolerated failures travel in the action's result**, sorted, at most 100 with a count. No value type changes. |
-| KD8 | **Bazel's reporting:** its warning line, exit code 3 for a partial result, 7 for a failed query. |
-| KD9 | **Early parts are printed only with `--keep_going`.** |
-| KD10 | **Failures are not stored in this step.** |
+| KD8 | **Bazel's reporting:** its warning line, exit code 3 for a partial result, 7 for a failed query. Failures of the machinery keep today's exit code 1. Other commands are unchanged. (Confirmed by the user.) |
+| KD9 | **Early parts are printed only with `--keep_going`.** A failed query prints no results, as in Bazel. (Confirmed by the user.) |
+| KD10 | **Failures are not stored.** Whether to design that is decided after measuring how often failing queries are repeated (step K4). |
+| KD11 | **Every error that is not on the list of machinery codes is tolerated** (confirmed by the user). Tainted results are never stored, so a tolerated transient failure affects only that run's output, which carries the warning. |
+| KD12 | **A package that fails part of the way contributes no targets** (§4.10). The `Package` value that builds read is not changed for this. Bazel keeps the targets defined before the error; the difference is a known limitation. |
+| KD13 | **At most 100 failures are reported, with the total count** (confirmed by the user). |
+| KD14 | **This comes after the tables** of `docs/query-design.md` (QD21). |
+| KD15 | **`--keep_going` for builds is a follow-up**, on the same two calls, to be designed only after the query version has passed its gate. It is not started here. |
 
 ## 6. Plan and gate
 
-After step 1 of `docs/query-design.md` §9 (the tables), because the sites of §4.4 are those of the tables. If it is wanted earlier, the evaluator step is the same and the sites are today's (open question 6). One commit per step; `bazel test //...` and `reformat` after each.
+After step 1 of `docs/query-design.md` §9 (the tables), because the sites of §4.4 are those of the tables (KD14). One commit per step; `bazel test //...` and `reformat` after each.
 
 | step | what |
 |---|---|
 | K1 | Evaluator: `Action.keep_going`; the tolerant request and the tolerated own error; taint and its spread; no upload for tainted keys; computing a key whose dependency failed during lookup; `Result.tolerated_failures`; the list of codes. |
 | K2 | Query functions: the sites of §4.4. Client: the flag, the output of §4.6, exit codes 3 and 7, and KD9. |
 | K3 | The gate below, recorded in this document. |
+| K4 | **Measure how often failing queries are repeated**, before any design for storing failures (§4.9). The builder counts, per query action: whether it ended failed or partial; the seconds of builder CPU it used; and whether the same requested key with the same set of failed keys was seen in the last 24 hours. The last needs a small table in the builder's memory. It is soft state for this measurement only: nothing is stored, and no result depends on it. Metrics: `bonanza_query_failing_evaluations_total{mode, repeated}` and `bonanza_query_failing_evaluation_cpu_seconds_total{mode, repeated}`. Run it for two weeks on a cluster with real use. Record: the share of query actions that fail or are partial; the share of those that are repeats; their CPU as a share of all query CPU; the longest repeated one. Proposed rule for the user to confirm with the numbers: design stored failures if repeats take more than 10% of query CPU, or if any repeated failing query takes more than 60 s. |
+| later | `--keep_going` for builds (KD15), after K3 has passed. |
 
 **Tests (K1, K2), on the harness of the evaluation package and with mocks of the query functions:**
 
@@ -191,13 +222,21 @@ After step 1 of `docs/query-design.md` §9 (the tables), because the sites of §
 
 A failed threshold blocks the step. It is not a reason to change the threshold.
 
-## 7. Open questions
+## 7. Questions and answers
 
-1. **Exit codes.** 3 and 7 for query, as Bazel. Failures of the machinery keep today's 1, where Bazel has 32 to 39. Other commands are not changed here. Is that the wanted scope?
-2. **A package that fails part of the way through its `BUILD` file.** Here it contributes no targets at all, because `Package` fails as a whole. I did not verify what Bazel reports for such a package. If Bazel keeps the targets defined before the error, matching it needs `Package` to yield a value with an error, which changes a value every build reads. Is leaving the whole package out acceptable?
-3. **Storing failures** (§4.9). It would make failing queries and builds cheap to repeat and let partial results be stored. It needs a new stored outcome, a mark on errors that are functions of content, and a decision for builds. Should it be designed?
-4. **Early output without `--keep_going`.** Proposed: none (KD9), so that a failed query prints no results. The alternative is to print early parts anyway and exit with 7 after partial output. Which?
-5. **The list of codes** makes every other error tolerable, including errors nobody classified. It is safe for what is stored, and may tolerate a transient failure with a warning. Acceptable, or should tolerance require an explicit mark from the start?
-6. **Order.** After the tables (recommended), or before them on today's path, given that three of seven queries fail today?
-7. **The cap of 100 reported failures**, with the total count. Right size?
-8. **`--keep_going` for builds** could use the same two calls. It is not designed here. Should it be, after this?
+All questions of the first version are answered by the user.
+
+| # | question | answer | recorded as |
+|---|---|---|---|
+| 1 | Exit codes | 3 and 7 for query, as in Bazel. Failures of the machinery keep 1. Other commands unchanged. | KD8 |
+| 2 | A package that fails part of the way | Leaving the whole package out is accepted for now. `Package` is not changed for this. Bazel's behaviour was checked in its source (§3.1): it keeps the targets defined before the error. The difference is a known limitation with a possible later fix (§4.10). | KD12 |
+| 3 | Storing failures | Not now. First measure how often failing queries are repeated. | KD10, step K4 |
+| 4 | Early output without `--keep_going` | None. A failed query prints no results. | KD9 |
+| 5 | Which errors to tolerate | Every error not on the list of machinery codes. | KD11 |
+| 6 | Order | After the tables. | KD14 |
+| 7 | Cap on reported failures | 100, plus the total count. | KD13 |
+| 8 | `--keep_going` for builds | Yes, on the same two calls, after the query version is gated. Not started now. | KD15 |
+
+Open:
+
+1. **The rule of step K4** for when stored failures are designed (more than 10% of query CPU in repeats, or a repeated failing query over 60 s) is my proposal. It is to be confirmed when the numbers exist.
