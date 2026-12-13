@@ -1253,8 +1253,8 @@ func (c *baseComputer[TReference, TMetadata]) fetchCanonicalRepo(ctx context.Con
 	if !gotStarlarkValueEncoders {
 		return PatchedSourceTreeValue[TMetadata]{}, evaluation.ErrMissingDependency
 	}
-	if _, _, ok := canonicalRepo.GetModuleExtension(); ok {
-		return c.fetchModuleExtensionRepo(ctx, canonicalRepo, canonicalRepo.GetModuleInstance().GetModule().ToApparentRepo(), e, starlarkValueEncoders)
+	if _, apparentRepo, ok := canonicalRepo.GetModuleExtension(); ok {
+		return c.fetchModuleExtensionRepo(ctx, canonicalRepo, apparentRepo, e, starlarkValueEncoders)
 	}
 
 	moduleInstance := canonicalRepo.GetModuleInstance()
