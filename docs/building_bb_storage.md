@@ -113,6 +113,10 @@ common:bonanza --remote_executor_client_certificate_chain=/Users/ed/projects/bon
 # means that if bonanza_bazel is run on Windows, bonanza_builder is run
 # on Linux, and the --repo_platform_* flags describe workers running
 # macOS, the build is expected to behave as if it is run on macOS.
+#
+# Repository rules run commands using the tools installed on these
+# workers. Notably, git_repository() requires Git 2.49 or later, as it
+# uses "git clone --revision".
 common:bonanza --repo_platform_exec_pkix_public_key=MCowBQYDK2VuAyEAM6QayAzb9lMiEsUBmrMV3ICThaM5NLGv0QnyC3H9hWw=
 common:bonanza --repo_platform_os_arch=aarch64
 common:bonanza "--repo_platform_os_name=mac os x"
