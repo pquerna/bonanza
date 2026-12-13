@@ -2254,8 +2254,11 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 				if targetRegistrar.setDefaultInheritableAttrs {
 					return nil, fmt.Errorf("%s: function can only be invoked once", b.Name())
 				}
-				if len(targetRegistrar.targets) > 0 {
-					return nil, fmt.Errorf("%s: function can only be invoked before rule targets", b.Name())
+				if targetRegistrar.presetPackageInheritableAttrs {
+					// Already applied during a previous
+					// evaluation of the BUILD file.
+					targetRegistrar.setDefaultInheritableAttrs = true
+					return eval.None, nil
 				}
 
 				newDefaultAttrs, err := getDefaultInheritableAttrs(
@@ -2272,10 +2275,18 @@ func GetBuiltins[TReference object.BasicReference, TMetadata model_core.Referenc
 					return nil, err
 				}
 
-				targetRegistrar.defaultInheritableAttrs = model_core.Unpatch(
+				inheritableAttrs := model_core.Unpatch(
 					targetRegistrar.objectManager,
 					model_core.BuildPatched(newDefaultAttrs),
 				).Decay()
+				if len(targetRegistrar.targets) > 0 || len(targetRegistrar.macroInstances) > 0 {
+					// Targets declared before package()
+					// were given the old defaults.
+					return nil, PackageFunctionCalledAfterTargetsError[TReference]{
+						InheritableAttrs: inheritableAttrs,
+					}
+				}
+				targetRegistrar.defaultInheritableAttrs = inheritableAttrs
 				targetRegistrar.setDefaultInheritableAttrs = true
 				return eval.None, nil
 			},

@@ -49,9 +49,13 @@ type TargetRegistrar[TReference object.BasicReference, TMetadata model_core.Refe
 	// Mutable fields.
 	defaultInheritableAttrs    model_core.Message[model_starlark_pb.InheritableAttrsView, TReference]
 	setDefaultInheritableAttrs bool
-	targets                    map[string]registeredTarget[TMetadata]
-	macroInstances             map[string]registeredMacroInstance[TMetadata]
-	macroExpansionContexts     map[string]registeredMacroExpansionContext[TMetadata]
+	// Whether defaultInheritableAttrs already contains the values
+	// provided to package(), because the BUILD file is evaluated a
+	// second time. See PackageFunctionCalledAfterTargetsError.
+	presetPackageInheritableAttrs bool
+	targets                       map[string]registeredTarget[TMetadata]
+	macroInstances                map[string]registeredMacroInstance[TMetadata]
+	macroExpansionContexts        map[string]registeredMacroExpansionContext[TMetadata]
 }
 
 // registrarMacro contains the properties of the macro instance whose
@@ -93,6 +97,33 @@ func NewTargetRegistrar[TReference object.BasicReference, TMetadata model_core.R
 		macroInstances:          map[string]registeredMacroInstance[TMetadata]{},
 		macroExpansionContexts:  map[string]registeredMacroExpansionContext[TMetadata]{},
 	}
+}
+
+// PackageFunctionCalledAfterTargetsError is returned by package() if
+// it is called after targets or macro instances have been declared.
+//
+// Bazel permits this. Attributes like default_visibility and
+// default_testonly are only consulted when targets are analyzed, meaning
+// that they also apply to targets declared before package() was
+// called. As TargetRegistrar copies these attributes into targets when
+// they are declared, the BUILD file needs to be evaluated again, with
+// the attributes provided to package() set up front. This is done by
+// calling PresetPackageInheritableAttrs() on a new TargetRegistrar.
+type PackageFunctionCalledAfterTargetsError[TReference any] struct {
+	InheritableAttrs model_core.Message[model_starlark_pb.InheritableAttrsView, TReference]
+}
+
+func (PackageFunctionCalledAfterTargetsError[TReference]) Error() string {
+	return "package() was called after targets were declared, meaning the BUILD file needs to be evaluated again"
+}
+
+// PresetPackageInheritableAttrs sets the attributes inherited by
+// targets to the ones that package() computed during a previous
+// evaluation of the BUILD file. The call to package() in the BUILD file
+// then has no further effect.
+func (tr *TargetRegistrar[TReference, TMetadata]) PresetPackageInheritableAttrs(inheritableAttrs model_core.Message[model_starlark_pb.InheritableAttrsView, TReference]) {
+	tr.defaultInheritableAttrs = inheritableAttrs
+	tr.presetPackageInheritableAttrs = true
 }
 
 // NewMacroTargetRegistrar creates a TargetRegistrar for registering

@@ -141,23 +141,45 @@ func (c *baseComputer[TReference, TMetadata]) computeTopLevelPackageValue(ctx co
 			return slices.Sorted(packagesAtAndBelowValue.Message.GetPackagesBelowBasePackage().Values()), nil
 		})
 
-		targetRegistrar := model_starlark.NewTargetRegistrar(
-			ctx,
-			starlarkValueEncoders.Encoder,
-			c.chunkingParameters,
-			e,
-			model_core.Nested(repoDefaultAttrsValue, repoDefaultAttrsValue.Message.GetInheritableAttrs()),
-		)
-		defer targetRegistrar.Discard()
-		thread.SetLocal(model_starlark.TargetRegistrarKey, targetRegistrar)
-
 		thread.SetLocal(model_starlark.GlobalResolverKey, newGlobalResolver(ctx, e, valueReaders, builtinsModuleNames))
 
 		// Execute the BUILD.bazel file, so that all targets
-		// contained within are instantiated.
-		module := eval.NewInMemoryModule(buildFileLabel.String(), buildFileBuiltins, newBzlImporter[TReference, TMetadata](ctx, e, valueReaders, builtinsModuleNames))
-		if err := eval.ExecFile(thread, program, module); err != nil {
-			return PatchedPackageValue[TMetadata]{}, formatStarlarkError(err)
+		// contained within are instantiated. If package() is
+		// called after targets are declared, execute it once
+		// more with the attributes provided to package() set
+		// up front, so that they apply to all targets.
+		var targetRegistrar *model_starlark.TargetRegistrar[TReference, TMetadata]
+		defer func() {
+			if targetRegistrar != nil {
+				targetRegistrar.Discard()
+			}
+		}()
+		var presetInheritableAttrs *model_core.Message[model_starlark_pb.InheritableAttrsView, TReference]
+		for {
+			targetRegistrar = model_starlark.NewTargetRegistrar(
+				ctx,
+				starlarkValueEncoders.Encoder,
+				c.chunkingParameters,
+				e,
+				model_core.Nested(repoDefaultAttrsValue, repoDefaultAttrsValue.Message.GetInheritableAttrs()),
+			)
+			if presetInheritableAttrs != nil {
+				targetRegistrar.PresetPackageInheritableAttrs(*presetInheritableAttrs)
+			}
+			thread.SetLocal(model_starlark.TargetRegistrarKey, targetRegistrar)
+
+			module := eval.NewInMemoryModule(buildFileLabel.String(), buildFileBuiltins, newBzlImporter[TReference, TMetadata](ctx, e, valueReaders, builtinsModuleNames))
+			err := eval.ExecFile(thread, program, module)
+			if err == nil {
+				break
+			}
+			var packageErr model_starlark.PackageFunctionCalledAfterTargetsError[TReference]
+			if presetInheritableAttrs != nil || !errors.As(err, &packageErr) {
+				return PatchedPackageValue[TMetadata]{}, formatStarlarkError(err)
+			}
+			presetInheritableAttrs = &packageErr.InheritableAttrs
+			targetRegistrar.Discard()
+			targetRegistrar = nil
 		}
 
 		if err := targetRegistrar.Finalize(canonicalPackage, valueEncodingOptions); err != nil {
