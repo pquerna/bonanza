@@ -869,6 +869,23 @@
          ],
          "keyContainsReferences": true
       },
+      "TestResult": {
+         "dependsOn": [
+            "ActionEncoders",
+            "AnalysisEncoders",
+            "ConfiguredTarget",
+            "DirectoryAccessParameters",
+            "DirectoryCreationParameters",
+            "FileAccessParameters",
+            "FileCreationParameters",
+            "FileRoot",
+            "FilesRoot",
+            "RawActionResult",
+            "SourceTree",
+            "TargetIncomingEdgeTransition"
+         ],
+         "keyContainsReferences": true
+      },
       "TestSuiteTests": {
          "dependsOn": [
             "AnalysisEncoders",
