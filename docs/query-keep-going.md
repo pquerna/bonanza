@@ -4,9 +4,11 @@ Design document, companion to `docs/query-design.md` (its QD24). Docs only: noth
 
 What was read: the evaluator's handling of failed dependencies (`pkg/model/evaluation/recursive_computer.go`, `environment.go`, `fanout.go`), `evaluation.pr`, the query functions and the client (`pkg/bazelclient/commands/query`, `logging/console_logger.go`, the flag definitions); `docs/query-measurements.md` (`ace4972`); and Bazel 9.0.0's sources: `site/en/run/scripts.md`, `site/en/query/guide.md`, `KeepGoingOption.java`, `AbstractBlazeQueryEnvironment.java`, `BlazeQueryEnvironment.java`, `QueryEnvironmentBasedCommand.java`, and for packages in error `PackageFactory.java`, `Packageoid.java`, `PackageErrorFunction.java`, `LabelVisitor.java` and `TargetEdgeErrorObserver.java` of the query package.
 
-**Revision 3** checks the design against six findings of the session that fixed query bugs on bb-storage (§4.11). Three change the design: the errors of a partial result are carried in the values of `QueryExpansion` and `QueryResult`, and no longer in the action's result (§4.6, KD7); a restart or an error of the evaluator itself can never be tolerated (§4.2, KD16); and there is a way to store partial results that depends on content only, for errors raised while a `BUILD` file is evaluated (§4.12, step K5, open question 2).
+**Revision 4** records two decisions of the user. `PackageLoadError` (§4.12) is built, as the step right after the gate of `--keep_going`; it is now step K4, with its own gate. The rule for when stored failures are designed is confirmed, and the measurement behind it, now step K5, says what it can measure while there are no users (§6.1). Step numbers in this document follow this revision.
 
-**Revision 2** records the user's answers to the open questions (§7), the check of Bazel's behaviour for a package that fails part of the way (§3.1, §4.10), and a measurement step before any design for storing failures (§6, K4).
+**Revision 3** checks the design against six findings of the session that fixed query bugs on bb-storage (§4.11). Three change the design: the errors of a partial result are carried in the values of `QueryExpansion` and `QueryResult`, and no longer in the action's result (§4.6, KD7); a restart or an error of the evaluator itself can never be tolerated (§4.2, KD16); and there is a way to store partial results that depends on content only, for errors raised while a `BUILD` file is evaluated (§4.12).
+
+**Revision 2** records the user's answers to the open questions (§7), the check of Bazel's behaviour for a package that fails part of the way (§3.1, §4.10), and a measurement step before any design for storing failures (§6, now K5).
 
 Nothing was built or run. Each claim is marked **C** (confirmed by reading the code, a document or a measurement) or **E** (my estimate or argument).
 
@@ -16,7 +18,8 @@ Nothing was built or run. Each claim is marked **C** (confirmed by reading the c
 - With `--keep_going`, a query function can be told that something it asked for failed, and go on without it. The client prints the results it gets, the errors, Bazel's warning, and exits with 3.
 - **Nothing that was computed with knowledge of a failure is stored.** Such values are returned to the client and forgotten. Everything else is stored as today. So stored entries stay functions of content, and a query that does not fail stores and costs exactly what it does today, with or without the flag.
 - The flag travels in the action, not in any key. Results of queries without failures are shared between both modes.
-- Storing failures, so that failing queries become cheap to repeat, is not designed. Step K4 first measures how often failing queries are repeated (§4.9).
+- A package whose `BUILD` file raises an error is the exception: a second key yields that error as a value, so partial results that rest on it are stored (§4.12, step K4).
+- Storing failures in general is not designed. Step K5 measures how often failing queries are repeated, to decide (§4.9).
 
 ## 2. Today
 
@@ -143,7 +146,7 @@ A failing query is evaluated again every time: the failed keys, and the tainted 
 
 Storing a failure as the outcome of a key, with the dependencies it read, would let it be found like a value. Tainted keys could then be stored as well, because the failure they saw would have a value to be keyed by, and the staleness of §4.3 would be gone. It would also make failing queries and failing builds without `--keep_going` cheap to repeat.
 
-It needs three things this step avoids: a new kind of stored outcome; an explicit mark on errors that are functions of content, since a stored transient failure would stick; and a decision for builds, whose failures would be stored too. Whether to design it is decided after the measurement of step K4 (KD10).
+It needs three things this step avoids: a new kind of stored outcome; an explicit mark on errors that are functions of content, since a stored transient failure would stick; and a decision for builds, whose failures would be stored too. Whether to design it is decided by the measurement of step K5 and the rule of KD19.
 
 ### 4.10 Known limitation: a package that fails part of the way
 
@@ -156,9 +159,9 @@ Bazel keeps the targets defined before the error (§3.1). Here `Package(p)` fail
 | Targets after the error | missing | missing |
 | Warning and exit code | Bazel's warning, 3 | the same |
 
-The difference shows only in packages that fail, and the output says which those are. For the failures measured on bb-storage it is small: the distroless and launcher packages are leaves of the queries that reach them.
+Step K4 removes this difference (§4.12, KD18). Until it is built, the difference shows only in packages that fail, and the output says which those are. For the failures measured on bb-storage it is small: the distroless and launcher packages are leaves of the queries that reach them.
 
-**A possible later fix that leaves `Package` alone.** A second key, requested only after `Package(p)` has failed and only with `keep_going`: it evaluates the `BUILD` file again and yields the targets defined before the error, together with the error. Its value is a function of the file and what it loads, error included, so it can be stored, and a key that reads it is not tainted by doing so. It costs a second evaluation of failing packages only. Builds never request it. It is not in the plan.
+**A possible later fix that leaves `Package` alone.** A second key, requested only after `Package(p)` has failed and only with `keep_going`: it evaluates the `BUILD` file again and yields the targets defined before the error, together with the error. Its value is a function of the file and what it loads, error included, so it can be stored, and a key that reads it is not tainted by doing so. It costs a second evaluation of failing packages only. Builds never request it. This became `PackageLoadError` (§4.12), step K4.
 
 ### 4.11 Check against findings from fixing query bugs on bb-storage
 
@@ -168,12 +171,12 @@ Six findings of the session that fixed the failures of `docs/query-measurements.
 |---|---|---|
 | 1 | Every failure seen was a package that fails to load deep in the closure, often in a branch that a build never takes: the Windows launcher, the distroless alias, packages generated by gazelle's `go_deps`. Partial results must work at the grain of a target and its dependencies. | **Covered, no change.** The search tolerates the failure of the table of a package it reaches (§4.4), at any depth, and goes on with every other label of that level. On today's path, before the tables, the same site is the request for `TargetDirectDependencies` of each label. The grain is the package, because that is what fails: all three failures are raised while a `BUILD` file is evaluated. |
 | 2 | `rdeps(//..., x)` and the `except` queries failed completely, although the failing part cannot affect the result. | **They complete, with exit code 3, not 0** (KD17). That the failure cannot matter is not provable in general: the targets of a package that did not load are unknown, and one of them could depend on x, or be in one operand of a difference and not in the other. Bazel sets its error state for any error met and returns the partial exit code (§3). T12 covers it. |
-| 3 | A partial result with its errors should be cacheable like a success: the first failure took 334 s, repeats 1.6 to 5.6 s, a success 0.3 s. | **A content-only way exists for the failures seen** (§4.12). The taint rule stays for everything else. It is a proposal: the user decided against storing failures for now, and this is a narrower thing. Open question 2. |
+| 3 | A partial result with its errors should be cacheable like a success: the first failure took 334 s, repeats 1.6 to 5.6 s, a success 0.3 s. | **A content-only way exists for the failures seen** (§4.12). The taint rule stays for everything else. The user decided to build it, right after the gate of `--keep_going` (KD18, step K4). |
 | 4 | `deps` is one key, so errors show at its end. The value must carry the set of errors deterministically, or set operations over partial operands are ill defined. | **Amended** (§4.6, KD7). Revision 2 kept the failures beside the values, in the action's result. That was deterministic only because tainted keys are computed again each time. The errors are now a sorted set in the value, united by every operator. |
 | 5 | A leak in `rule()` turned a restart into a hard error through the leak check. `--keep_going` would have swallowed it. | **Amended** (§4.2, KD16, T10, T11). A restart can never be reported as tolerated, and errors of the evaluator itself are never tolerated. |
 | 6 | With all fixes, `deps(//...)` on bb-storage still fails with "function can only be invoked before rule targets" in a `BUILD.bazel` that gazelle generated for `com_github_google_safeopen` (`package()` after a rule). | **Noted, not investigated.** It is the third row of the table in §2. It is an error raised while a `BUILD` file is evaluated, so with `--keep_going` that package is left out and the query is partial. Whether Bazel accepts that file, and so whether this is a gap in Bonanza's `package()`, is not known. |
 
-### 4.12 Storing partial results without storing failures: a proposal
+### 4.12 Storing partial results without storing failures: `PackageLoadError`
 
 **The obstacle** (§4.3): an entry is found through the values of the dependencies it recorded, and a failed key has no value. So a key that was told of a failure is not stored.
 
@@ -194,7 +197,7 @@ Six findings of the session that fixed the failures of `docs/query-measurements.
 
 **What it costs.** A second evaluation of each failing package, once per state of its inputs. A new key type, used by queries only. Stored values of `QueryExpansion` and `QueryResult` with a non-empty error set.
 
-**How it relates to the decision not to store failures.** That decision was about storing the failure of any key as its outcome, which needs a mark for errors that are functions of content and affects builds. This stores no failure. It stores the value of a key that succeeded and whose value describes an error. It needs no mark, because only an error raised inside that key's own function is ever in its value. It is step K5, after the gate of K3, and only if the user decides for it.
+**How it relates to the decision not to store failures.** That decision was about storing the failure of any key as its outcome, which needs a mark for errors that are functions of content and affects builds. This stores no failure. It stores the value of a key that succeeded and whose value describes an error. It needs no mark, because only an error raised inside that key's own function is ever in its value. The user decided to build it: step K4, right after the gate of K3.
 
 ## 5. Decisions
 
@@ -209,13 +212,15 @@ Six findings of the session that fixed the failures of `docs/query-measurements.
 | KD7 | **The errors of a partial result are carried in the values** of `QueryExpansion` and `QueryResult`, as a sorted set that every operator unites. The field is empty in every stored value until §4.12 is built. (Revision 3; it replaces the list in the action's result.) |
 | KD8 | **Bazel's reporting:** its warning line, exit code 3 for a partial result, 7 for a failed query. Failures of the machinery keep today's exit code 1. Other commands are unchanged. (Confirmed by the user.) |
 | KD9 | **Early parts are printed only with `--keep_going`.** A failed query prints no results, as in Bazel. (Confirmed by the user.) |
-| KD10 | **Failures are not stored.** Whether to design that is decided after measuring how often failing queries are repeated (step K4). |
+| KD10 | **Failures are not stored.** Whether to design that is decided by the measurement of step K5 and the rule of KD19. |
 | KD11 | **Every error that is not on the list of machinery codes is tolerated** (confirmed by the user). Tainted results are never stored, so a tolerated transient failure affects only that run's output, which carries the warning. |
-| KD12 | **A package that fails part of the way contributes no targets** (§4.10). The `Package` value that builds read is not changed for this. Bazel keeps the targets defined before the error; the difference is a known limitation. |
+| KD12 | **Until step K4, a package that fails part of the way contributes no targets** (§4.10). The `Package` value that builds read is not changed for this, then or later. Bazel keeps the targets defined before the error; step K4 does the same. |
 | KD13 | **At most 100 failures are reported, with the total count** (confirmed by the user). The client applies the limit when it prints. |
 | KD14 | **This comes after the tables** of `docs/query-design.md` (QD21). |
 | KD16 | **A restart is never a failure, and an error the evaluator raises about itself is never tolerated.** Both are checked by tests that fail if a restart is reported as tolerated (T10, T11). |
 | KD17 | **A query with a tolerated failure exits with 3, wherever in the expression the failure lies.** The design does not try to prove that a failure cannot affect the result. Bazel does not either. |
+| KD18 | **`PackageLoadError(p)` is built, as step K4, right after the gate of K3** (user's decision). A query function that reads an error from it is not tainted, so partial results that rest on errors of `BUILD` evaluation are stored, and the targets defined before the error are in the result. |
+| KD19 | **Stored failures are designed if repeats of failing queries take more than 10% of query CPU, or if any repeated failing query takes more than 60 s** (confirmed by the user). Step K5 supplies the numbers. |
 | KD15 | **`--keep_going` for builds is a follow-up**, on the same two calls, to be designed only after the query version has passed its gate. It is not started here. |
 
 ## 6. Plan and gate
@@ -227,8 +232,8 @@ After step 1 of `docs/query-design.md` §9 (the tables), because the sites of §
 | K1 | Evaluator: `Action.keep_going`; the tolerant request and the tolerated own error; taint and its spread; no upload for tainted keys; computing a key whose dependency failed during lookup; the list of codes and the code `Internal` for the evaluator's own errors; the refusal of `ErrMissingDependency` as a tolerated error. |
 | K2 | Query functions: the sites of §4.4, and the `errors` field of the values with its union in every operator. Client: the flag, the output of §4.6, exit codes 3 and 7, and KD9. |
 | K3 | The gate below, recorded in this document. |
-| K4 | **Measure how often failing queries are repeated**, before any design for storing failures (§4.9). The builder counts, per query action: whether it ended failed or partial; the seconds of builder CPU it used; and whether the same requested key with the same set of failed keys was seen in the last 24 hours. The last needs a small table in the builder's memory. It is soft state for this measurement only: nothing is stored, and no result depends on it. Metrics: `bonanza_query_failing_evaluations_total{mode, repeated}` and `bonanza_query_failing_evaluation_cpu_seconds_total{mode, repeated}`. Run it for two weeks on a cluster with real use. Record: the share of query actions that fail or are partial; the share of those that are repeats; their CPU as a share of all query CPU; the longest repeated one. Proposed rule for the user to confirm with the numbers: design stored failures if repeats take more than 10% of query CPU, or if any repeated failing query takes more than 60 s. |
-| K5 | **Stored partial results for errors of `BUILD` evaluation** (§4.12), if the user decides for it (open question 2). Gate: the three failing queries of K3, repeated with the flag on a warm tree, resolve 1 tag and take at most 0.5 s (0.3 s for a success today); T2 (fail, repair, fail again) passes with stored partial results; a package whose failure comes from a dependency still taints; queries without failures are unchanged as in K3. |
+| K4 | **`PackageLoadError`** (§4.12, KD18). The key; the query sites of §4.4 ask for it after a package failed; no taint when it holds an error; the targets before the error enter the result. Gate: §6.2. |
+| K5 | **Measure how often failing queries are repeated** (§6.1), and apply the rule of KD19. |
 | later | `--keep_going` for builds (KD15), after K3 has passed. |
 
 **Tests (K1, K2), on the harness of the evaluation package and with mocks of the query functions:**
@@ -271,6 +276,48 @@ After step 1 of `docs/query-design.md` §9 (the tables), because the sites of §
 
 A failed threshold blocks the step. It is not a reason to change the threshold.
 
+### 6.1 Step K5: what can be measured, and how
+
+**What is counted.** The builder counts, per query action: whether it ended failed or partial; the seconds of builder CPU it used; and whether the same requested key with the same set of failed keys was seen in the last 24 hours. The last needs a small table in the builder's memory. It is soft state for this measurement only: nothing is stored, and no result depends on it. Metrics: `bonanza_query_failing_evaluations_total{mode, repeated}` and `bonanza_query_failing_evaluation_cpu_seconds_total{mode, repeated}`, next to the same two for all query actions. The counters are cheap and stay on.
+
+**After step K4, this measures what K4 does not cover.** A failing package whose error is raised by its `BUILD` file is then stored, and its repeats cost one resolve. What still repeats at full cost is a failure that comes from a dependency: a `.bzl` file that does not compile, a repository rule that fails, a fetch.
+
+**There are no users yet whose queries could be counted for two weeks.** The earlier text asked for that; it cannot be done now. What exists:
+
+| source | what it gives | what it cannot give |
+|---|---|---|
+| The demo cluster, driven by scripts | The cost of one repeat, for each kind of failure, measured: today 1.6 to 5.6 s for the failing queries on bb-storage, 0.3 s for a success. | How often anyone repeats. |
+| A replay that stands in for CI | The share of query CPU that goes to failing queries when a fixed list of queries runs on every commit. The script runs the seven queries of `docs/query-measurements.md` on each of the 50 commits of bb-storage before `e96be66`, without and with `--keep_going`. | Whether a real CI would run such queries. No CI in this repository runs queries today (E: not checked beyond the workflow generator). |
+| Developers' own use of the demo cluster | Real counters, from few people and few queries. | A rate that is stable enough to act on. |
+
+**So the rule of KD19 is applied in two stages.**
+
+1. *Now, modelled.* From measured costs and two stated assumptions. Let f be the share of query actions that fail for a reason K4 does not cover, c_f the cost of one such repeat, and c_s the cost of a query action that does not fail. The share of query CPU in repeats is f × c_f / (f × c_f + (1 − f) × c_s).
+   - *Interactive model:* the same query again on an unchanged tree. c_s = 0.3 s (one resolve), c_f = 1.6 to 5.6 s today. The 10% line is crossed at f of about 0.6% to 2%. A user who repeats a failing query a few times before changing something is enough.
+   - *CI model:* each query once per commit, so the tree changes between runs. A query that does not fail then costs what a query after an edit costs (5 to 8 s today, about 2 to 3 s expected after the tables), which is about what a failing one costs. The 10% line is crossed at f of about 10%: when one query in ten fails.
+   - *The 60 s line* is a property of the failing key, not of a rate. A repository rule that runs for a minute on a worker and then fails crosses it on its first repeat. The replay includes one such rule, injected, to record the number. Whether real workspaces have them is what the counters will show.
+   - The replay replaces the assumptions for the CI model with numbers for bb-storage. The interactive model stays an assumption.
+2. *Later, counted.* When the counters of a cluster show at least 1,000 query actions from at least three clients, the rule is applied to them, and the modelled result is dropped.
+
+The modelled result is reported as modelled. If it crosses a line, that is reason to design stored failures only together with a statement of which assumption carried it.
+
+### 6.2 Gate of step K4
+
+Same machine, cluster, tree, scripts and rules as the gate of K3. Candidate against the tree after K3.
+
+| metric | threshold |
+|---|---|
+| Queries that do not fail, without the flag and with it: keys, resolves, tag writes; cold, repeat, after the edit, as a new query | within 0.5% of the control; the repeat at 1 resolve; no `PackageLoadError` key is created |
+| The same: stored tag keys and the references they point to | identical to the control |
+| The same: wall and CPU of each process; the build gate | at most control × 1.05 + 1 (cold × 1.10); the build gate holds, and no build creates a `PackageLoadError` key |
+| Each of the three failing queries of K3, with the flag, repeated on a warm tree | 1 resolve, at most 0.5 s, 0 keys computed |
+| The same, first run with the flag | exit code 3; one `PackageLoadError` computed per failing package and none for any other; wall at most K3's × 1.10 |
+| Repair: the failing `BUILD` file is corrected (test workspace), and the query run again | the stored partial result is not used; the output equals that of a run on empty storage; exit code 0. Then the error is put back: the partial result returns, and it is the stored one (1 resolve) if the file is byte-identical to before |
+| A package that fails because a `.bzl` file it loads does not compile | `PackageLoadError` fails or holds no error; the query is partial and tainted; no tag is written for the tainted keys (as K3) |
+| Against Bazel 9.3.3 with `--keep_going`, on a test workspace with a package whose `BUILD` file defines two targets, raises an error, and would define two more; for `//p:all`, `deps(//x)` where x depends on a target before the error and on one after it, and `rdeps(//..., y)` | the same labels in the output; exit code 3 in both; an error naming the package in both |
+| The same test workspace, without the flag | the query fails, exit code 7 |
+| Single builder against `force` | the same value, errors included, and the same stored tags |
+
 ## 7. Questions and answers
 
 All questions of the first version are answered by the user.
@@ -279,7 +326,8 @@ All questions of the first version are answered by the user.
 |---|---|---|---|
 | 1 | Exit codes | 3 and 7 for query, as in Bazel. Failures of the machinery keep 1. Other commands unchanged. | KD8 |
 | 2 | A package that fails part of the way | Leaving the whole package out is accepted for now. `Package` is not changed for this. Bazel's behaviour was checked in its source (§3.1): it keeps the targets defined before the error. The difference is a known limitation with a possible later fix (§4.10). | KD12 |
-| 3 | Storing failures | Not now. First measure how often failing queries are repeated. | KD10, step K4 |
+| 3 | Storing failures | Not now. First measure how often failing queries are repeated. The rule for acting on the numbers is confirmed: more than 10% of query CPU in repeats, or a repeated failing query over 60 s. | KD10, KD19, step K5 |
+| 9 | Stored partial results through `PackageLoadError` | Build it, right after the gate of `--keep_going`, with its own gate. | KD18, step K4, §6.2 |
 | 4 | Early output without `--keep_going` | None. A failed query prints no results. | KD9 |
 | 5 | Which errors to tolerate | Every error not on the list of machinery codes. | KD11 |
 | 6 | Order | After the tables. | KD14 |
@@ -288,5 +336,4 @@ All questions of the first version are answered by the user.
 
 Open:
 
-1. **The rule of step K4** for when stored failures are designed (more than 10% of query CPU in repeats, or a repeated failing query over 60 s) is my proposal. It is to be confirmed when the numbers exist.
-2. **Stored partial results** (§4.12, step K5). A content-only way for errors raised while a `BUILD` file is evaluated, which covers every failure measured so far, makes repeats cost one resolve, and brings the targets defined before the error into the result as in Bazel. It stores no failure, but it does store values that describe errors, and it adds a key type. Build it after the gate of K3, wait for the measurement of K4, or not at all?
+1. **The interactive model of §6.1** rests on an assumption about how often a failing query is repeated on an unchanged tree. Until counters exist, a result of the rule that depends on it is a modelled result. Is a decision on stored failures to wait for counted numbers, or may a modelled crossing of the CI line start the design?
