@@ -55,6 +55,7 @@
             "StarlarkValueEncoders",
             "Target",
             "TargetCompletion",
+            "TestResult",
             "VisibleTarget"
          ]
       },

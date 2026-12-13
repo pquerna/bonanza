@@ -390,9 +390,32 @@ message BuildResult {
     // which only applies to output groups that are requested
     // explicitly.
     repeated string required_output_groups = 6;
+
+    // If set, the test rules yielded by tests(query) are executed
+    // after building, and their results are returned. This is used to
+    // implement "bazel test".
+    bool run_tests = 7;
   }
 
-  message Value {}
+  message Value {
+    message Test {
+      // The canonical label of the test.
+      string label = 1;
+
+      // The result of executing the test.
+      TestResult.Value result = 2;
+    }
+
+    // A node of a B-tree containing the results of tests, sorted by
+    // label in the order defined by label.CanonicalLabel.Compare(),
+    // and subsequently by the order of the configurations in which
+    // they were executed.
+    alias TestNode = bonanza.model.core.btree.Node<Test, google.protobuf.Empty>;
+
+    // The results of the tests that were executed, if run_tests was
+    // set.
+    repeated TestNode tests = 1;
+  }
 }
 
 // CanonicalRepoName resolves the canonical name of a repo, given its
