@@ -213,3 +213,30 @@ func TestChainedDeterministicBinaryEncoderCompressingAndEncrypting(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, data, decodedData)
 }
+
+func TestChainedDeterministicBinaryEncoderMinLZCompressingAndEncrypting(t *testing.T) {
+	compressingEncoder := model_encoding.NewMinLZCompressingDeterministicBinaryEncoder(1 << 20)
+	encryptingEncoder, err := model_encoding.NewEncryptingDeterministicBinaryEncoder(
+		[]byte{
+			0x2d, 0x5c, 0x8c, 0x27, 0x96, 0x23, 0x24, 0x34,
+			0x8c, 0x24, 0x1b, 0x5e, 0x30, 0x58, 0x1e, 0x2b,
+		},
+		[]byte("Additional data"),
+	)
+	require.NoError(t, err)
+	binaryEncoder := model_encoding.NewChainedDeterministicBinaryEncoder([]model_encoding.DeterministicBinaryEncoder{
+		compressingEncoder,
+		encryptingEncoder,
+	})
+
+	data := []byte(strings.Repeat("Hello world. ", 1000))
+	buf := append([]byte("Prefix"), data...)
+	encodedData, decodingParameters, err := binaryEncoder.EncodeBinary(buf, 6)
+	require.NoError(t, err)
+	require.Equal(t, []byte("Prefix"), encodedData[:6])
+	require.Less(t, len(encodedData), len(data))
+
+	decodedData, err := binaryEncoder.DecodeBinary(encodedData[6:], decodingParameters)
+	require.NoError(t, err)
+	require.Equal(t, data, decodedData)
+}

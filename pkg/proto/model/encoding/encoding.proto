@@ -82,5 +82,13 @@ message BinaryEncoder {
     // - Output: ciphertext, including the trailing 16-byte
     // authentication tag yielded by the encryption process.
     EncryptingBinaryEncoder encrypting = 2;
+
+    // Compress data using MinLZ block encoding (format v1.1) at
+    // LevelBalancedSIMD (level 6), without delta literals, dictionaries
+    // or stream framing. The Go github.com/minio/minlz encoder is the
+    // reference implementation; any future change to encoded output
+    // requires a new encoder variant. Empty input is encoded as empty
+    // output.
+    google.protobuf.Empty minlz_compressing = 3;
   }
 }

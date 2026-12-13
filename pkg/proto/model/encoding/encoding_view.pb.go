@@ -293,6 +293,10 @@ func (BinaryEncoderView) validate(r protorecord.Region, maximumDepth, linkTableS
 			if err := protorecord.ValidateMessageField[EncryptingBinaryEncoderView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
 				return protorecord.FieldError("bonanza.model.encoding.BinaryEncoder", "encrypting", err)
 			}
+		case 3:
+			if err := protorecord.ValidateMessageField[wellknown.EmptyView](field.Region, field.Layout, maximumDepth-1, linkTableSize); err != nil {
+				return protorecord.FieldError("bonanza.model.encoding.BinaryEncoder", "minlz_compressing", err)
+			}
 		default:
 			// Unknown fields can only be validated to the extent needed to locate
 			// the links contained in them.
@@ -301,7 +305,7 @@ func (BinaryEncoderView) validate(r protorecord.Region, maximumDepth, linkTableS
 			}
 		}
 	}
-	if err := record.CheckOneof(0xc); err != nil {
+	if err := record.CheckOneof(0x1c); err != nil {
 		return protorecord.FieldError("bonanza.model.encoding.BinaryEncoder", "encoder", err)
 	}
 	return nil
@@ -309,7 +313,7 @@ func (BinaryEncoderView) validate(r protorecord.Region, maximumDepth, linkTableS
 
 // WhichEncoder returns which member of oneof encoder is set.
 func (v BinaryEncoderView) WhichEncoder() case_BinaryEncoder_Encoder {
-	return case_BinaryEncoder_Encoder(protorecord.WhichRecordField(v.Region(), 0xc))
+	return case_BinaryEncoder_Encoder(protorecord.WhichRecordField(v.Region(), 0x1c))
 }
 
 // GetZstdCompressing returns the value of field zstd_compressing.
@@ -320,6 +324,11 @@ func (v BinaryEncoderView) GetZstdCompressing() wellknown.EmptyView {
 // GetEncrypting returns the value of field encrypting.
 func (v BinaryEncoderView) GetEncrypting() EncryptingBinaryEncoderView {
 	return EncryptingBinaryEncoderView{Message: protorecord.GetRecordMessage(v.Message, 2)}
+}
+
+// GetMinlzCompressing returns the value of field minlz_compressing.
+func (v BinaryEncoderView) GetMinlzCompressing() wellknown.EmptyView {
+	return wellknown.EmptyView{Message: protorecord.GetRecordMessage(v.Message, 3)}
 }
 
 // AppendLinkSlots appends the locations of the indices of all links
@@ -338,12 +347,14 @@ func (v BinaryEncoderView) ContainsLinks() bool {
 // are unknown to the schema, either directly or in messages nested in
 // it.
 func (v BinaryEncoderView) HasUnknownFields() bool {
-	return protorecord.RecordHasUnknownFields(v.Message, 0xc, 0xc, func(num protorecord.FieldNumber, element protorecord.Message) bool {
+	return protorecord.RecordHasUnknownFields(v.Message, 0x1c, 0x1c, func(num protorecord.FieldNumber, element protorecord.Message) bool {
 		switch num {
 		case 1:
 			return wellknown.EmptyView{Message: element}.HasUnknownFields()
 		case 2:
 			return EncryptingBinaryEncoderView{Message: element}.HasUnknownFields()
+		case 3:
+			return wellknown.EmptyView{Message: element}.HasUnknownFields()
 		}
 		return false
 	})
@@ -369,6 +380,12 @@ func (v BinaryEncoderView) ToProto() *BinaryEncoder {
 			value = &EncryptingBinaryEncoder{}
 		}
 		m.SetEncrypting(value)
+	case BinaryEncoder_MinlzCompressing_case:
+		value := v.GetMinlzCompressing().ToProto()
+		if value == nil {
+			value = &emptypb.Empty{}
+		}
+		m.SetMinlzCompressing(value)
 	}
 	return m
 }
