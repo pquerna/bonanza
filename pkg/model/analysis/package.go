@@ -53,7 +53,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputePackageValue(ctx context.Co
 // for the top level of a package. It evaluates the package's
 // BUILD.bazel file to obtain the targets and macro instances declared
 // within.
-func (c *baseComputer[TReference, TMetadata]) computeTopLevelPackageValue(ctx context.Context, canonicalPackage label.CanonicalPackage, e PackageEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], starlarkValueEncoders *StarlarkValueEncoders[TReference]) (PatchedPackageValue[TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) computeTopLevelPackageValue(ctx context.Context, canonicalPackage label.CanonicalPackage, e PackageEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], starlarkValueEncoders *StarlarkValueEncoders[TReference]) (PatchedPackageValue[TMetadata], error) {
 	valueEncodingOptionsFactory, err := c.newValueEncodingOptionsFactory(e, starlarkValueEncoders)
 	if err != nil {
 		return PatchedPackageValue[TMetadata]{}, err
@@ -141,23 +141,45 @@ func (c *baseComputer[TReference, TMetadata]) computeTopLevelPackageValue(ctx co
 			return slices.Sorted(packagesAtAndBelowValue.Message.GetPackagesBelowBasePackage().Values()), nil
 		})
 
-		targetRegistrar := model_starlark.NewTargetRegistrar(
-			ctx,
-			starlarkValueEncoders.Encoder,
-			c.chunkingParameters,
-			e,
-			model_core.Nested(repoDefaultAttrsValue, repoDefaultAttrsValue.Message.GetInheritableAttrs()),
-		)
-		defer targetRegistrar.Discard()
-		thread.SetLocal(model_starlark.TargetRegistrarKey, targetRegistrar)
-
 		thread.SetLocal(model_starlark.GlobalResolverKey, newGlobalResolver(ctx, e, valueReaders, builtinsModuleNames))
 
 		// Execute the BUILD.bazel file, so that all targets
-		// contained within are instantiated.
-		module := eval.NewInMemoryModule(buildFileLabel.String(), buildFileBuiltins, newBzlImporter[TReference, TMetadata](ctx, e, valueReaders, builtinsModuleNames))
-		if err := eval.ExecFile(thread, program, module); err != nil {
-			return PatchedPackageValue[TMetadata]{}, formatStarlarkError(err)
+		// contained within are instantiated. If package() is
+		// called after targets are declared, execute it once
+		// more with the attributes provided to package() set
+		// up front, so that they apply to all targets.
+		var targetRegistrar *model_starlark.TargetRegistrar[TReference, TMetadata]
+		defer func() {
+			if targetRegistrar != nil {
+				targetRegistrar.Discard()
+			}
+		}()
+		var presetInheritableAttrs *model_core.Message[model_starlark_pb.InheritableAttrsView, TReference]
+		for {
+			targetRegistrar = model_starlark.NewTargetRegistrar(
+				ctx,
+				starlarkValueEncoders.Encoder,
+				c.chunkingParameters,
+				e,
+				model_core.Nested(repoDefaultAttrsValue, repoDefaultAttrsValue.Message.GetInheritableAttrs()),
+			)
+			if presetInheritableAttrs != nil {
+				targetRegistrar.PresetPackageInheritableAttrs(*presetInheritableAttrs)
+			}
+			thread.SetLocal(model_starlark.TargetRegistrarKey, targetRegistrar)
+
+			module := eval.NewInMemoryModule(buildFileLabel.String(), buildFileBuiltins, newBzlImporter[TReference, TMetadata](ctx, e, valueReaders, builtinsModuleNames))
+			err := eval.ExecFile(thread, program, module)
+			if err == nil {
+				break
+			}
+			var packageErr model_starlark.PackageFunctionCalledAfterTargetsError[TReference]
+			if presetInheritableAttrs != nil || !errors.As(err, &packageErr) {
+				return PatchedPackageValue[TMetadata]{}, formatStarlarkError(err)
+			}
+			presetInheritableAttrs = &packageErr.InheritableAttrs
+			targetRegistrar.Discard()
+			targetRegistrar = nil
 		}
 
 		if err := targetRegistrar.Finalize(canonicalPackage, valueEncodingOptions); err != nil {
@@ -217,7 +239,7 @@ type packageTargetNode = btree.Node[model_starlark_pb.TargetView, model_analysis
 
 // newPackageTargetsTreeBuilder creates a B-tree builder for lists of
 // targets, as stored in the values of Package and PackageTargets.
-func (c *baseComputer[TReference, TMetadata]) newPackageTargetsTreeBuilder(ctx context.Context, analysisEncoders *Encoders[TReference], capturer model_core.CreatedObjectCapturer[TMetadata]) btree.Builder[model_starlark_pb.TargetView, model_analysis_pb.TargetListSummaryView, targetListSummary, TMetadata] {
+func (c *baseComputer[TReference, TMetadata]) newPackageTargetsTreeBuilder(ctx context.Context, analysisEncoders *Encoders[TReference, TMetadata], capturer model_core.CreatedObjectCapturer[TMetadata]) btree.Builder[model_starlark_pb.TargetView, model_analysis_pb.TargetListSummaryView, targetListSummary, TMetadata] {
 	// TODO: Use a proper encoder!
 	return btree.NewBuilder(
 		ctx,
@@ -229,7 +251,7 @@ func (c *baseComputer[TReference, TMetadata]) newPackageTargetsTreeBuilder(ctx c
 // buildPackageDeclarations extracts all targets and macro instances
 // from a TargetRegistrar, and stores them in B-trees that are sorted by
 // name.
-func (c *baseComputer[TReference, TMetadata]) buildPackageDeclarations(ctx context.Context, analysisEncoders *Encoders[TReference], capturer model_core.CreatedObjectCapturer[TMetadata], targetRegistrar *model_starlark.TargetRegistrar[TReference, TMetadata], valueEncodingOptions *model_starlark.ValueEncodingOptions[TReference, TMetadata]) (PatchedPackageValue[TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) buildPackageDeclarations(ctx context.Context, analysisEncoders *Encoders[TReference, TMetadata], capturer model_core.CreatedObjectCapturer[TMetadata], targetRegistrar *model_starlark.TargetRegistrar[TReference, TMetadata], valueEncodingOptions *model_starlark.ValueEncodingOptions[TReference, TMetadata]) (PatchedPackageValue[TMetadata], error) {
 	targetsBuilder := c.newPackageTargetsTreeBuilder(ctx, analysisEncoders, capturer)
 	defer targetsBuilder.Discard()
 	for _, name := range targetRegistrar.GetTargetNames() {
@@ -425,7 +447,7 @@ func (r *existingRulesResolver[TReference, TMetadata]) ForEachExistingRule(yield
 // key for a macro instance. It invokes the macro's implementation
 // function to obtain the targets and macro instances declared by the
 // macro instance.
-func (c *baseComputer[TReference, TMetadata]) computeMacroInstancePackageValue(ctx context.Context, canonicalPackage label.CanonicalPackage, macroInstanceNameSuffixes []string, e PackageEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference], starlarkValueEncoders *StarlarkValueEncoders[TReference]) (PatchedPackageValue[TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) computeMacroInstancePackageValue(ctx context.Context, canonicalPackage label.CanonicalPackage, macroInstanceNameSuffixes []string, e PackageEnvironment[TReference, TMetadata], analysisEncoders *Encoders[TReference, TMetadata], starlarkValueEncoders *StarlarkValueEncoders[TReference]) (PatchedPackageValue[TMetadata], error) {
 	analysisReaders := &analysisEncoders.Readers
 	valueEncodingOptionsFactory, err := c.newValueEncodingOptionsFactory(e, starlarkValueEncoders)
 	if err != nil {

@@ -25,11 +25,10 @@ type testChangeTrackingDirectory = changeTrackingDirectory[model_core.CreatedObj
 // provided data, which can be used as the contents of a small file.
 func newTestChunkReference(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree], data string) *model_core_pb.DecodableReferenceBuilder {
 	createdObject := util.Must(
-		model_core.MarshalAndEncodeDeterministic(
-			model_core.NewSimplePatchedMessage[model_core.CreatedObjectTree](protorecord.PayloadBuilder((&wellknown.BytesValueBuilder{}).SetValue([]byte(data)))),
+		model_core.NewMessageObjectWriter[model_core.CreatedObjectTree, wellknown.BytesValueView](
 			util.Must(object.NewReferenceFormat(object_pb.ReferenceFormat_SHA256_V1)),
 			model_encoding.NewChainedDeterministicBinaryEncoder(nil),
-		),
+		).EncodeObject(model_core.NewSimplePatchedMessage[model_core.CreatedObjectTree]((&wellknown.BytesValueBuilder{}).SetValue([]byte(data)).Build())),
 	)
 	return (&model_core_pb.DecodableReferenceBuilder{}).
 		SetReference(patcher.AddReference(model_core.MetadataEntry[model_core.CreatedObjectTree]{

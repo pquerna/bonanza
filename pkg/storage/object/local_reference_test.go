@@ -223,3 +223,33 @@ func TestLocalReference(t *testing.T) {
 		})
 	})
 }
+
+func TestLocalReferenceCompareByHeight(t *testing.T) {
+	// Each reference should come before the ones that follow it.
+	// Fields listed earlier take precedence over the ones that are
+	// listed later: height, maximum total parents size including
+	// the object itself, degree, size and hash.
+	references := []object.LocalReference{
+		object.MustNewSHA256V1LocalReference("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", 500, 0, 0, 0),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000000", 600, 0, 0, 0),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000001", 600, 0, 0, 0),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000000", 400, 1, 2, 0),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000000", 9000, 1, 1, 0),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000000", 200, 2, 2, 200),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000000", 200, 2, 3, 200),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000000", 240, 2, 3, 160),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000000", 240, 2, 1, 200),
+		object.MustNewSHA256V1LocalReference("0000000000000000000000000000000000000000000000000000000000000000", 40, 3, 1, 100),
+	}
+	for i, a := range references {
+		for j, b := range references {
+			expected := 0
+			if i < j {
+				expected = -1
+			} else if i > j {
+				expected = 1
+			}
+			require.Equal(t, expected, a.CompareByHeight(b), "%s vs %s", a, b)
+		}
+	}
+}

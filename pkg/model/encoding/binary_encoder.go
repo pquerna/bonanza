@@ -82,6 +82,7 @@ func newBinaryEncoder[T any](
 	maximumDecodedSizeBytes uint32,
 	encodingMode model_encoding_pb.EncodingMode,
 	newZstdCompressingBinaryEncoder func(maximumDecodedSizeBytes uint32) T,
+	newMinLZCompressingBinaryEncoder func(maximumDecodedSizeBytes uint32) T,
 	newEncryptingBinaryEncoder func(key, additionalData []byte) (T, error),
 	newChainedBinaryEncoder func([]T) T,
 ) (T, error) {
@@ -101,6 +102,11 @@ func newBinaryEncoder[T any](
 			encoders = append(
 				encoders,
 				newZstdCompressingBinaryEncoder(maximumDecodedSizeBytes),
+			)
+		case model_encoding_pb.BinaryEncoder_MinlzCompressing_case:
+			encoders = append(
+				encoders,
+				newMinLZCompressingBinaryEncoder(maximumDecodedSizeBytes),
 			)
 		case model_encoding_pb.BinaryEncoder_Encrypting_case:
 			// Compute a hash of the configuration of the
@@ -197,6 +203,7 @@ func (f BinaryEncoderFactory) NewDeterministicBinaryEncoder(configurations proto
 		maximumDecodedSizeBytes,
 		model_encoding_pb.EncodingMode_DETERMINISTIC,
 		NewZstdCompressingDeterministicBinaryEncoder,
+		NewMinLZCompressingDeterministicBinaryEncoder,
 		NewEncryptingDeterministicBinaryEncoder,
 		NewChainedDeterministicBinaryEncoder,
 	)
@@ -252,6 +259,7 @@ func (f BinaryEncoderFactory) NewKeyedBinaryEncoder(configurations protorecord.R
 		maximumDecodedSizeBytes,
 		model_encoding_pb.EncodingMode_KEYED,
 		NewZstdCompressingKeyedBinaryEncoder,
+		NewMinLZCompressingKeyedBinaryEncoder,
 		NewEncryptingKeyedBinaryEncoder,
 		NewChainedKeyedBinaryEncoder,
 	)

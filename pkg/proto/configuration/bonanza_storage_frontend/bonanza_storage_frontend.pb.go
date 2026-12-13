@@ -36,6 +36,7 @@ type ApplicationConfiguration struct {
 	xxx_hidden_ShardsReplicaB                 map[string]*ApplicationConfiguration_Shard `protobuf:"bytes,7,rep,name=shards_replica_b,json=shardsReplicaB" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	xxx_hidden_LocalObjectStore               *local.StoreConfiguration                  `protobuf:"bytes,8,opt,name=local_object_store,json=localObjectStore"`
 	xxx_hidden_WatermarkPollInterval          *durationpb.Duration                       `protobuf:"bytes,9,opt,name=watermark_poll_interval,json=watermarkPollInterval"`
+	xxx_hidden_TagKeyFilterRefreshInterval    *durationpb.Duration                       `protobuf:"bytes,10,opt,name=tag_key_filter_refresh_interval,json=tagKeyFilterRefreshInterval"`
 	unknownFields                             protoimpl.UnknownFields
 	sizeCache                                 protoimpl.SizeCache
 }
@@ -130,6 +131,13 @@ func (x *ApplicationConfiguration) GetWatermarkPollInterval() *durationpb.Durati
 	return nil
 }
 
+func (x *ApplicationConfiguration) GetTagKeyFilterRefreshInterval() *durationpb.Duration {
+	if x != nil {
+		return x.xxx_hidden_TagKeyFilterRefreshInterval
+	}
+	return nil
+}
+
 func (x *ApplicationConfiguration) SetGlobal(v *global.Configuration) {
 	x.xxx_hidden_Global = v
 }
@@ -166,6 +174,10 @@ func (x *ApplicationConfiguration) SetWatermarkPollInterval(v *durationpb.Durati
 	x.xxx_hidden_WatermarkPollInterval = v
 }
 
+func (x *ApplicationConfiguration) SetTagKeyFilterRefreshInterval(v *durationpb.Duration) {
+	x.xxx_hidden_TagKeyFilterRefreshInterval = v
+}
+
 func (x *ApplicationConfiguration) HasGlobal() bool {
 	if x == nil {
 		return false
@@ -194,6 +206,13 @@ func (x *ApplicationConfiguration) HasWatermarkPollInterval() bool {
 	return x.xxx_hidden_WatermarkPollInterval != nil
 }
 
+func (x *ApplicationConfiguration) HasTagKeyFilterRefreshInterval() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_TagKeyFilterRefreshInterval != nil
+}
+
 func (x *ApplicationConfiguration) ClearGlobal() {
 	x.xxx_hidden_Global = nil
 }
@@ -210,6 +229,10 @@ func (x *ApplicationConfiguration) ClearWatermarkPollInterval() {
 	x.xxx_hidden_WatermarkPollInterval = nil
 }
 
+func (x *ApplicationConfiguration) ClearTagKeyFilterRefreshInterval() {
+	x.xxx_hidden_TagKeyFilterRefreshInterval = nil
+}
+
 type ApplicationConfiguration_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -222,6 +245,7 @@ type ApplicationConfiguration_builder struct {
 	ShardsReplicaB                 map[string]*ApplicationConfiguration_Shard
 	LocalObjectStore               *local.StoreConfiguration
 	WatermarkPollInterval          *durationpb.Duration
+	TagKeyFilterRefreshInterval    *durationpb.Duration
 }
 
 func (b0 ApplicationConfiguration_builder) Build() *ApplicationConfiguration {
@@ -237,6 +261,7 @@ func (b0 ApplicationConfiguration_builder) Build() *ApplicationConfiguration {
 	x.xxx_hidden_ShardsReplicaB = b.ShardsReplicaB
 	x.xxx_hidden_LocalObjectStore = b.LocalObjectStore
 	x.xxx_hidden_WatermarkPollInterval = b.WatermarkPollInterval
+	x.xxx_hidden_TagKeyFilterRefreshInterval = b.TagKeyFilterRefreshInterval
 	return m0
 }
 
@@ -326,7 +351,7 @@ var File_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_
 
 const file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_storage_frontend_proto_rawDesc = "" +
 	"\n" +
-	"]bonanza.build/pkg/proto/configuration/bonanza_storage_frontend/bonanza_storage_frontend.proto\x12.bonanza.configuration.bonanza_storage_frontend\x1aFbonanza.build/pkg/proto/configuration/storage/object/local/local.proto\x1a3bonanza.build/pkg/proto/storage/object/object.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1a\x1egoogle/protobuf/duration.proto\"\x87\n" +
+	"]bonanza.build/pkg/proto/configuration/bonanza_storage_frontend/bonanza_storage_frontend.proto\x12.bonanza.configuration.bonanza_storage_frontend\x1aFbonanza.build/pkg/proto/configuration/storage/object/local/local.proto\x1a3bonanza.build/pkg/proto/storage/object/object.proto\x1aKgithub.com/buildbarn/bb-storage/pkg/proto/configuration/global/global.proto\x1aGgithub.com/buildbarn/bb-storage/pkg/proto/configuration/grpc/grpc.proto\x1a\x1egoogle/protobuf/duration.proto\"\xe8\n" +
 	"\n" +
 	"\x18ApplicationConfiguration\x12E\n" +
 	"\x06global\x18\x01 \x01(\v2-.buildbarn.configuration.global.ConfigurationR\x06global\x12T\n" +
@@ -337,7 +362,9 @@ const file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanz
 	"\x10shards_replica_a\x18\x06 \x03(\v2\\.bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaAEntryR\x0eshardsReplicaA\x12\x86\x01\n" +
 	"\x10shards_replica_b\x18\a \x03(\v2\\.bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntryR\x0eshardsReplicaB\x12l\n" +
 	"\x12local_object_store\x18\b \x01(\v2>.bonanza.configuration.storage.object.local.StoreConfigurationR\x10localObjectStore\x12Q\n" +
-	"\x17watermark_poll_interval\x18\t \x01(\v2\x19.google.protobuf.DurationR\x15watermarkPollInterval\x1aj\n" +
+	"\x17watermark_poll_interval\x18\t \x01(\v2\x19.google.protobuf.DurationR\x15watermarkPollInterval\x12_\n" +
+	"\x1ftag_key_filter_refresh_interval\x18\n" +
+	" \x01(\v2\x19.google.protobuf.DurationR\x1btagKeyFilterRefreshInterval\x1aj\n" +
 	"\x05Shard\x12I\n" +
 	"\x06client\x18\x01 \x01(\v21.buildbarn.configuration.grpc.ClientConfigurationR\x06client\x12\x16\n" +
 	"\x06weight\x18\x02 \x01(\rR\x06weight\x1a\x91\x01\n" +
@@ -369,14 +396,15 @@ var file_bonanza_build_pkg_proto_configuration_bonanza_storage_frontend_bonanza_
 	3,  // 4: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.shards_replica_b:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntry
 	7,  // 5: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.local_object_store:type_name -> bonanza.configuration.storage.object.local.StoreConfiguration
 	8,  // 6: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.watermark_poll_interval:type_name -> google.protobuf.Duration
-	9,  // 7: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard.client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
-	1,  // 8: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaAEntry.value:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
-	1,  // 9: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntry.value:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
-	10, // [10:10] is the sub-list for method output_type
-	10, // [10:10] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	8,  // 7: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.tag_key_filter_refresh_interval:type_name -> google.protobuf.Duration
+	9,  // 8: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard.client:type_name -> buildbarn.configuration.grpc.ClientConfiguration
+	1,  // 9: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaAEntry.value:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
+	1,  // 10: bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.ShardsReplicaBEntry.value:type_name -> bonanza.configuration.bonanza_storage_frontend.ApplicationConfiguration.Shard
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() {

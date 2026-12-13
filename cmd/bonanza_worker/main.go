@@ -12,12 +12,14 @@ import (
 	"strconv"
 	"time"
 
+	"bonanza.build/pkg/credentials/endpoint"
 	model_command "bonanza.build/pkg/model/command"
 	model_encoding "bonanza.build/pkg/model/encoding"
 	model_executewithstorage "bonanza.build/pkg/model/executewithstorage"
 	model_filesystem_virtual "bonanza.build/pkg/model/filesystem/virtual"
 	model_parser "bonanza.build/pkg/model/parser"
 	"bonanza.build/pkg/proto/configuration/bonanza_worker"
+	credentials_pb "bonanza.build/pkg/proto/credentials"
 	remoteworker_pb "bonanza.build/pkg/proto/remoteworker"
 	dag_pb "bonanza.build/pkg/proto/storage/dag"
 	object_pb "bonanza.build/pkg/proto/storage/object"
@@ -114,6 +116,17 @@ func main() {
 			return util.StatusWrap(err, "Failed to create file pool")
 		}
 
+		// Credential service from which credentials are obtained
+		// on behalf of commands of builds that carry a grant.
+		var credentialsClient credentials_pb.CredentialsClient
+		if credentialServiceGRPCClient := configuration.GetCredentialServiceGrpcClient(); credentialServiceGRPCClient != nil {
+			credentialServiceConnection, err := grpcClientFactory.NewClientFromConfiguration(credentialServiceGRPCClient, dependenciesGroup)
+			if err != nil {
+				return util.StatusWrap(err, "Failed to create credential service gRPC client")
+			}
+			credentialsClient = credentials_pb.NewCredentialsClient(credentialServiceConnection)
+		}
+
 		objectStoreSemaphore := semaphore.NewWeighted(configuration.GetObjectStoreConcurrency())
 		for _, buildDirectoryConfiguration := range configuration.GetBuildDirectories() {
 			mount, handleAllocator, err := virtual_configuration.NewMountFromConfiguration(
@@ -198,6 +211,15 @@ func main() {
 				}
 				runnerClient := runner_pb.NewRunnerClient(runnerConnection)
 
+				var credentialEndpointFactory *endpoint.Factory
+				if credentialHelperPath := runnerConfiguration.GetCredentialHelperPath(); credentialsClient != nil && credentialHelperPath != "" {
+					credentialEndpointFactory = endpoint.NewFactory(
+						credentialsClient,
+						buildDirectoryConfiguration.GetMount().GetMountPath(),
+						credentialHelperPath,
+					)
+				}
+
 				for threadID := uint64(0); threadID < runnerConfiguration.GetConcurrency(); threadID++ {
 					suspendableClock := re_clock.NewSuspendableClock(
 						clock.SystemClock,
@@ -240,6 +262,7 @@ func main() {
 						maximumExecutionTimeoutCompensation,
 						workerID,
 						model_encoding.NewBinaryEncoderFactory(configuration.GetPermitUnencryptedBinaryEncoders()),
+						credentialEndpointFactory,
 					)
 
 					client, err := remoteworker.NewClient(

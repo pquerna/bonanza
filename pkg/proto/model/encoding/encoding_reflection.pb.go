@@ -9,16 +9,17 @@ import (
 )
 
 const rawEncodingFileDescriptor = "" +
-	"\x1e0\x04\x94\x04\x04\x00\x8a\x00p\x01" +
+	"\x1e\x90\x04\xf4\x04\x04\x00\x8a\x00p\x01" +
 	"\f\xb8\x00bonanza.model.encoding.EncryptingBinaryEncoder" +
 	"<48<encryptionKey\x01\v\x02" +
 	"\f\x06\x01bonanza.model.encoding.EncryptingBinaryEncoderAdditionalDataI" +
 	"nput\x02\"" +
 	"\x1c04encodingMode\x01\f" +
 	"\xbc\x01HLPTadditionalEncoders\x02\r\x01\x02" +
-	"\f\x92\x00bonanza.model.encoding.BinaryEncoder\x02," +
+	"\f\x92\x00bonanza.model.encoding.BinaryEncoder\x04,J" +
 	"\\<@DzstdCompressing\x01\r\x01" +
 	"\x1c(,encrypting\x02\r" +
+	"\\@DHminlzCompressing\x03\r\x01" +
 	"\x06\x02\x1c" +
 	"\x04DETERMINISTIC" +
 	"\f\x14KEYED\x01bonanza.model.encoding"

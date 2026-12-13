@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"bonanza.build/pkg/encoding/protorecord"
+	"bonanza.build/pkg/encoding/protorecord/wellknown"
 	"bonanza.build/pkg/label"
 	model_core "bonanza.build/pkg/model/core"
+	"bonanza.build/pkg/model/core/btree"
 	"bonanza.build/pkg/model/evaluation"
 	model_analysis_pb "bonanza.build/pkg/proto/model/analysis"
 	model_starlark_pb "bonanza.build/pkg/proto/model/starlark"
@@ -39,6 +42,12 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 	}
 	missingDependencies := false
 	providedOutputGroups := map[string]struct{}{}
+	var files []model_core.Message[model_analysis_pb.BuiltFileView, TReference]
+	collect := func(value model_core.Message[model_analysis_pb.TargetCompletion_ValueView, TReference]) {
+		for file := range value.Message.GetFiles().Values() {
+			files = append(files, model_core.Nested(value, file))
+		}
+	}
 
 	// Determine which aspects to apply to the targets that are
 	// built, as provided through --aspects.
@@ -64,6 +73,18 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 		}
 		missingDependencies = true
 	}
+
+	// Determine which tests to run, if any.
+	runTests := gotCanonicalQuery && key.GetRunTests()
+	var canonicalTestQuery label.Query[label.CanonicalTargetPattern]
+	if runTests {
+		canonicalTestQuery = label.NewTestsQuery(canonicalQuery)
+	}
+	type testResult struct {
+		label  label.CanonicalLabel
+		result protorecord.Built[model_analysis_pb.BuildResult_Value_TestView]
+	}
+	var tests []testResult
 
 	for i, configuration := range key.GetConfigurations().All() {
 		targetPlatformConfigurationReference, err := c.createInitialConfiguration(ctx, e, analysisEncoders, starlarkValueEncoders, thread, rootPackage, configuration)
@@ -115,6 +136,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 				}),
 			)
 			if targetCompletionValue.IsSet() {
+				collect(targetCompletionValue)
 				for outputGroup := range targetCompletionValue.Message.GetProvidedOutputGroups().Values() {
 					providedOutputGroups[outputGroup] = struct{}{}
 				}
@@ -139,6 +161,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 					}),
 				)
 				if aspectCompletionValue.IsSet() {
+					collect(aspectCompletionValue)
 					for outputGroup := range aspectCompletionValue.Message.GetProvidedOutputGroups().Values() {
 						providedOutputGroups[outputGroup] = struct{}{}
 					}
@@ -152,6 +175,45 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 				return PatchedBuildResultValue[TMetadata]{}, fmt.Errorf("failed to expand query: %w", iterErr)
 			}
 			missingDependencies = true
+		}
+
+		// Execute the tests yielded by the test query.
+		if runTests {
+			var testIterErr error
+			for canonicalTestLabel := range c.allQueryLabels(
+				ctx,
+				e,
+				analysisReaders,
+				canonicalTestQuery,
+				&testIterErr,
+			) {
+				testResultValue := e.GetTestResultValue(
+					model_core.MustBuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) *model_analysis_pb.TestResult_KeyBuilder {
+						return (&model_analysis_pb.TestResult_KeyBuilder{}).
+							SetLabel(canonicalTestLabel.String()).
+							SetTestEnv(protorecord.BuildRepeatedString(key.GetTestEnv().ToSlice()...)).
+							SetTestArgs(protorecord.BuildRepeatedString(key.GetTestArgs().ToSlice()...)).
+							SetConfigurationReference(model_core.Patch(e, configurationReference).Merge(patcher))
+					}),
+				)
+				if !testResultValue.IsSet() {
+					missingDependencies = true
+					continue
+				}
+				tests = append(tests, testResult{
+					label: canonicalTestLabel,
+					result: (&model_analysis_pb.BuildResult_Value_TestBuilder{}).
+						SetLabel(canonicalTestLabel.String()).
+						SetResult(protorecord.NewEmbedded(testResultValue.Message, noReferences)).
+						Build(),
+				})
+			}
+			if testIterErr != nil {
+				if !errors.Is(testIterErr, evaluation.ErrMissingDependency) {
+					return PatchedBuildResultValue[TMetadata]{}, fmt.Errorf("failed to expand test query: %w", testIterErr)
+				}
+				missingDependencies = true
+			}
 		}
 	}
 	if missingDependencies {
@@ -171,5 +233,34 @@ func (c *baseComputer[TReference, TMetadata]) ComputeBuildResultValue(ctx contex
 		return PatchedBuildResultValue[TMetadata]{}, fmt.Errorf("requested output groups %s are not provided by any of the top-level targets or aspects", strings.Join(unknownOutputGroups, ", "))
 	}
 
-	return model_core.NewSimplePatchedMessage[TMetadata](&model_analysis_pb.BuildResult_ValueBuilder{}), nil
+	// Store the results of the tests in a B-tree, as the logs they
+	// contain may be large.
+	slices.SortStableFunc(tests, func(a, b testResult) int {
+		return a.label.Compare(b.label)
+	})
+	treeBuilder := btree.NewBuilder(
+		ctx,
+		c.btreeOptions(e, analysisEncoders),
+		btree.Summarizer[model_analysis_pb.BuildResult_Value_TestView, wellknown.EmptyView, struct{}](btree.NoSummarizer[model_analysis_pb.BuildResult_Value_TestView]{}),
+	)
+	defer treeBuilder.Discard()
+	for _, test := range tests {
+		if err := treeBuilder.PushChild(model_core.NewSimplePatchedMessage[TMetadata](btree.NewLeaf[model_analysis_pb.BuildResult_Value_TestView, wellknown.EmptyView](test.result, struct{}{}))); err != nil {
+			return PatchedBuildResultValue[TMetadata]{}, err
+		}
+	}
+	testsList, err := treeBuilder.FinalizeList()
+	if err != nil {
+		return PatchedBuildResultValue[TMetadata]{}, err
+	}
+	var entries []protorecord.Built[model_analysis_pb.BuiltFileView]
+	for _, file := range files {
+		entries = append(entries, model_core.Patch(e, file).Merge(testsList.Patcher))
+	}
+	return model_core.NewPatchedMessage(
+		(&model_analysis_pb.BuildResult_ValueBuilder{}).
+			SetTests(btree.BuildAll(testsList.Message)).
+			SetFiles(protorecord.BuildRepeatedMessage(entries...)),
+		testsList.Patcher,
+	), nil
 }

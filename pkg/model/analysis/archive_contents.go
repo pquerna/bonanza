@@ -388,7 +388,12 @@ func (*baseComputer[TReference, TMetadata]) ComputeArchiveContentsValue(ctx cont
 				return PatchedArchiveContentsValue[TMetadata]{}, err
 			}
 		case model_analysis_pb.ExtractOptions_TAR_ZST:
-			zstdReader, err := zstd.NewReader(compressedReader)
+			zstdReader, err := zstd.NewReader(
+				compressedReader,
+				// LLVM release archives use a 1 GiB window.
+				zstd.WithDecoderMaxWindow(1<<30),
+				zstd.WithDecoderConcurrency(1),
+			)
 			if err != nil {
 				return PatchedArchiveContentsValue[TMetadata]{}, err
 			}

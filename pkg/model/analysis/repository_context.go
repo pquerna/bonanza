@@ -65,7 +65,7 @@ func (rc *repositoryContext[TReference, TMetadata]) Attr(thread *eval.Thread, na
 	case "getenv":
 		return eval.NewBuiltin("repository_ctx.getenv", mrc.doGetenv), nil
 	case "os":
-		return mrc.newRepositoryOS(thread)
+		return &repositoryOS[TReference, TMetadata]{moduleOrRepositoryContext: mrc}, nil
 	case "path":
 		return eval.NewBuiltin("repository_ctx.path", mrc.doPath), nil
 	case "read":

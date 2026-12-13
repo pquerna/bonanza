@@ -128,6 +128,63 @@ func constraintValuesToConstraints[TReference object.BasicReference, TMetadata m
 	return sortedConstraints, nil
 }
 
+type getTargetCompatibleWithConstraintsEnvironment[TReference any, TMetadata model_core.ReferenceMetadata] interface {
+	getValueFromSelectGroupEnvironment[TReference, TMetadata]
+	getProviderFromVisibleConfiguredTargetEnvironment[TReference, TMetadata]
+}
+
+// getTargetCompatibleWithConstraints evaluates the
+// target_compatible_with attribute of a target in a given
+// configuration, and converts the constraint values it contains to a
+// list of Constraint messages, sorted by setting.
+//
+// TODO: Bazel also permits config_setting() targets to be listed.
+func getTargetCompatibleWithConstraints[TReference object.BasicReference, TMetadata model_core.ReferenceMetadata](
+	ctx context.Context,
+	e getTargetCompatibleWithConstraintsEnvironment[TReference, TMetadata],
+	valueReaders *model_starlark.ValueReaders[TReference],
+	configurationReference model_core.Message[model_core_pb.DecodableReferenceView, TReference],
+	targetLabel label.CanonicalLabel,
+	targetCompatibleWith model_core.Message[protorecord.RepeatedMessage[model_starlark_pb.Select_GroupView], TReference],
+) ([]*model_analysis_pb.ConstraintBuilder, error) {
+	// Annoyingly enough, target_compatible_with is configurable.
+	// Expand select() expressions.
+	targetPackage := targetLabel.GetCanonicalPackage()
+	var constraintValues []string
+	for selectGroup := range targetCompatibleWith.Message.Values() {
+		value, err := getValueFromSelectGroup(
+			e,
+			configurationReference,
+			targetPackage,
+			model_core.Nested(targetCompatibleWith, selectGroup),
+			/* permitNoMatch = */ false,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if value.Message.WhichKind() != model_starlark_pb.Value_List_case {
+			return nil, fmt.Errorf("target_compatible_with of target %#v is not a list", targetLabel.String())
+		}
+
+		var errIter error
+		for element := range model_starlark.AllListLeafElements(
+			ctx,
+			valueReaders.ListView,
+			model_core.Nested(value, value.Message.GetList().GetElements()),
+			&errIter,
+		) {
+			if element.Message.WhichKind() != model_starlark_pb.Value_Label_case {
+				return nil, fmt.Errorf("invalid list element type for target_compatible_with of target %#v", targetLabel.String())
+			}
+			constraintValues = append(constraintValues, element.Message.GetLabel())
+		}
+		if errIter != nil {
+			return nil, errIter
+		}
+	}
+	return constraintValuesToConstraints(ctx, e, valueReaders, targetPackage, constraintValues)
+}
+
 // mapStructFields creates a struct that has the same provider type and
 // fields as an originally provided struct, but has its fields mapped to
 // potentially different values.

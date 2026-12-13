@@ -11,17 +11,49 @@ import (
 )
 
 func TestGetRepoPlatformSourceTreeKeyPath(t *testing.T) {
-	for hostPath, expected := range map[string]string{
-		"/usr/lib":             "copied_from_repo_platform/usr/lib",
-		"/usr/lib/../bin/java": "copied_from_repo_platform/usr/lib/../bin/java",
+	for _, testCase := range []struct {
+		repoPlatformName string
+		hostPath         string
+		expected         string
+	}{
+		{"default", "/usr/lib", "copied_from_repo_platform/usr/lib"},
+		{"default", "/usr/lib/../bin/java", "copied_from_repo_platform/usr/lib/../bin/java"},
 		// Trailing slashes are not part of the key.
-		"/etc/foo/": "copied_from_repo_platform/etc/foo",
+		{"default", "/etc/foo/", "copied_from_repo_platform/etc/foo"},
+		// Paths on other repo platforms are placed in a fictive
+		// repo of their own.
+		{"macos", "/usr/lib", "copied_from_repo_platform.macos/usr/lib"},
 	} {
 		b, scopeWalker := path.EmptyBuilder.Join(path.VoidScopeWalker)
-		require.NoError(t, path.Resolve(path.UNIXFormat.NewParser(hostPath), scopeWalker))
-		keyPath, err := getRepoPlatformSourceTreeKeyPath(b)
-		require.NoError(t, err, hostPath)
-		require.Equal(t, expected, keyPath, hostPath)
+		require.NoError(t, path.Resolve(path.UNIXFormat.NewParser(testCase.hostPath), scopeWalker))
+		keyPath, err := getRepoPlatformSourceTreeKeyPath(testCase.repoPlatformName, b)
+		require.NoError(t, err, testCase)
+		require.Equal(t, testCase.expected, keyPath, testCase)
+	}
+}
+
+func TestGetRepoPlatformNameFromCopiedFromRepoPlatformName(t *testing.T) {
+	for repoName, expected := range map[string]string{
+		"copied_from_repo_platform":           "default",
+		"copied_from_repo_platform.macos":     "macos",
+		"copied_from_repo_platform.linux-arm": "linux-arm",
+	} {
+		repoPlatformName, ok := getRepoPlatformNameFromCopiedFromRepoPlatformName(repoName)
+		require.True(t, ok, repoName)
+		require.Equal(t, expected, repoPlatformName, repoName)
+		require.Equal(t, repoName, getCopiedFromRepoPlatformComponent(repoPlatformName).String())
+	}
+
+	for _, repoName := range []string{
+		// Actual repos.
+		"rules_go+",
+		"copied_from_repo_platform+",
+		"copied_from_repo_platform_macos",
+		// The default repo platform has only one spelling.
+		"copied_from_repo_platform.default",
+	} {
+		_, ok := getRepoPlatformNameFromCopiedFromRepoPlatformName(repoName)
+		require.False(t, ok, repoName)
 	}
 }
 

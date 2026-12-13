@@ -27,6 +27,7 @@ go_library(
         "//pkg/scheduler",
         "//pkg/scheduler/initialsizeclass",
         "//pkg/scheduler/routing",
+        "//pkg/storage/dag",
         "//pkg/storage/dag/grpc",
         "//pkg/storage/dag/namespacemapping",
         "//pkg/storage/object",

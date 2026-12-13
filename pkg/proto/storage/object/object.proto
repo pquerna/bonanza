@@ -4,6 +4,7 @@ package bonanza.storage.object;
 
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
+import "google/rpc/status.proto";
 
 option features.field_presence = IMPLICIT;
 option go_package = "bonanza.build/pkg/proto/storage/object";
@@ -42,9 +43,24 @@ service Downloader {
 }
 
 service Uploader {
-  // Upload the contents of a single object to storage and/or attach
-  // leases of outgoing references to it.
-  rpc UploadObject(UploadObjectRequest) returns (UploadObjectResponse);
+  // Upload the contents of objects to storage and/or attach leases of
+  // outgoing references to them.
+  //
+  // Storage frontends issue many concurrent operations against each
+  // storage shard, most of which carry small objects or no contents at
+  // all (existence checks). Sending them over a stream, as opposed to
+  // issuing a call per operation, removes the per-call overhead of
+  // gRPC, which otherwise dominates the CPU usage of both the storage
+  // frontend and the storage shard.
+  //
+  // The storage shard processes operations concurrently, and returns
+  // the result of each operation as soon as it has completed. Results
+  // may thus be returned in a different order than the one in which
+  // operations were sent, and slow operations do not delay the results
+  // of others. Failures of individual operations are reported as part
+  // of their results, and do not terminate the stream.
+  rpc UploadObjects(stream UploadObjectsRequest)
+      returns (stream UploadObjectsResponse);
 
   // Obtain the watermark of the storage server. All objects written to
   // the server at or after the watermark are still present. Leases of
@@ -53,8 +69,10 @@ service Uploader {
   //
   // Storage frontends call this method periodically against all
   // storage shards, and provide the resulting watermark of each cluster
-  // as part of LeaseValidationContext.
-  rpc GetWatermark(google.protobuf.Empty) returns (GetWatermarkResponse);
+  // as part of LeaseValidationContext. They also call it to announce a
+  // new incarnations hash to all storage shards, before providing it as
+  // part of other requests.
+  rpc GetWatermark(GetWatermarkRequest) returns (GetWatermarkResponse);
 }
 
 message ReferenceFormat {
@@ -133,79 +151,123 @@ message DownloadObjectResponse {
   bytes contents = 1;
 }
 
-message UploadObjectRequest {
-  // The namespace to which to upload the object.
-  bonanza.storage.object.Namespace namespace = 1;
+message UploadObjectsRequest {
+  message Operation {
+    // An identifier chosen by the client, which is returned as part of
+    // the operation's result. It MUST differ from the identifiers of
+    // all other operations sent over the same stream whose results
+    // have not been returned yet.
+    uint64 id = 1;
 
-  // Reference of the object to upload.
-  bytes reference = 2;
+    // The namespace to which to upload the object.
+    bonanza.storage.object.Namespace namespace = 2;
 
-  // The contents of the object. A client may leave this field unset if
-  // it only wants to update the leases of the outgoing references of
-  // the object. In that case the server may return NOT_FOUND errors if
-  // the provided object does not already exist.
-  bytes contents = 3;
+    // Reference of the object to upload.
+    bytes reference = 3;
 
-  // Leases of objects associated with each of the outgoing references.
-  // The size of the list MUST be equal to the degree of the object.
-  // However, if the caller is only interested in obtaining the lease of
-  // the object itself, it MAY leave this field unset.
-  //
-  // If elements in this list are empty, the client indicates that it
-  // does not want to update the lease associated with the outgoing
-  // reference. If the size of the request exceeds the maximum supported
-  // by the gRPC server, the client may be forced to call UploadObject()
-  // repeatedly, providing leases of outgoing references in batches.
-  repeated bytes outgoing_references_leases = 4;
+    // The contents of the object. A client may leave this field unset
+    // if it only wants to update the leases of the outgoing references
+    // of the object. In that case the server may report the object as
+    // missing if it does not already exist.
+    bytes contents = 4;
 
-  // If set, it indicates that the client is not in the possession of
-  // the contents of the object. If the server returns an 'incomplete'
-  // response, it MUST also return the contents. That way the client can
-  // attempt to obtain leases for the outgoing references.
-  //
-  // Clients MUST NOT set this field if the provided reference has a
-  // degree of zero, or if UploadObjectRequest.contents is set.
-  bool want_contents_if_incomplete = 5;
+    // Leases of objects associated with each of the outgoing
+    // references. The size of the list MUST be equal to the degree of
+    // the object. However, if the caller is only interested in
+    // obtaining the lease of the object itself, it MAY leave this field
+    // unset.
+    //
+    // If elements in this list are empty, the client indicates that it
+    // does not want to update the lease associated with the outgoing
+    // reference. If the size of the operation exceeds the maximum
+    // message size supported by the gRPC server, the client may be
+    // forced to perform multiple operations, providing leases of
+    // outgoing references in batches.
+    repeated bytes outgoing_references_leases = 5;
 
-  // Information needed by the storage shard to validate leases.
+    // If set, it indicates that the client is not in the possession of
+    // the contents of the object. If the server reports the object as
+    // incomplete, it MUST also return the contents. That way the client
+    // can attempt to obtain leases for the outgoing references.
+    //
+    // Clients MUST NOT set this field if the provided reference has a
+    // degree of zero, or if contents is set.
+    bool want_contents_if_incomplete = 6;
+  }
+
+  // Information needed by the storage shard to validate leases, which
+  // applies to all operations contained in this message. If it is
+  // invalid, all of these operations fail.
   //
   // This field is mandatory. The Uploader service is only exposed by
   // storage shards, and only called by storage frontends.
-  LeaseValidationContext lease_validation_context = 6;
+  LeaseValidationContext lease_validation_context = 1;
+
+  // The operations to perform.
+  repeated Operation operations = 2;
 }
 
-message UploadObjectResponse {
-  message Complete {
-    // The lease of the object that was uploaded.
-    bytes lease = 1;
+message UploadObjectsResponse {
+  message Result {
+    message Complete {
+      // The lease of the object that was uploaded.
+      bytes lease = 1;
+    }
+
+    message Incomplete {
+      // The contents of the object. This field is only set if
+      // Operation.want_contents_if_incomplete is set.
+      bytes contents = 1;
+
+      // A non-empty list of indices of outgoing references of the
+      // object for which leases are either not present or expired. The
+      // caller is expected to perform another operation, providing
+      // leases for these outgoing references.
+      //
+      // The indices MUST be unique and returned in sorted order.
+      repeated uint32 want_outgoing_references_leases = 2;
+    }
+
+    // The identifier of the operation, as provided by the client.
+    uint64 id = 1;
+
+    oneof type {
+      // The contents of the object are present, and leases of all
+      // outgoing references are valid.
+      Complete complete = 2;
+
+      // The contents of the object are present, but the leases of one
+      // or more outgoing references are either not present or expired.
+      //
+      // This field can only be set if the provided reference has a
+      // degree greater than zero.
+      Incomplete incomplete = 3;
+
+      // The client did not provide the contents of the object, and the
+      // object is not present.
+      google.protobuf.Empty missing = 4;
+
+      // The operation failed.
+      google.rpc.Status error = 5;
+    }
   }
 
-  message Incomplete {
-    // The contents of the object. This field is only set if
-    // UploadObjectRequest.want_contents_if_incomplete is set.
-    bytes contents = 1;
+  // Results of operations that have completed.
+  repeated Result results = 1;
+}
 
-    // A non-empty list of indices of outgoing references of the object
-    // for which leases are either not present or expired. The caller is
-    // expected to call UploadObject() again, providing leases for these
-    // outgoing references.
-    //
-    // The indices MUST be unique and returned in sorted order.
-    repeated uint32 want_outgoing_references_leases = 2;
-  }
-
-  oneof type {
-    // The contents of the object are present, and leases of all
-    // outgoing references are valid.
-    Complete complete = 1;
-
-    // The contents of the object are present, but the leases of one or
-    // more outgoing references are either not present or expired.
-    //
-    // This field can only be set if the provided reference has a degree
-    // greater than zero.
-    Incomplete incomplete = 2;
-  }
+message GetWatermarkRequest {
+  // If set, the storage server processes it as it would for any other
+  // request (incarnation check, lease invalidation if the incarnations
+  // hash changed, raising the watermark of the cluster) before
+  // computing the watermark it returns.
+  //
+  // Storage frontends set this to announce a new incarnations hash to
+  // all storage servers, before attaching it to any other requests.
+  // As the watermarks returned account for leases having been
+  // invalidated, the watermark of the cluster provided as part of those
+  // requests does so as well.
+  LeaseValidationContext lease_validation_context = 1;
 }
 
 message GetWatermarkResponse {
@@ -325,6 +387,40 @@ message LeaseValidationContext {
   // instance that is running concurrently (e.g., during a rolling
   // upgrade), without incarnations_hash reflecting it.
   bytes expected_incarnation = 3;
+
+  // The time at which the storage frontend obtained
+  // expected_incarnation, as reported by the storage server processing
+  // the request through GetWatermarkResponse.watermark.obtained_at.
+  // Unlike watermark.obtained_at, it is computed using the clock of the
+  // storage server processing the request.
+  //
+  // If incarnations_hash differs from the last value received by the
+  // storage server, and this value precedes the one provided by the
+  // storage frontend that provided that last value, the storage
+  // frontend may not have observed a change that another storage
+  // frontend has already reported, as opposed to having observed a new
+  // change. The storage server then rejects the request with
+  // FAILED_PRECONDITION, without invalidating any leases, causing the
+  // storage frontend to call GetWatermark() again and retry the
+  // request. This prevents storage frontends that poll at different
+  // points in time from causing storage servers to invalidate leases
+  // repeatedly.
+  //
+  // As storage frontends poll all storage servers in parallel, a view
+  // that is newer for another storage server may be rejected if it was
+  // obtained at almost the same time, delaying invalidation of leases
+  // until the request is retried. Views that genuinely differ still
+  // cause leases to be invalidated repeatedly, at the rate at which
+  // storage frontends poll again.
+  //
+  // If not set (e.g., because the storage frontend predates this
+  // field), any change of incarnations_hash causes leases to be
+  // invalidated. The view of the cluster of such a storage frontend is
+  // then assumed to have been obtained when the request was received,
+  // meaning that storage frontends that do set this field are rejected
+  // once after each such change, even if their view of the cluster is
+  // newer.
+  google.protobuf.Timestamp expected_incarnation_obtained_at = 4;
 }
 
 // The input of the hash function that is used to compute

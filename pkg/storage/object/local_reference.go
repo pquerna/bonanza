@@ -222,12 +222,27 @@ func (LocalReference) WithLocalReference(localReference LocalReference) LocalRef
 // equal.
 //
 // This order can be used to perform bounded parallel traversal of DAGs
-// in such a way that forward progress is guaranteed.
+// in such a way that forward progress is guaranteed. The height and
+// maximum total parents size correspond to the number of objects and
+// the total size that Limit needs to permit for the graph underneath
+// the reference to be traversed.
+//
+// References for which these are equal are ordered by degree and size.
+// This means that the order can also be used to determine which of two
+// references refers to the smaller and shallower graph of objects, even
+// if they refer to objects without any children. The hash is only used
+// as a tie breaker.
 func (r LocalReference) CompareByHeight(other LocalReference) int {
 	if c := cmp.Compare(r.GetHeight(), other.GetHeight()); c != 0 {
 		return c
 	}
 	if c := cmp.Compare(r.GetMaximumTotalParentsSizeBytes(true), other.GetMaximumTotalParentsSizeBytes(true)); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(r.GetDegree(), other.GetDegree()); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(r.GetSizeBytes(), other.GetSizeBytes()); c != 0 {
 		return c
 	}
 

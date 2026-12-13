@@ -19,6 +19,8 @@ import (
 	model_executewithstorage "bonanza.build/pkg/model/executewithstorage"
 	model_filesystem "bonanza.build/pkg/model/filesystem"
 	model_parser "bonanza.build/pkg/model/parser"
+	credentials_pb "bonanza.build/pkg/proto/credentials"
+	"bonanza.build/pkg/proto/encoding/protorecord/messagetype"
 	model_fetch_pb "bonanza.build/pkg/proto/model/fetch"
 	remoteworker_pb "bonanza.build/pkg/proto/remoteworker"
 	"bonanza.build/pkg/remoteworker"
@@ -41,6 +43,8 @@ type localExecutor struct {
 	fetcher          Fetcher
 	filePool         pool.FilePool
 
+	credentialsClient credentials_pb.CredentialsClient
+
 	binaryEncoderFactory model_encoding.BinaryEncoderFactory
 	clock                clock.Clock
 }
@@ -49,12 +53,18 @@ type localExecutor struct {
 // capable of processing "fetch" actions. URLs listed in the action are
 // fetched using a HTTP client, and the resulting file is uploaded to
 // storage.
+//
+// If credentialsClient is not nil and an action carries a credential
+// grant, credentials for the hosts that are accessed are obtained
+// from the credential service. Credentials are never part of the
+// action itself.
 func NewLocalExecutor(
 	objectDownloader object.Downloader[object.GlobalReference],
 	parsedObjectPool *model_parser.ParsedObjectPool,
 	dagUploader dag.Uploader[object.InstanceName, object.GlobalReference],
 	fetcher Fetcher,
 	filePool pool.FilePool,
+	credentialsClient credentials_pb.CredentialsClient,
 	binaryEncoderFactory model_encoding.BinaryEncoderFactory,
 	clock clock.Clock,
 ) remoteworker.Executor[*model_executewithstorage.NamespacedAction, *model_core.Decodable[object.LocalReference], *model_core.Decodable[object.LocalReference]] {
@@ -64,6 +74,8 @@ func NewLocalExecutor(
 		dagUploader:      dagUploader,
 		fetcher:          fetcher,
 		filePool:         filePool,
+
+		credentialsClient: credentialsClient,
 
 		binaryEncoderFactory: binaryEncoderFactory,
 		clock:                clock,
@@ -79,7 +91,7 @@ var actionObjectType = util.Must(protorecord.NewKey(model_fetch_pb.ActionView{}.
 // uploadMessage stores a message in an object, and uploads it to
 // storage. As objects cannot be empty, no reference is returned if the
 // message is empty.
-func uploadMessage[TView any](
+func uploadMessage[TView messagetype.TemplateArgument[TView]](
 	ctx context.Context,
 	e *localExecutor,
 	namespace object.Namespace,
@@ -90,11 +102,10 @@ func uploadMessage[TView any](
 		message.Discard()
 		return nil, nil
 	}
-	createdObject, err := model_core.MarshalAndEncodeDeterministic(
-		message,
+	createdObject, err := model_core.NewMessageObjectWriter[dag.ObjectContentsWalker, TView](
 		namespace.ReferenceFormat,
 		actionEncoder,
-	)
+	).EncodeObject(message)
 	if err != nil {
 		return nil, util.StatusWrap(err, "Failed to marshal and encode message")
 	}
@@ -238,6 +249,10 @@ func (e *localExecutor) Execute(ctx context.Context, namespacedAction *model_exe
 		}
 
 		headers := target.GetHeaders()
+		var credentials CredentialSource
+		if e.credentialsClient != nil && len(namespacedAction.CredentialGrant) > 0 {
+			credentials = NewGRPCCredentialSource(e.credentialsClient, namespacedAction.CredentialGrant)
+		}
 
 		var downloadErrors []error
 	ProcessURLs:
@@ -247,7 +262,7 @@ func (e *localExecutor) Execute(ctx context.Context, namespacedAction *model_exe
 				result.SetFailure(wellknown.NewStatusBuilderFromProto(status.Convert(util.StatusWrapWithCode(err, codes.Internal, "Failed to create temporary file for download")).Proto()).Build())
 				return result
 			}
-			body, sizeBytes, err := e.fetcher.Fetch(ctx, url, headers)
+			body, sizeBytes, err := e.fetcher.Fetch(ctx, url, headers, credentials)
 			if err != nil {
 				downloadedFile.Close()
 				if status.Code(err) != codes.NotFound {

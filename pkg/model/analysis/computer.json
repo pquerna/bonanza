@@ -4,9 +4,8 @@
          "dependsOn": [
             "BuildSpecification"
          ],
-         "isLookup": true,
          "objectType": {
-            "type": "*ActionEncoders[TReference]"
+            "type": "*ActionEncoders[TReference, TMetadata]"
          }
       },
       "ActionResult": {
@@ -20,9 +19,8 @@
          "dependsOn": [
             "BuildSpecification"
          ],
-         "isLookup": true,
          "objectType": {
-            "type": "*Encoders[TReference]"
+            "type": "*Encoders[TReference, TMetadata]"
          }
       },
       "ArchiveContents": {
@@ -32,7 +30,6 @@
             "FileCreationParameters"
          ],
          "hasProgress": true,
-         "isLookup": false,
          "keyContainsReferences": true
       },
       "AspectChain": {
@@ -55,6 +52,7 @@
             "StarlarkValueEncoders",
             "Target",
             "TargetCompletion",
+            "TestResult",
             "VisibleTarget"
          ]
       },
@@ -62,8 +60,7 @@
       "BuiltinsModuleNames": {
          "dependsOn": [
             "BuildSpecification"
-         ],
-         "isLookup": true
+         ]
       },
       "CanonicalRepoName": {
          "dependsOn": [
@@ -192,11 +189,17 @@
          ],
          "keyContainsReferences": true
       },
+      "CredentialAuthorization": { },
+      "CredentialHostAccess": {
+         "dependsOn": [
+            "CredentialAuthorization"
+         ],
+         "isLookup": true
+      },
       "DirectoryAccessParameters": {
          "dependsOn": [
             "BuildSpecification"
          ],
-         "isLookup": true,
          "objectType": {
             "type": "*DirectoryReaders[TReference]"
          }
@@ -205,7 +208,6 @@
          "dependsOn": [
             "BuildSpecification"
          ],
-         "isLookup": true,
          "objectType": {
             "imports": {
                "model_filesystem": "bonanza.build/pkg/model/filesystem"
@@ -246,7 +248,6 @@
          "dependsOn": [
             "FileCreationParameters"
          ],
-         "isLookup": true,
          "objectType": {
             "imports": {
                "model_filesystem": "bonanza.build/pkg/model/filesystem"
@@ -259,7 +260,6 @@
          "dependsOn": [
             "BuildSpecification"
          ],
-         "isLookup": true,
          "objectType": {
             "imports": {
                "model_filesystem": "bonanza.build/pkg/model/filesystem"
@@ -269,12 +269,18 @@
       },
       "FileRoot": {
          "dependsOn": [
+            "BuiltinsModuleNames",
+            "CanonicalRepoName",
+            "CompiledBzlFile",
+            "CompiledBzlFileGlobal",
             "DirectoryAccessParameters",
             "DirectoryCreationParameters",
             "FileAccessParameters",
             "FileCreationParameters",
             "FileRoot",
+            "RootModule",
             "SourceTree",
+            "StarlarkValueEncoders",
             "TargetActionInputRoot",
             "TargetActionResult",
             "TargetOutput"
@@ -324,11 +330,11 @@
       "HTTPFileContents": {
          "dependsOn": [
             "ActionEncoders",
+            "CredentialHostAccess",
             "FileCreationParameters",
             "RegisteredFetchPlatform"
          ],
-         "hasProgress": true,
-         "isLookup": false
+         "hasProgress": true
       },
       "LabelAttrAspects": {
          "dependsOn": [
@@ -389,6 +395,10 @@
             "HTTPFileContents",
             "ModuleDotBazelContents",
             "RegisteredRepoPlatform",
+            "RegisteredRepoPlatformOperatingSystem",
+            "RepoEnvironmentVariable",
+            "RepoEnvironmentVariables",
+            "RepoStrategy",
             "RootModule",
             "SourceTree",
             "StableInputRootPath",
@@ -410,8 +420,7 @@
       "ModuleRegistryUrls": {
          "dependsOn": [
             "BuildSpecification"
-         ],
-         "isLookup": true
+         ]
       },
       "ModuleRepoMapping": {
          "dependsOn": [
@@ -436,14 +445,12 @@
       "ModuleWithLocalOverrideRootDirectory": {
          "dependsOn": [
             "BuildSpecification"
-         ],
-         "isLookup": true
+         ]
       },
       "ModulesWithLocalOverrides": {
          "dependsOn": [
             "BuildSpecification"
-         ],
-         "isLookup": true
+         ]
       },
       "ModulesWithMultipleVersions": {
          "dependsOn": [
@@ -559,7 +566,6 @@
             "ActionEncoders"
          ],
          "hasProgress": true,
-         "isLookup": false,
          "keyContainsReferences": true
       },
       "RegisteredExecutionPlatforms": {
@@ -578,14 +584,17 @@
       "RegisteredFetchPlatform": {
          "dependsOn": [
             "BuildSpecification"
-         ],
-         "isLookup": true
+         ]
       },
       "RegisteredRepoPlatform": {
          "dependsOn": [
             "BuildSpecification"
-         ],
-         "isLookup": true
+         ]
+      },
+      "RegisteredRepoPlatformOperatingSystem": {
+         "dependsOn": [
+            "RegisteredRepoPlatform"
+         ]
       },
       "RegisteredToolchains": {
          "dependsOn": [
@@ -619,6 +628,19 @@
             "StarlarkValueEncoders"
          ]
       },
+      "RepoEnvironmentVariable": {
+         "dependsOn": [
+            "ActionEncoders",
+            "RepoEnvironmentVariables"
+         ]
+      },
+      "RepoEnvironmentVariables": {
+         "dependsOn": [
+            "ActionEncoders",
+            "BuildSpecification",
+            "RegisteredRepoPlatform"
+         ]
+      },
       "RepoPlatformHostPath": {
          "dependsOn": [
             "ActionEncoders",
@@ -626,7 +648,13 @@
             "DirectoryCreationParameters",
             "FileCreationParameters",
             "RegisteredRepoPlatform",
+            "RepoEnvironmentVariables",
             "SuccessfulActionResult"
+         ]
+      },
+      "RepoStrategy": {
+         "dependsOn": [
+            "BuildSpecification"
          ]
       },
       "ResolvedToolchains": {
@@ -643,8 +671,7 @@
       "RootModule": {
          "dependsOn": [
             "BuildSpecification"
-         ],
-         "isLookup": true
+         ]
       },
       "RuleImplementationWrappers": {
          "dependsOn": [
@@ -655,8 +682,7 @@
       "RuleImplementationWrappersIdentifiers": {
          "dependsOn": [
             "BuildSpecification"
-         ],
-         "isLookup": true
+         ]
       },
       "RuleUsageIncomingEdgeTransition": {
          "dependsOn": [
@@ -709,7 +735,11 @@
             "ModuleOverrideDefinition",
             "ModuleWithLocalOverrideRootDirectory",
             "RegisteredRepoPlatform",
+            "RegisteredRepoPlatformOperatingSystem",
+            "RepoEnvironmentVariable",
+            "RepoEnvironmentVariables",
             "RepoPlatformHostPath",
+            "RepoStrategy",
             "RootModule",
             "SourceTree",
             "StableInputRootPath",
@@ -725,6 +755,7 @@
             "FileAccessParameters",
             "FileCreationParameters",
             "RegisteredRepoPlatform",
+            "RepoEnvironmentVariables",
             "SuccessfulActionResult"
          ],
          "objectType": {
@@ -738,7 +769,6 @@
          "dependsOn": [
             "BuildSpecification"
          ],
-         "isLookup": true,
          "objectType": {
             "referenceConstraint": "object.BasicReference",
             "type": "*StarlarkValueEncoders[TReference]"
@@ -746,7 +776,9 @@
       },
       "SuccessfulActionResult": {
          "dependsOn": [
-            "ActionResult"
+            "ActionResult",
+            "DirectoryAccessParameters",
+            "FileAccessParameters"
          ],
          "keyContainsReferences": true
       },
@@ -869,6 +901,24 @@
          ],
          "keyContainsReferences": true
       },
+      "TestResult": {
+         "dependsOn": [
+            "ActionEncoders",
+            "AnalysisEncoders",
+            "ConfiguredTarget",
+            "DirectoryAccessParameters",
+            "DirectoryCreationParameters",
+            "FileAccessParameters",
+            "FileCreationParameters",
+            "FileRoot",
+            "FilesRoot",
+            "RawActionResult",
+            "RootModule",
+            "SourceTree",
+            "TargetIncomingEdgeTransition"
+         ],
+         "keyContainsReferences": true
+      },
       "TestSuiteTests": {
          "dependsOn": [
             "AnalysisEncoders",
@@ -916,6 +966,7 @@
             "Select",
             "StarlarkValueEncoders",
             "Target",
+            "TargetProvider",
             "VisibleTarget"
          ],
          "keyContainsReferences": true

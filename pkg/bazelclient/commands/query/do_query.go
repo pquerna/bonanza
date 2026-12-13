@@ -61,7 +61,7 @@ func DoQuery(args *arguments.QueryCommand, workspacePath path.Parser) {
 		panic("unknown query output format")
 	}
 
-	evaluation := build.Evaluate(logger, &args.CommonFlags, workspacePath, "query", func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView {
+	evaluation := build.Evaluate(logger, &args.CommonFlags, workspacePath, "query", false, func(currentPackage label.CanonicalPackage) model_core_pb.TopLevelAnyView {
 		// Resolve target patterns relative to the current
 		// package.
 		query, err := label.NewQuery(queryString, currentPackage.AppendTargetPattern)

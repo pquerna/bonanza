@@ -291,6 +291,49 @@ def _impl(name, visibility, mandatory, with_default, without_default):
 		protorecordtest.RequireEqual(t, valueSelectGroup(labelValue("@@main+//baz:default")), value.GetTargets().At(0).GetLeaf().GetDefinition().GetAlias().GetActual())
 	})
 
+	t.Run("AliasTargetCompatibleWith", func(t *testing.T) {
+		// Like Bazel, alias() should accept
+		// target_compatible_with, which rules_oci uses to mark
+		// images incompatible with other platforms. It should
+		// be stored, so that queries can inspect it.
+		e := NewMockPackageEnvironmentForTesting(ctrl)
+		e.EXPECT().GetAnalysisEncodersObject(gomock.Any()).Return(bct.newAnalysisEncoders(), true).AnyTimes()
+		e.EXPECT().GetStarlarkValueEncodersObject(gomock.Any()).Return(bct.newStarlarkValueEncoders(), true).AnyTimes()
+		e.EXPECT().GetFileCreationParametersObject(gomock.Any()).Return(nil, true).AnyTimes()
+		e.EXPECT().GetFileAccessParametersObject(gomock.Any()).Return(nil, true).AnyTimes()
+		expectMacro(
+			e,
+			`
+def _impl(name, visibility):
+    native.alias(
+        name = name,
+        actual = "@@main+//baz:actual",
+        target_compatible_with = select({
+            "@@main+//baz:linux": [],
+            "//conditions:default": ["@@platforms+//:incompatible"],
+        }),
+    )
+    native.alias(name = name + "_plain", actual = "@@main+//baz:actual")
+`,
+			nil,
+		)
+
+		value, err := computeMacroInstance(e, "m")
+		require.NoError(t, err)
+		require.Equal(t, 2, value.GetTargets().Len())
+
+		targetCompatibleWith := value.GetTargets().At(0).GetLeaf().GetDefinition().GetAlias().GetTargetCompatibleWith()
+		require.Equal(t, 1, targetCompatibleWith.Len())
+		conditions := targetCompatibleWith.At(0).GetConditions()
+		require.Equal(t, 1, conditions.Len())
+		require.Equal(t, "@@main+//baz:linux", conditions.At(0).GetConditionIdentifier())
+		noMatch := targetCompatibleWith.At(0).GetNoMatchValue().GetList().GetElements()
+		require.Equal(t, 1, noMatch.Len())
+		require.Equal(t, "@@platforms+//:incompatible", noMatch.At(0).GetLeaf().GetLabel())
+
+		require.True(t, value.GetTargets().At(1).GetLeaf().GetDefinition().GetAlias().GetTargetCompatibleWith().IsEmpty())
+	})
+
 	t.Run("NonConfigurable", func(t *testing.T) {
 		// Values of attributes that are not configurable
 		// should be provided as is, so that they can be

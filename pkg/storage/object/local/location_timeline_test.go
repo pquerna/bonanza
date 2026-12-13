@@ -60,6 +60,30 @@ func TestLocationTimeline(t *testing.T) {
 		require.False(t, lt.getSafeSince(200).Before(watermark))
 	})
 
+	t.Run("FirstWrapAfterRepeatedThinning", func(t *testing.T) {
+		// Fill the ring slowly enough to compact the timeline many
+		// times before the first byte is overwritten.
+		const span = 16 * locationTimelineMaximumEntries
+		var lt locationTimeline
+		var halfwayLease time.Time
+		for i := 0; i <= span; i++ {
+			lt.record(uint64(i), t0.Add(time.Duration(i)*time.Second))
+			if i == span/2 {
+				halfwayLease = lt.getSafeSince(span / 2)
+			}
+		}
+		lt.prune(1)
+		watermark := lt.getWatermark(1, t0.Add(span*time.Second))
+		require.True(t, t0.Before(watermark))
+		// Losing the oldest byte shouldn't invalidate leases for
+		// objects halfway through the ring.
+		require.False(t, halfwayLease.Before(watermark))
+		require.False(t, lt.getSafeSince(span/2).Before(watermark))
+		lt.prune(span/2 + 1)
+		require.True(t, halfwayLease.Before(lt.getWatermark(span/2+1, t0.Add(span*time.Second))))
+		require.LessOrEqual(t, len(lt.entries), locationTimelineMaximumEntries)
+	})
+
 	t.Run("ThinningPreservesValidity", func(t *testing.T) {
 		// Hand out leases while writing lots of data. Leases of
 		// objects that are overwritten must always be lower than

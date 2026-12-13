@@ -2,32 +2,101 @@ package grpc_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	object_pb "bonanza.build/pkg/proto/storage/object"
 	"bonanza.build/pkg/storage/object"
-	"bonanza.build/pkg/storage/object/grpc"
+	object_grpc "bonanza.build/pkg/storage/object/grpc"
 
 	"github.com/buildbarn/bb-storage/pkg/testutil"
 	"github.com/buildbarn/bb-storage/pkg/util"
 	"github.com/stretchr/testify/require"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	"go.uber.org/mock/gomock"
 )
+
+// fakeUploadObjectsClient is an UploadObjects() stream that compares
+// operations sent over it against expectations, and returns the
+// results provided by those expectations.
+type fakeUploadObjectsClient struct {
+	grpc.ClientStream
+
+	lock         sync.Mutex
+	expectations []fakeUploadObjectsExpectation
+	responses    chan *object_pb.UploadObjectsResponse
+}
+
+type fakeUploadObjectsExpectation struct {
+	t         *testing.T
+	operation *object_pb.UploadObjectsRequest_Operation
+	result    *object_pb.UploadObjectsResponse_Result
+}
+
+func newFakeUploadObjectsClient() *fakeUploadObjectsClient {
+	return &fakeUploadObjectsClient{
+		responses: make(chan *object_pb.UploadObjectsResponse, 10),
+	}
+}
+
+func (s *fakeUploadObjectsClient) expectOperation(t *testing.T, operation *object_pb.UploadObjectsRequest_Operation, result *object_pb.UploadObjectsResponse_Result) {
+	s.lock.Lock()
+	s.expectations = append(s.expectations, fakeUploadObjectsExpectation{
+		t:         t,
+		operation: operation,
+		result:    result,
+	})
+	s.lock.Unlock()
+}
+
+func (s *fakeUploadObjectsClient) Send(request *object_pb.UploadObjectsRequest) error {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	for _, operation := range request.GetOperations() {
+		if len(s.expectations) == 0 {
+			panic("Unexpected operation")
+		}
+		e := s.expectations[0]
+		s.expectations = s.expectations[1:]
+
+		// Identifiers are chosen by the uploader, so only
+		// compare the other fields.
+		actual := proto.Clone(operation).(*object_pb.UploadObjectsRequest_Operation)
+		actual.SetId(0)
+		if !proto.Equal(e.operation, actual) {
+			e.t.Errorf("Expected operation %v, got %v", e.operation, actual)
+		}
+		result := proto.Clone(e.result).(*object_pb.UploadObjectsResponse_Result)
+		result.SetId(operation.GetId())
+		s.responses <- object_pb.UploadObjectsResponse_builder{
+			Results: []*object_pb.UploadObjectsResponse_Result{result},
+		}.Build()
+	}
+	return nil
+}
+
+func (s *fakeUploadObjectsClient) Recv() (*object_pb.UploadObjectsResponse, error) {
+	return <-s.responses, nil
+}
 
 func TestUploader(t *testing.T) {
 	ctrl, ctx := gomock.WithContext(context.Background(), t)
 
 	client := NewMockUploaderClient(ctrl)
-	uploader := grpc.NewUploader(client, nil)
+	stream := newFakeUploadObjectsClient()
+	client.EXPECT().UploadObjects(gomock.Any()).Return(stream, nil)
+	uploader := object_grpc.NewUploader(client, nil)
 
 	t.Run("ServerFailure", func(t *testing.T) {
 		// Errors returned by the server should be propagated to
 		// the caller.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -68,7 +137,9 @@ func TestUploader(t *testing.T) {
 			OutgoingReferencesLeases: [][]byte{
 				{1, 2, 3},
 			},
-		}.Build())).Return(nil, status.Error(codes.Unavailable, "Server offline"))
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Error: status.New(codes.Unavailable, "Server offline").Proto(),
+		}.Build())
 
 		contents := object.MustNewContents(
 			object_pb.ReferenceFormat_SHA256_V1,
@@ -90,10 +161,10 @@ func TestUploader(t *testing.T) {
 	})
 
 	t.Run("NotFound", func(t *testing.T) {
-		// NOT_FOUND errors returned by the server should be
+		// Objects reported as missing by the server should be
 		// translated to an UploadObjectResult of type
 		// UploadObjectMissing.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -114,7 +185,9 @@ func TestUploader(t *testing.T) {
 				0x69, 0x47,
 			},
 			WantContentsIfIncomplete: true,
-		}.Build())).Return(nil, status.Error(codes.NotFound, "Object does not exist"))
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Missing: &emptypb.Empty{},
+		}.Build())
 
 		result, err := uploader.UploadObject(
 			ctx,
@@ -131,7 +204,7 @@ func TestUploader(t *testing.T) {
 		// If the client explicitly provided the contents of an
 		// object, the call to UploadObject() is not permitted
 		// to return UploadObjectMissing.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -152,7 +225,9 @@ func TestUploader(t *testing.T) {
 				0x00, 0x00,
 			},
 			Contents: []byte("Hello"),
-		}.Build())).Return(nil, status.Error(codes.NotFound, "Object does not exist"))
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Missing: &emptypb.Empty{},
+		}.Build())
 
 		contents := object.MustNewContents(
 			object_pb.ReferenceFormat_SHA256_V1,
@@ -166,14 +241,14 @@ func TestUploader(t *testing.T) {
 			/* outgoingReferencesLeases = */ nil,
 			/* wantContentsIfIncomplete = */ false,
 		)
-		testutil.RequireEqualStatus(t, status.Error(codes.Internal, "Server reported the object as missing, even though contents were provided: Object does not exist"), err)
+		testutil.RequireEqualStatus(t, status.Error(codes.Internal, "Server reported the object as missing, even though contents were provided"), err)
 	})
 
 	t.Run("MissingLease", func(t *testing.T) {
 		// Default initialized instances of TLease are used to
 		// indicate an absence of a lease. This means that
 		// UploadObject() MUST NOT return an empty byte array.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -193,9 +268,9 @@ func TestUploader(t *testing.T) {
 				// Maximum parents total size in bytes.
 				0x00, 0x00,
 			},
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Complete: &object_pb.UploadObjectResponse_Complete{},
-		}.Build(), nil)
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Complete: &object_pb.UploadObjectsResponse_Result_Complete{},
+		}.Build())
 
 		_, err := uploader.UploadObject(
 			ctx,
@@ -208,7 +283,7 @@ func TestUploader(t *testing.T) {
 	})
 
 	t.Run("SuccessComplete", func(t *testing.T) {
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -228,11 +303,11 @@ func TestUploader(t *testing.T) {
 				// Maximum parents total size in bytes.
 				0x00, 0x00,
 			},
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Complete: object_pb.UploadObjectResponse_Complete_builder{
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Complete: object_pb.UploadObjectsResponse_Result_Complete_builder{
 				Lease: []byte{1, 2, 3},
 			}.Build(),
-		}.Build(), nil)
+		}.Build())
 
 		result, err := uploader.UploadObject(
 			ctx,
@@ -252,7 +327,7 @@ func TestUploader(t *testing.T) {
 		// option. If set to true, the server MUST return the
 		// object's contents as part of a response of type
 		// 'incomplete'.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -273,11 +348,11 @@ func TestUploader(t *testing.T) {
 				0x7a, 0x4e,
 			},
 			WantContentsIfIncomplete: true,
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Incomplete: object_pb.UploadObjectResponse_Incomplete_builder{
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Incomplete: object_pb.UploadObjectsResponse_Result_Incomplete_builder{
 				WantOutgoingReferencesLeases: []uint32{7},
 			}.Build(),
-		}.Build(), nil)
+		}.Build())
 
 		_, err := uploader.UploadObject(
 			ctx,
@@ -293,7 +368,7 @@ func TestUploader(t *testing.T) {
 		// Conversely, if want_contents_if_incomplete is set to false,
 		// the server MUST omit the object's contents. Returning them
 		// would only waste bandwidth.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -313,8 +388,8 @@ func TestUploader(t *testing.T) {
 				// Maximum parents total size in bytes.
 				0x00, 0x00,
 			},
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Incomplete: object_pb.UploadObjectResponse_Incomplete_builder{
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Incomplete: object_pb.UploadObjectsResponse_Result_Incomplete_builder{
 				Contents: []byte{
 					// SHA-256 hash.
 					0x18, 0x5f, 0x8d, 0xb3, 0x22, 0x71, 0xfe, 0x25,
@@ -332,7 +407,7 @@ func TestUploader(t *testing.T) {
 				},
 				WantOutgoingReferencesLeases: []uint32{0},
 			}.Build(),
-		}.Build(), nil)
+		}.Build())
 
 		_, err := uploader.UploadObject(
 			ctx,
@@ -348,7 +423,7 @@ func TestUploader(t *testing.T) {
 		// If the response contains the contents of an object,
 		// it must match with the reference that was provided as
 		// part of the request.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -369,8 +444,8 @@ func TestUploader(t *testing.T) {
 				0x00, 0x00,
 			},
 			WantContentsIfIncomplete: true,
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Incomplete: object_pb.UploadObjectResponse_Incomplete_builder{
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Incomplete: object_pb.UploadObjectsResponse_Result_Incomplete_builder{
 				Contents: []byte{
 					// SHA-256 hash.
 					0x22, 0xa4, 0x21, 0xb5, 0x54, 0xfd, 0xbf, 0x72,
@@ -388,7 +463,7 @@ func TestUploader(t *testing.T) {
 				},
 				WantOutgoingReferencesLeases: []uint32{0},
 			}.Build(),
-		}.Build(), nil)
+		}.Build())
 
 		_, err := uploader.UploadObject(
 			ctx,
@@ -404,7 +479,7 @@ func TestUploader(t *testing.T) {
 		// If the server has no leases of outgoing references to
 		// report that are invalid/expired, it should have
 		// returned a non-empty list of indices.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -424,9 +499,9 @@ func TestUploader(t *testing.T) {
 				// Maximum parents total size in bytes.
 				0x00, 0x00,
 			},
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Incomplete: &object_pb.UploadObjectResponse_Incomplete{},
-		}.Build(), nil)
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Incomplete: &object_pb.UploadObjectsResponse_Result_Incomplete{},
+		}.Build())
 
 		_, err := uploader.UploadObject(
 			ctx,
@@ -443,7 +518,7 @@ func TestUploader(t *testing.T) {
 		// This allows the caller to more efficiently merge the
 		// results of multiple servers (e.g., when mirroring is
 		// used).
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -463,11 +538,11 @@ func TestUploader(t *testing.T) {
 				// Maximum parents total size in bytes.
 				0x00, 0x00,
 			},
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Incomplete: object_pb.UploadObjectResponse_Incomplete_builder{
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Incomplete: object_pb.UploadObjectsResponse_Result_Incomplete_builder{
 				WantOutgoingReferencesLeases: []uint32{5, 3},
 			}.Build(),
-		}.Build(), nil)
+		}.Build())
 
 		_, err := uploader.UploadObject(
 			ctx,
@@ -482,7 +557,7 @@ func TestUploader(t *testing.T) {
 	t.Run("OutOfBoundsWantOutgoingReferencesLeases", func(t *testing.T) {
 		// The indices in the want_outgoing_references_leaves
 		// list must respect the degree of the object.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -502,11 +577,11 @@ func TestUploader(t *testing.T) {
 				// Maximum parents total size in bytes.
 				0x00, 0x00,
 			},
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Incomplete: object_pb.UploadObjectResponse_Incomplete_builder{
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Incomplete: object_pb.UploadObjectsResponse_Result_Incomplete_builder{
 				WantOutgoingReferencesLeases: []uint32{8},
 			}.Build(),
-		}.Build(), nil)
+		}.Build())
 
 		_, err := uploader.UploadObject(
 			ctx,
@@ -522,7 +597,7 @@ func TestUploader(t *testing.T) {
 	t.Run("SuccessIncomplete", func(t *testing.T) {
 		// The indices in the want_outgoing_references_leaves
 		// list must respect the degree of the object.
-		client.EXPECT().UploadObject(ctx, testutil.EqProto(t, object_pb.UploadObjectRequest_builder{
+		stream.expectOperation(t, object_pb.UploadObjectsRequest_Operation_builder{
 			Namespace: object_pb.Namespace_builder{
 				InstanceName:    "hello/world",
 				ReferenceFormat: object_pb.ReferenceFormat_SHA256_V1,
@@ -542,11 +617,11 @@ func TestUploader(t *testing.T) {
 				// Maximum parents total size in bytes.
 				0x00, 0x00,
 			},
-		}.Build())).Return(object_pb.UploadObjectResponse_builder{
-			Incomplete: object_pb.UploadObjectResponse_Incomplete_builder{
+		}.Build(), object_pb.UploadObjectsResponse_Result_builder{
+			Incomplete: object_pb.UploadObjectsResponse_Result_Incomplete_builder{
 				WantOutgoingReferencesLeases: []uint32{3, 7},
 			}.Build(),
-		}.Build(), nil)
+		}.Build())
 
 		result, err := uploader.UploadObject(
 			ctx,

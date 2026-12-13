@@ -16,23 +16,26 @@ import (
 )
 
 const rawCacheFileDescriptor = "" +
-	"\x1e\xcc\fH\r\n\x00\x10\x01\xc8\x01\xd4\x02\x9c\x03\xba\x04" +
-	"\f\xbe\x00bonanza.model.evaluation.cache.ActionTagKeyData\x04.t" +
+	"\x1ep\x14<\x15\x0e\x00\x9e\x01R\x02^\x03H\x04\xd2\x05\x96\at\b" +
+	"\f\xbe\x00bonanza.model.evaluation.cache.ActionTagKeyData\b\x00.\x00t\x00\xa6\x00\xee\x00" +
 	"\\@DHcommonTagKeyData\x01\r\a" +
 	"\x1cx|keyReferencesWithOverridesHash\x02\v" +
 	"\\HLPchunkingParameters\x03\r\x02" +
-	"\f\xd6\x00bonanza.model.evaluation.cache.DependenciesHashRecord\x02&" +
-	"\\048keyReference\x01\r\x04" +
+	"\x1c|\x80maximumHoistedDependenciesCount\x04\x06" +
+	"\x1c\\`neverNestedKeyTypesHash\x05\v" +
+	"\f\xd6\x00bonanza.model.evaluation.cache.DependenciesHashRecord\x02\"" +
+	"\x1c04keyReference\x01\v" +
 	"\xdc\x01\x14\x18\x1c value\x02\r\x04\x05" +
 	"\f\xbe\x00bonanza.model.evaluation.cache.LookupTagKeyData\x048r" +
 	"\\TX\\actionTagKeyReference\x01\r\x04" +
 	"\\X\\`evaluationKeyReference\x02\r\x04" +
 	"\x9c\x01@DHsubsequentLookup\x03\r\x03" +
 	"\f\x02\x01bonanza.model.evaluation.cache.LookupTagKeyData.SubsequentLoo" +
-	"kup\x02\x14" +
+	"kup\x04\x14>" +
 	"\x1c\x14\x18scope\x01\f" +
 	"\x1c@DdependenciesHash\x02\v" +
-	"\f\xae\x00bonanza.model.evaluation.cache.LookupResult\x06\x1el\x96" +
+	"\x1c,0stopSetHash\x03\v" +
+	"\f\xae\x00bonanza.model.evaluation.cache.LookupResult\n\x00\x1e\x00l\x00\x96\x00\xba\x00\xf8\x00" +
 	"\x9c\x01\x1c $initial\x01\r\x05" +
 	"\xdc\bLPTXmissingDependencies\x02\r\x01" +
 	"$\x06\x03\x02\b" +
@@ -40,7 +43,12 @@ const rawCacheFileDescriptor = "" +
 	"\x04\b" +
 	"\xdc\x01,048hitGraphlet\x03\r\x06\x02" +
 	"\xdc\x01 $(,hitValue\x04\r\x04\x05" +
-	"\f\xce\x00bonanza.model.evaluation.cache.LookupResult.Initial\x04\x00r\x00\xde\x00" +
+	"\xdc\b,048deepCutKeys\x05\r\x01" +
+	"$\x06\x03\x02\b" +
+	"\f\x04\x04\x04" +
+	"\x04\b" +
+	"\x9c\x01\x1c $hitDeep\x06\r\a" +
+	"\f\xce\x00bonanza.model.evaluation.cache.LookupResult.Initial\x06\x00r\x00\xde\x00\x1c\x01" +
 	"\xdc\bx|\x80\x86graphletVariableDependencyKeys\x01\r\x05\x02\x04" +
 	"\b\x05" +
 	"$\x04\x01" +
@@ -54,10 +62,25 @@ const rawCacheFileDescriptor = "" +
 	"\f\x04\x04\x04" +
 	"\x04\b" +
 	"\\`dhcontainsIndirectionSince\x03\r\t" +
-	"\x06\x04\x10&" +
+	"\xbc\x01048<graphletHits\x04\r\x01\x06" +
+	"\f\xfe\x00bonanza.model.evaluation.cache.LookupResult.Initial.GraphletH" +
+	"it\x02\x1e" +
+	"\x1c(,tagKeyHash\x01\v" +
+	"\\TX\\lookupResultReference\x02\r\x04" +
+	"\f\xce\x00bonanza.model.evaluation.cache.LookupResult.HitDeep\x06\x00N\x00\x9a\x00\xdc\x00" +
+	"\xdc\x01tx|\x80graphletLookupResultReference\x01\r\x04\x01" +
+	"\xdc\x01ptx|cutKeysLookupResultReference\x04\r\x04\x01" +
+	"\xdc\x01\\`dhfinerDeepEntryReference\x05\r\x04\x01" +
+	"\xdc\bHLPTcoveredDeepEntries\x02\r\x01" +
+	"$\x06\x03\x02\b" +
+	"\f\x04\x04\x01" +
+	"\x04\b" +
+	"\x06\b\x10&6D" +
 	"\x04INVALID" +
 	"\f GRAPHLET\x01" +
-	"\f\x14VALUE\x02bonanza.model.evaluation.cache"
+	"\f\x14VALUE\x02" +
+	"\f\x10DEEP\x03" +
+	"\f DEEP_CUT\x04bonanza.model.evaluation.cache"
 
 // CacheFileDescriptor contains the schema of bonanza.build/pkg/proto/model/evaluation/cache/cache.pr.
 var CacheFileDescriptor = reflection.NewFileDescriptor(rawCacheFileDescriptor, list.ListFileDescriptor, chunking.ChunkingFileDescriptor, btree.BtreeFileDescriptor, core.CoreFileDescriptor, spill.SpillFileDescriptor, evaluation.EvaluationFileDescriptor, tag.TagFileDescriptor, wellknown.EmptyFileDescriptor, wellknown.TimestampFileDescriptor)

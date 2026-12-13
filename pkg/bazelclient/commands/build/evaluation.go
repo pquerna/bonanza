@@ -12,6 +12,7 @@ import (
 	"bonanza.build/pkg/model/core/btree"
 	model_encoding "bonanza.build/pkg/model/encoding"
 	model_evaluation "bonanza.build/pkg/model/evaluation"
+	model_filesystem "bonanza.build/pkg/model/filesystem"
 	model_parser "bonanza.build/pkg/model/parser"
 	list_pb "bonanza.build/pkg/proto/encoding/protorecord/list"
 	model_core_pb "bonanza.build/pkg/proto/model/core"
@@ -22,6 +23,8 @@ import (
 // Evaluation contains the results of the successful evaluation of a
 // key, as performed by Evaluate().
 type Evaluation struct {
+	requestedValue           model_core.Message[model_core_pb.OpaqueView, object.LocalReference]
+	fileReader               *model_filesystem.FileReader[object.LocalReference]
 	namespace                object.Namespace
 	browser                  *browserLinker
 	referenceFormat          object.ReferenceFormat
@@ -81,6 +84,9 @@ func (e *Evaluation) GetParsedObjectPoolIngester() *model_parser.ParsedObjectPoo
 // are stored without type information, the caller is responsible for
 // unmarshaling it into a message of the right type.
 func (e *Evaluation) GetRequestedValue(ctx context.Context) (model_core.Message[model_core_pb.OpaqueView, object.LocalReference], error) {
+	if e.requestedValue.IsSet() {
+		return e.requestedValue, nil
+	}
 	if e.outcomesReference == nil {
 		return model_core.Message[model_core_pb.OpaqueView, object.LocalReference]{}, errors.New("evaluation did not yield any outcomes")
 	}

@@ -14,7 +14,7 @@ import (
 )
 
 const rawCommandFileDescriptor = "" +
-	"\x16P\x18\x18\x00V\x02\xe0\x02h\x03\xee\x03\x98\x04 \x05\xaa\x05H\x06\xcc\x06|\b\xb4\t,\n" +
+	"\x16\xd4\x18\x18\x00V\x02\xe0\x02h\x03\xee\x03\x98\x04 \x05\xaa\x05H\x06\xcc\x06|\b\xb4\t,\n" +
 	"\fv\x00bonanza.model.command.Command\x0e\x00@\x00\x96\x00\xe0\x00 \x01\\\x01\x86\x01\xbe\x01" +
 	"\xdc\b$(,2arguments\t\r\x04\x02\x00" +
 	"$\x04\x01" +
@@ -77,14 +77,15 @@ const rawCommandFileDescriptor = "" +
 	"\f\x9abonanza.model.command.WorkerIdProperty\x02\x10" +
 	"\x1c\f\x10key\x01\n" +
 	"\x1c\x14\x18value\x02\n" +
-	"\fr\x00bonanza.model.command.Result\n\x00\x1a\x004\x00\xf2\x00&\x01J\x01" +
+	"\fr\x00bonanza.model.command.Result\f\x00\x1a\x004\x00\xf2\x00&\x01J\x01r\x01" +
 	"\\\x18\x1c status\x01\r\t" +
 	"\x1c $exitCode\x02\x04" +
 	"\xdc\x03@\x00D\x00H\x00L\x00P\x00outputsReference\x03\r\x03\x01" +
 	"\fxbonanza.model.core.object_type\fTbonanza.model.command\x04Outputs" +
 	"|DHLPauxiliaryMetadata\x04\r\x01\x06" +
 	"\xbc\x01 $(,workerId\x05\r\x01\v" +
-	"\xbc\x01(,04logTimings\x06\r\x01\tbonanza.model.command"
+	"\xbc\x01(,04logTimings\x06\r\x01\t" +
+	"<`dhrequestedCredentialHosts\a\n\x01bonanza.model.command"
 
 // CommandFileDescriptor contains the schema of bonanza.build/pkg/proto/model/command/command.pr.
 var CommandFileDescriptor = reflection.NewFileDescriptor(rawCommandFileDescriptor, list.ListFileDescriptor, btree.BtreeFileDescriptor, core.CoreFileDescriptor, spill.SpillFileDescriptor, filesystem.FilesystemFileDescriptor, wellknown.AnyFileDescriptor, wellknown.DurationFileDescriptor, wellknown.EmptyFileDescriptor, wellknown.StatusFileDescriptor)

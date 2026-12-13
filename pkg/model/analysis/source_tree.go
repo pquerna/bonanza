@@ -37,8 +37,8 @@ import (
 func (c *baseComputer[TReference, TMetadata]) ComputeSourceTreeValue(ctx context.Context, key model_analysis_pb.SourceTree_KeyView, e SourceTreeEnvironment[TReference, TMetadata]) (PatchedSourceTreeValue[TMetadata], error) {
 	keyPath := key.GetPath()
 	repoName, repoRelativePath, isNested := strings.Cut(keyPath, "/")
-	if repoName == copiedFromRepoPlatformName {
-		// Path on the repo platform. As these are not
+	if repoPlatformName, ok := getRepoPlatformNameFromCopiedFromRepoPlatformName(repoName); ok {
+		// Path on a repo platform. As these are not
 		// contained in a repo that can be fetched, it is not
 		// possible to compute these by narrowing the value of
 		// the parent directory.
@@ -48,7 +48,7 @@ func (c *baseComputer[TReference, TMetadata]) ComputeSourceTreeValue(ctx context
 		if err := validateRepoPlatformSourceTreePath(repoRelativePath); err != nil {
 			return PatchedSourceTreeValue[TMetadata]{}, err
 		}
-		return c.captureRepoPlatformSourceTree(ctx, keyPath, repoRelativePath, e)
+		return c.captureRepoPlatformSourceTree(ctx, keyPath, repoPlatformName, repoName, repoRelativePath, e)
 	}
 
 	canonicalRepo, err := label.NewCanonicalRepo(repoName)
@@ -68,21 +68,48 @@ func (c *baseComputer[TReference, TMetadata]) ComputeSourceTreeValue(ctx context
 }
 
 // copiedFromRepoPlatformName is the name of the fictive repo
-// containing files that are copied from the repo platform, using the
-// same pathname layout as the repo platform itself. Canonical names of
-// repos always contain a "+", meaning that this name cannot collide
-// with any repo, and that it cannot be reached through labels.
+// containing files that are copied from the default repo platform,
+// using the same pathname layout as the repo platform itself. Canonical
+// names of repos always contain a "+", meaning that this name cannot
+// collide with any repo, and that it cannot be reached through labels.
+//
+// Files that are copied from any other repo platform are placed in a
+// fictive repo of their own, whose name has the name of the repo
+// platform appended to it (e.g., "copied_from_repo_platform.macos").
+// As names of repo platforms can't contain a "+" either, the same
+// holds for these.
 const copiedFromRepoPlatformName = "copied_from_repo_platform"
 
-var componentCopiedFromRepoPlatform = path.MustNewComponent(copiedFromRepoPlatformName)
+// getCopiedFromRepoPlatformComponent returns the name of the fictive
+// repo containing files that are copied from a given repo platform.
+func getCopiedFromRepoPlatformComponent(repoPlatformName string) path.Component {
+	if repoPlatformName == defaultRepoPlatformName {
+		return path.MustNewComponent(copiedFromRepoPlatformName)
+	}
+	return path.MustNewComponent(copiedFromRepoPlatformName + "." + repoPlatformName)
+}
+
+// getRepoPlatformNameFromCopiedFromRepoPlatformName is the inverse of
+// getCopiedFromRepoPlatformComponent(). It returns false if the name
+// is the one of an actual repo.
+func getRepoPlatformNameFromCopiedFromRepoPlatformName(repoName string) (string, bool) {
+	if repoName == copiedFromRepoPlatformName {
+		return defaultRepoPlatformName, true
+	}
+	repoPlatformName, ok := strings.CutPrefix(repoName, copiedFromRepoPlatformName+".")
+	if !ok || repoPlatformName == defaultRepoPlatformName {
+		return "", false
+	}
+	return repoPlatformName, true
+}
 
 // getRepoPlatformSourceTreeKeyPath returns the path to set in the key
-// of SourceTree to capture an absolute path on the repo platform. The
+// of SourceTree to capture an absolute path on a repo platform. The
 // path may contain ".." components, as these are resolved physically
 // while capturing.
-func getRepoPlatformSourceTreeKeyPath(hostPath *path.Builder) (string, error) {
+func getRepoPlatformSourceTreeKeyPath(repoPlatformName string, hostPath *path.Builder) (string, error) {
 	keyPath, scopeWalker := path.EmptyBuilder.Join(path.VoidScopeWalker)
-	if err := path.Resolve(path.NewForwardPath(componentCopiedFromRepoPlatform), scopeWalker); err != nil {
+	if err := path.Resolve(path.NewForwardPath(getCopiedFromRepoPlatformComponent(repoPlatformName)), scopeWalker); err != nil {
 		return "", err
 	}
 	keyPath, scopeWalker = keyPath.Join(path.VoidScopeWalker)
@@ -104,10 +131,12 @@ func getRepoPlatformAbsolutePath(hostPath path.Parser) (string, error) {
 	return absolutePath.GetUNIXString(), nil
 }
 
-// copiedFromRepoPlatformDirectoryPath is the path of the directory in
-// the input root at which files copied from the repo platform are
-// placed.
-var copiedFromRepoPlatformDirectoryPath = path.NewForwardPath(model_starlark.ComponentExternal, componentCopiedFromRepoPlatform)
+// getCopiedFromRepoPlatformDirectoryPath returns the path of the
+// directory in the input root at which files copied from a repo
+// platform are placed.
+func getCopiedFromRepoPlatformDirectoryPath(repoPlatformName string) path.ForwardPath {
+	return path.NewForwardPath(model_starlark.ComponentExternal, getCopiedFromRepoPlatformComponent(repoPlatformName))
+}
 
 // validateSourceTreePath validates that a path relative to the root
 // of a repo only consists of valid pathname components.
@@ -251,7 +280,7 @@ func copySourceTreePath[TReference object.BasicReference, TMetadata model_core.R
 // SourceTree is deliberately not requested for these symbolic links,
 // as cycles of symbolic links would then turn into cycles in the
 // evaluation graph.
-func (c *baseComputer[TReference, TMetadata]) captureRepoPlatformSourceTree(ctx context.Context, keyPath, hostPath string, e SourceTreeEnvironment[TReference, TMetadata]) (PatchedSourceTreeValue[TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) captureRepoPlatformSourceTree(ctx context.Context, keyPath, repoPlatformName, capturedRepoName, hostPath string, e SourceTreeEnvironment[TReference, TMetadata]) (PatchedSourceTreeValue[TMetadata], error) {
 	directoryCreationParameters, gotDirectoryCreationParameters := e.GetDirectoryCreationParametersObject(&model_analysis_pb.DirectoryCreationParameters_KeyBuilder{})
 	directoryReaders, gotDirectoryReaders := e.GetDirectoryAccessParametersObject(&model_analysis_pb.DirectoryAccessParameters_KeyBuilder{})
 	if !gotDirectoryCreationParameters || !gotDirectoryReaders {
@@ -277,6 +306,7 @@ func (c *baseComputer[TReference, TMetadata]) captureRepoPlatformSourceTree(ctx 
 		missingDependencies := false
 		for _, currentPath := range currentPaths {
 			hostPathValue := e.GetRepoPlatformHostPathValue((&model_analysis_pb.RepoPlatformHostPath_KeyBuilder{}).
+				SetRepoPlatformName(repoPlatformName).
 				SetAbsolutePath(currentPath))
 			if !hostPathValue.IsSet() {
 				missingDependencies = true
@@ -324,7 +354,7 @@ func (c *baseComputer[TReference, TMetadata]) captureRepoPlatformSourceTree(ctx 
 	reposRootDirectory, err := copySourceTreePath(
 		&changeTrackingDirectory[TReference, TMetadata]{
 			directories: map[path.Component]*changeTrackingDirectory[TReference, TMetadata]{
-				componentCopiedFromRepoPlatform: &capturedRootDirectory,
+				path.MustNewComponent(capturedRepoName): &capturedRootDirectory,
 			},
 		},
 		loadOptions,
@@ -1055,7 +1085,7 @@ func (c *baseComputer[TReference, TMetadata]) fetchRepo(ctx context.Context, can
 	// Obtain the definition of the repository rule used by the repo.
 	rootModuleValue := e.GetRootModuleValue(&model_analysis_pb.RootModule_KeyBuilder{})
 	allBuiltinsModulesNames := e.GetBuiltinsModuleNamesValue(&model_analysis_pb.BuiltinsModuleNames_KeyBuilder{})
-	repositoryRuleDefinition, err := getRepositoryRuleDefinition(e, repo.Message.GetRepositoryRuleIdentifier())
+	repositoryRuleDefinition, repositoryRuleIdentifier, err := getRepositoryRuleDefinition(e, repo.Message.GetRepositoryRuleIdentifier())
 	if err != nil {
 		return PatchedSourceTreeValue[TMetadata]{}, err
 	}
@@ -1132,7 +1162,7 @@ func (c *baseComputer[TReference, TMetadata]) fetchRepo(ctx context.Context, can
 		model_starlark.ComponentExternal,
 		path.MustNewComponent(canonicalRepo.String()),
 	}
-	mrc, err := c.newModuleOrRepositoryContext(ctx, e, subdirectoryComponents)
+	mrc, err := c.newModuleOrRepositoryContext(ctx, e, subdirectoryComponents, "repository rule", repositoryRuleIdentifier)
 	if err != nil {
 		return PatchedSourceTreeValue[TMetadata]{}, err
 	}

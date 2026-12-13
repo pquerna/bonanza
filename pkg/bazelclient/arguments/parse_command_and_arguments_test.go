@@ -1035,4 +1035,72 @@ func TestParseCommandAndArguments(t *testing.T) {
 			require.EqualError(t, err, "flag --nonexistent_flag not recognized")
 		})
 	})
+
+	t.Run("RemoteCacheCompressionCodec", func(t *testing.T) {
+		t.Run("Default", func(t *testing.T) {
+			command, err := arguments.ParseCommandAndArguments(
+				arguments.ConfigurationDirectives{},
+				"linux",
+				[]string{"build", "//..."},
+			)
+			require.NoError(t, err)
+			commonFlags := command.(*arguments.BuildCommand).CommonFlags
+			require.True(t, commonFlags.RemoteCacheCompression)
+			require.Equal(t, arguments.RemoteCacheCompressionCodec(arguments.RemoteCacheCompressionCodec_Zstd), commonFlags.ExperimentalRemoteCacheCompressionCodec)
+		})
+
+		t.Run("Zstd", func(t *testing.T) {
+			command, err := arguments.ParseCommandAndArguments(
+				arguments.ConfigurationDirectives{},
+				"linux",
+				[]string{"build", "--experimental_remote_cache_compression_codec=zstd", "//..."},
+			)
+			require.NoError(t, err)
+			commonFlags := command.(*arguments.BuildCommand).CommonFlags
+			require.True(t, commonFlags.RemoteCacheCompression)
+			require.Equal(t, arguments.RemoteCacheCompressionCodec(arguments.RemoteCacheCompressionCodec_Zstd), commonFlags.ExperimentalRemoteCacheCompressionCodec)
+		})
+
+		t.Run("MinLZ", func(t *testing.T) {
+			command, err := arguments.ParseCommandAndArguments(
+				arguments.ConfigurationDirectives{},
+				"linux",
+				[]string{"build", "--experimental_remote_cache_compression_codec=minlz", "//..."},
+			)
+			require.NoError(t, err)
+			commonFlags := command.(*arguments.BuildCommand).CommonFlags
+			require.True(t, commonFlags.RemoteCacheCompression)
+			require.Equal(t, arguments.RemoteCacheCompressionCodec(arguments.RemoteCacheCompressionCodec_Minlz), commonFlags.ExperimentalRemoteCacheCompressionCodec)
+		})
+
+		t.Run("DisabledWithCodecSelected", func(t *testing.T) {
+			command, err := arguments.ParseCommandAndArguments(
+				arguments.ConfigurationDirectives{},
+				"linux",
+				[]string{
+					"build",
+					"--experimental_remote_cache_compression_codec=minlz",
+					"--noremote_cache_compression",
+					"//...",
+				},
+			)
+			require.NoError(t, err)
+			commonFlags := command.(*arguments.BuildCommand).CommonFlags
+			require.False(t, commonFlags.RemoteCacheCompression)
+			require.Equal(t, arguments.RemoteCacheCompressionCodec(arguments.RemoteCacheCompressionCodec_Minlz), commonFlags.ExperimentalRemoteCacheCompressionCodec)
+		})
+
+		t.Run("Unknown", func(t *testing.T) {
+			_, err := arguments.ParseCommandAndArguments(
+				arguments.ConfigurationDirectives{},
+				"linux",
+				[]string{"build", "--experimental_remote_cache_compression_codec=lz4", "//..."},
+			)
+			require.Equal(t, arguments.FlagInvalidEnumValueError{
+				Flag:           "--experimental_remote_cache_compression_codec",
+				Value:          "lz4",
+				ExpectedValues: []string{"minlz", "zstd"},
+			}, err)
+		})
+	})
 }

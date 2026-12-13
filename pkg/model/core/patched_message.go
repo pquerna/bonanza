@@ -172,10 +172,10 @@ func marshalIntoObjectBuffer(m protorecord.PayloadBuilder, referencesSizeBytes i
 	return built.AppendTo(make([]byte, referencesSizeBytes, referencesSizeBytes+max(sizeBytes, encoder.GetEncodingCapacityBytes(sizeBytes)))), nil
 }
 
-// MarshalAndEncodeDeterministic marshals a patched message, encodes it
+// marshalAndEncodeDeterministic marshals a patched message, encodes it
 // deterministically, and converts it to an object that can be written
 // to storage.
-func MarshalAndEncodeDeterministic[TMessage protorecord.PayloadBuilder, TMetadata ReferenceMetadata](
+func marshalAndEncodeDeterministic[TMessage protorecord.PayloadBuilder, TMetadata ReferenceMetadata](
 	m PatchedMessage[TMessage, TMetadata],
 	referenceFormat object.ReferenceFormat,
 	encoder model_encoding.DeterministicBinaryEncoder,
@@ -206,10 +206,10 @@ func MarshalAndEncodeDeterministic[TMessage protorecord.PayloadBuilder, TMetadat
 	)
 }
 
-// MarshalAndEncodeKeyed marshals a patched message, encodes it with
+// marshalAndEncodeKeyed marshals a patched message, encodes it with
 // explicitly provided decoding parameters, and converts it to an object
 // that can be written to storage.
-func MarshalAndEncodeKeyed[TMessage protorecord.PayloadBuilder, TMetadata ReferenceMetadata](
+func marshalAndEncodeKeyed[TMessage protorecord.PayloadBuilder, TMetadata ReferenceMetadata](
 	m PatchedMessage[TMessage, TMetadata],
 	referenceFormat object.ReferenceFormat,
 	encoder model_encoding.KeyedBinaryEncoder,

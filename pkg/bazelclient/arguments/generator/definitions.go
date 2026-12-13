@@ -34,11 +34,21 @@ var enumTypes = map[string][]string{
 		"pretty",
 		"json",
 	},
+	"TestOutput": {
+		"summary",
+		"errors",
+		"all",
+		"streamed",
+	},
 	"QueryOutput": {
 		"build",
 		"label",
 		"label_kind",
 		"package",
+	},
+	"RemoteCacheCompressionCodec": {
+		"zstd",
+		"minlz",
 	},
 }
 
@@ -98,10 +108,43 @@ var commonFlags = []flag{
 		},
 	},
 	{
+		longName:    "credential_helper",
+		description: "Configures a credential helper conforming to the Credential Helper Specification, in the form [scope=]path, to use for obtaining credentials for connections to the remote cache, remote executor and credential service. The scope is a host name, optionally prefixed with \"*.\" to also match its subdomains. Helpers for a more specific scope take precedence, and a helper without a scope applies to all other endpoints. The path may be absolute, start with %workspace%, or be looked up through $PATH. May be specified multiple times.",
+		flagType:    stringListFlagType{},
+	},
+	{
+		longName:    "credential_helper_cache_duration",
+		description: "How long to cache credentials for if the credential helper doesn't return an expiration time.",
+		flagType:    stringFlagType{defaultValue: "30m"},
+	},
+	{
+		longName:    "credential_helper_timeout",
+		description: "Configures the timeout for a credential helper. Credential helpers failing to respond within this timeout will fail the invocation.",
+		flagType:    stringFlagType{defaultValue: "10s"},
+	},
+	{
+		longName:    "credential_host",
+		description: "Name of a host for which credentials are obtained from the credential helper configured for it (see --credential_helper) if it returns any, or otherwise read from the user's .netrc file (located through $NETRC, or at ~/.netrc), and handed to the credential service, which only gives them to workers that its policy permits to receive them. Credentials are never sent to the builder, nor stored. May be provided multiple times. Requires --credential_service.",
+		flagType:    stringListFlagType{},
+	},
+	{
+		longName:    "credential_service",
+		description: "A URI of a bonanza_credential_service endpoint, from which a grant is obtained that the build carries. Workers present the grant to obtain credentials for the hosts they access. The supported schemas are grpc, grpcs (grpc with TLS enabled) and unix (local UNIX sockets).",
+		flagType:    stringFlagType{},
+	},
+	{
 		longName:    "enable_platform_specific_config",
 		description: "If true, Bazel picks up host-OS-specific config lines from bazelrc files. For example, if the host OS is Linux and you run bazel build, Bazel picks up lines starting with build:linux. Supported OS identifiers are linux, macos, windows, freebsd, and openbsd. Enabling this flag is equivalent to using --config=linux on Linux, --config=windows on Windows, etc.",
 		flagType: boolFlagType{
 			defaultValue: false,
+		},
+	},
+	{
+		longName:    "experimental_remote_cache_compression_codec",
+		description: "Specifies the compression codec used for file chunks when --remote_cache_compression is enabled. Valid values are `zstd` (canonical Zstandard) and `minlz` (MinLZ).",
+		flagType: enumFlagType{
+			enumType:     "RemoteCacheCompressionCodec",
+			defaultValue: "zstd",
 		},
 	},
 	{
@@ -149,7 +192,7 @@ var commonFlags = []flag{
 	},
 	{
 		longName:    "remote_cache_compression",
-		description: "If enabled, compress the contents of files using canonical Zstandard prior to uploading them to storage.",
+		description: "If enabled, compress the contents of files prior to uploading them to storage using the codec selected by --experimental_remote_cache_compression_codec.",
 		flagType: boolFlagType{
 			defaultValue: true,
 		},
@@ -195,19 +238,34 @@ var commonFlags = []flag{
 		flagType:    stringListFlagType{},
 	},
 	{
+		longName:    "repo_platform",
+		description: "Provides the PKIX public key of the workers of a named repo platform, in the form of <name>=<base64 encoded key>. Names of repo platforms consist of letters, digits, underscores and dashes. A repo platform exists if any of the --repo_platform* flags names it, and those without a key have no workers: module extensions and repository rules evaluated on them can read their properties, but cannot run commands. The repo platform named \"default\" is the one that --repo_platform_exec_pkix_public_key and the forms of the other flags without a name apply to. This flag may be provided multiple times. If it is provided multiple times for the same name, the last one wins.",
+		flagType:    stringListFlagType{},
+	},
+	{
+		longName:    "repo_platform_env",
+		description: "Specifies an environment variable that module extensions and repository rules observe on a single repo platform, in the form of <name>=<variable>=<value>. It takes precedence over a variable provided through --repo_env, which applies to all repo platforms. If only <name>=<variable> is given, the value is taken from the environment of bonanza_bazel. Unlike Bazel, which only has --repo_env, this lets repo platforms differ in variables such as PATH. This flag may be provided multiple times.",
+		flagType:    stringListFlagType{},
+	},
+	{
 		longName:    "repo_platform_exec_pkix_public_key",
-		description: "The PKIX public key of the workers that are used to execute commands as part of module extensions and repository rules, in base64 encoded form. If this argument is not provided, module extensions and repository rules cannot be evaluated.",
+		description: "The PKIX public key of the workers of the default repo platform that are used to execute commands as part of module extensions and repository rules, in base64 encoded form. If this argument is not provided, module extensions and repository rules cannot run commands on the default repo platform.",
 		flagType:    stringFlagType{},
 	},
 	{
 		longName:    "repo_platform_os_arch",
-		description: "The name of the architecture of the workers that are used to execute commands as part of module extensions and repository rules, as announced via repository_os.arch. This should match the value of the \"os.arch\" Java property converted to lower case (e.g., \"aarch64\" for ARM64, \"amd64\" for x86-64, \"x86\" for x86-32).",
-		flagType:    stringFlagType{},
+		description: "The name of the architecture of the workers of a repo platform, as announced via repository_os.arch, in the form of [<name>=]<value>. Without a name, it applies to the default repo platform. This should match the value of the \"os.arch\" Java property converted to lower case (e.g., \"aarch64\" for ARM64, \"amd64\" for x86-64, \"x86\" for x86-32). If not provided, reading repository_os.arch fails. This flag may be provided multiple times. If it is provided multiple times for the same repo platform, the last one wins.",
+		flagType:    stringListFlagType{},
 	},
 	{
 		longName:    "repo_platform_os_name",
-		description: "The name of the operating system of the workers that are used to execute commands as part of module extensions and repository rules, as announced via repository_os.name. This should match the value of the \"os.name\" Java property converted to lower case (e.g., \"linux\", \"mac os x\", \"windows 10\").",
-		flagType:    stringFlagType{},
+		description: "The name of the operating system of the workers of a repo platform, as announced via repository_os.name, in the form of [<name>=]<value>. Without a name, it applies to the default repo platform. This should match the value of the \"os.name\" Java property converted to lower case (e.g., \"linux\", \"mac os x\", \"windows 10\"). If not provided, reading repository_os.name fails. This flag may be provided multiple times. If it is provided multiple times for the same repo platform, the last one wins.",
+		flagType:    stringListFlagType{},
+	},
+	{
+		longName:    "repo_strategy",
+		description: "Specifies the repo platform on which module extensions and repository rules are evaluated, in the form of [<rule>=]<platform>. <rule> is either the name of a module extension or repository rule (e.g., \"git_repository\"), or its canonical Starlark identifier (e.g., \"@@bazel_tools+//tools/build_defs/repo:git.bzl%git_repository\"), which takes precedence over the name. The identifier needs to be the one of the global to which the result of module_extension() or repository_rule() was assigned. Without <rule>, the repo platform applies to everything for which no other value is provided, which is \"default\" if not specified. <platform> is the name of a repo platform that is named by one of the --repo_platform* flags, \"default\" or \"none\". Like Bazel's --strategy, values are split at the first \"=\", this flag may be provided multiple times, and if it is provided multiple times for the same rule, the last one wins. Unlike --strategy, a value without <rule> sets the default: Bazel stores such a value under an empty mnemonic that no action has, and takes its default from a separate flag, --spawn_strategy. Unlike Bazel, in which module extensions and repository rules always observe the host on which Bazel runs, the repo platform \"none\" has no workers and no properties: repository_os.arch and repository_os.name are empty strings, and no environment variables are provided, not even those of --repo_env. On it, and on any other repo platform without a PKIX public key, paths outside the input root don't exist, which() returns None, and running a command, reading or listing such a path, or leaving a symbolic link to it in a repo fails. Results obtained on \"none\" don't depend on any worker.",
+		flagType:    stringListFlagType{},
 	},
 }
 
@@ -229,6 +287,16 @@ var commands = map[string]command{
 				longName:    "build_tag_filters",
 				description: "Specifies a comma-separated list of tags. Each tag can be optionally preceded with '-' to specify excluded tags. Only those targets will be built that contain at least one included tag and do not contain any excluded tags.",
 				flagType:    stringFlagType{},
+			},
+			{
+				longName:    "experimental_download_dir",
+				description: "Write selected output files to a new directory using repository-relative paths.",
+				flagType:    stringFlagType{},
+			},
+			{
+				longName:    "experimental_omit_build_outcomes",
+				description: "Skip generating the evaluation graph for the Bonanza Browser. Build failures still include a stack trace.",
+				flagType:    boolFlagType{},
 			},
 			{
 				longName:    "extra_default_output_groups",
@@ -348,6 +416,28 @@ var commands = map[string]command{
 				longName:    "run_under",
 				description: "Prefix to insert before the executables for the 'test' and 'run' commands. If the value is 'foo -bar', and the execution command line is 'test_binary -baz', then the final command line is 'foo -bar test_binary -baz'.This can also be a label to an executable target. Some examples are: 'valgrind', 'strace', 'strace -c', 'valgrind --quiet --num-callers=20', '//package:target', '//package:target --options'.",
 				flagType:    stringFlagType{},
+			},
+		},
+		takesArguments: true,
+	},
+	"test": {
+		ancestor: "build",
+		flags: []flag{
+			{
+				longName:    "test_env",
+				description: "Pass NAME=VALUE or inherit NAME from the client environment for each test. May be repeated.",
+				flagType:    stringListFlagType{},
+			}, {
+				longName:    "test_arg",
+				description: "Pass an argument to each test executable. May be repeated.",
+				flagType:    stringListFlagType{},
+			}, {
+				longName:    "test_output",
+				description: "Specifies desired output mode. Valid values are 'summary' to output only test status summary, 'errors' to also print test logs for failed tests, 'all' to print logs for all tests and 'streamed' to output logs for all tests in real time.",
+				flagType: enumFlagType{
+					enumType:     "TestOutput",
+					defaultValue: "summary",
+				},
 			},
 		},
 		takesArguments: true,

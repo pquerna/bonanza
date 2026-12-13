@@ -23,6 +23,10 @@ local statePath = std.extVar('STATE_PATH');
   },
   watermarkPollInterval: '10s',
 
+  // Answer lookups of tags that a shard certainly does not store
+  // without contacting it.
+  tagKeyFilterRefreshInterval: '10s',
+
   shardsReplicaA: {
     [std.toString(shard)]: {
       client: { address: 'unix://%s/bonanza_storage_shard_a%s.sock' % [statePath, shard] },

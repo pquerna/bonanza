@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"strconv"
@@ -163,7 +164,7 @@ func TestMarshalOpaqueBuilder(t *testing.T) {
 }
 
 // newReferenceListForTesting creates a message for testing
-// MarshalAndEncodeDeterministic(), containing a list of references.
+// MessageObjectWriter, containing a list of references.
 func newReferenceListForTesting(referencesCount int) model_core.PatchedMessage[*model_core_pb.OpaqueBuilder, model_core.NoopReferenceMetadata] {
 	patcher := model_core.NewReferencePatcher[model_core.NoopReferenceMetadata]()
 	references := make([]*model_core_pb.Reference, 0, referencesCount)
@@ -181,7 +182,7 @@ func newReferenceListForTesting(referencesCount int) model_core.PatchedMessage[*
 	)
 }
 
-func TestMarshalAndEncodeDeterministic(t *testing.T) {
+func TestMessageObjectWriter(t *testing.T) {
 	encryptingEncoder := util.Must(model_encoding.NewEncryptingDeterministicBinaryEncoder(
 		/* key = */ []byte{
 			0x10, 0xc2, 0xfe, 0xfd, 0x4b, 0x11, 0x43, 0x9b,
@@ -215,32 +216,62 @@ func TestMarshalAndEncodeDeterministic(t *testing.T) {
 				require.NoError(t, err)
 				expectedContents := object.MustNewContents(referenceFormat.ToProto(), expectedReferences, encodedData)
 
-				createdObject, err := model_core.MarshalAndEncodeDeterministic(
-					newReferenceListForTesting(referencesCount),
-					referenceFormat,
-					encoder,
-				)
+				writer := model_core.NewMessageObjectWriter[model_core.NoopReferenceMetadata, model_core_pb.OpaqueView](referenceFormat, encoder)
+				createdObject, err := writer.EncodeObject(model_core.BuildPatched(newReferenceListForTesting(referencesCount)))
 				require.NoError(t, err)
 				require.Equal(t, expectedContents, createdObject.Value.Contents)
 				require.Equal(t, expectedDecodingParameters, createdObject.GetDecodingParameters())
+
+				// Objects are labeled with the type of
+				// the message they contain.
+				require.Equal(t, "bonanza.model.core.Opaque", createdObject.Value.Kind.String())
 			}
 		})
 	}
+
+	t.Run("WriteObject", func(t *testing.T) {
+		// WriteObject() should capture the same object that
+		// EncodeObject() returns, and return its reference.
+		writer := model_core.NewMessageObjectWriter[model_core.NoopReferenceMetadata, model_core_pb.OpaqueView](
+			referenceFormat,
+			model_encoding.NewChainedDeterministicBinaryEncoder(nil),
+		)
+		expectedObject, err := writer.EncodeObject(model_core.BuildPatched(newReferenceListForTesting(3)))
+		require.NoError(t, err)
+
+		var capturedObject model_core.CreatedObject[model_core.NoopReferenceMetadata]
+		metadataEntry, err := writer.WriteObject(
+			context.Background(),
+			model_core.CreatedObjectCapturerFunc[model_core.NoopReferenceMetadata](
+				func(ctx context.Context, createdObject model_core.CreatedObject[model_core.NoopReferenceMetadata]) (model_core.NoopReferenceMetadata, error) {
+					capturedObject = createdObject
+					return model_core.NoopReferenceMetadata{}, nil
+				},
+			),
+			model_core.BuildPatched(newReferenceListForTesting(3)),
+		)
+		require.NoError(t, err)
+		require.Equal(t, expectedObject.Value.Contents, capturedObject.Contents)
+		require.Equal(t, model_core.MessageObjectKind[model_core_pb.OpaqueView](), capturedObject.Kind)
+		require.Equal(t, expectedObject.Value.GetLocalReference(), metadataEntry.Value.LocalReference)
+		require.Equal(t, expectedObject.GetDecodingParameters(), metadataEntry.GetDecodingParameters())
+	})
 }
 
-func BenchmarkMarshalAndEncodeDeterministic(b *testing.B) {
+func BenchmarkMessageObjectWriter(b *testing.B) {
 	encoder := util.Must(model_encoding.NewEncryptingDeterministicBinaryEncoder(
 		/* key = */ make([]byte, 32),
 		/* additionalData = */ nil,
 	))
+	writer := model_core.NewMessageObjectWriter[model_core.NoopReferenceMetadata, model_core_pb.OpaqueView](object.SHA256V1ReferenceFormat, encoder)
 	for _, referencesCount := range []int{10, 1000} {
 		b.Run(strconv.Itoa(referencesCount), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				b.StopTimer()
-				m := newReferenceListForTesting(referencesCount)
+				m := model_core.BuildPatched(newReferenceListForTesting(referencesCount))
 				b.StartTimer()
-				if _, err := model_core.MarshalAndEncodeDeterministic(m, object.SHA256V1ReferenceFormat, encoder); err != nil {
+				if _, err := writer.EncodeObject(m); err != nil {
 					b.Fatal(err)
 				}
 			}

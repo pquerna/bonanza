@@ -21,6 +21,7 @@ import (
 	model_filesystem_pb "bonanza.build/pkg/proto/model/filesystem"
 	model_starlark_pb "bonanza.build/pkg/proto/model/starlark"
 	"bonanza.build/pkg/search"
+	"bonanza.build/pkg/starlark/eval"
 	"bonanza.build/pkg/storage/object"
 
 	"github.com/buildbarn/bb-storage/pkg/filesystem"
@@ -276,7 +277,7 @@ func (c *fileAndDependenciesCopier[TReference, TMetadata]) scanDirectoryDependen
 	return nil
 }
 
-func (baseComputer[TReference, TMetadata]) ComputeFileRootValue(ctx context.Context, key model_core.Message[model_analysis_pb.FileRoot_KeyView, TReference], e FileRootEnvironment[TReference, TMetadata]) (PatchedFileRootValue[TMetadata], error) {
+func (c *baseComputer[TReference, TMetadata]) ComputeFileRootValue(ctx context.Context, key model_core.Message[model_analysis_pb.FileRoot_KeyView, TReference], e FileRootEnvironment[TReference, TMetadata]) (PatchedFileRootValue[TMetadata], error) {
 	f := model_core.Nested(key, key.Message.GetFile())
 	if !f.Message.IsSet() {
 		return PatchedFileRootValue[TMetadata]{}, fmt.Errorf("no file provided")
@@ -465,9 +466,39 @@ func (baseComputer[TReference, TMetadata]) ComputeFileRootValue(ctx context.Cont
 			substitutions := source.GetExpandTemplate().GetSubstitutions()
 			needles := make([][]byte, 0, substitutions.Len())
 			replacements := make([][]byte, 0, substitutions.Len())
+			var thread *eval.Thread
 			for substitution := range substitutions.Values() {
+				var replacement []byte
+				switch substitution.WhichValue() {
+				case model_analysis_pb.TargetOutputDefinition_ExpandTemplate_Substitution_Replacement_case:
+					replacement = substitution.GetReplacement()
+				case model_analysis_pb.TargetOutputDefinition_ExpandTemplate_Substitution_Joined_case:
+					joined := substitution.GetJoined()
+					if joined.WhichStyle() != model_analysis_pb.Args_Add_Joined_case || joined.HasStartWith() {
+						return PatchedFileRootValue[TMetadata]{}, errors.New("invalid joined template substitution")
+					}
+					if thread == nil {
+						builtins := e.GetBuiltinsModuleNamesValue(&model_analysis_pb.BuiltinsModuleNames_KeyBuilder{})
+						encoders, gotEncoders := getStarlarkValueEncoders(e)
+						if !builtins.IsSet() || !gotEncoders {
+							return PatchedFileRootValue[TMetadata]{}, evaluation.ErrMissingDependency
+						}
+						thread, err = c.newStarlarkThread(ctx, e, encoders, builtins.Message.GetBuiltinsModuleNames().ToSlice())
+						if err != nil {
+							return PatchedFileRootValue[TMetadata]{}, err
+						}
+					}
+					if err := expandArgsAdd[TReference, TMetadata](nil, thread, model_core.Nested(output, joined), func(value string) error {
+						replacement = []byte(value)
+						return nil
+					}); err != nil {
+						return PatchedFileRootValue[TMetadata]{}, fmt.Errorf("failed to compute substitution %q: %w", substitution.GetNeedle(), err)
+					}
+				default:
+					return PatchedFileRootValue[TMetadata]{}, errors.New("unknown template substitution kind")
+				}
 				needles = append(needles, substitution.GetNeedle())
-				replacements = append(replacements, substitution.GetReplacement())
+				replacements = append(replacements, replacement)
 			}
 			searchAndReplacer, err := search.NewMultiSearchAndReplacer(needles)
 			if err != nil {

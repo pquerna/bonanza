@@ -21,13 +21,13 @@ func TestTargetIncomingEdgeTransition(t *testing.T) {
 	bct := newBaseComputerTester(ctrl)
 
 	newConfiguration := func(platform string) model_core.Decodable[model_core.CreatedObject[model_core.CreatedObjectTree]] {
-		return newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
+		return newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[list_pb.ListView[model_starlark_pb.BuildSettingOverrideListView]] {
 			return (&list_pb.ListBuilder[model_starlark_pb.BuildSettingOverrideListView]{}).SetElements(protorecord.BuildAll[model_starlark_pb.BuildSettingOverrideListView]([]*model_starlark_pb.BuildSettingOverrideListBuilder{
 				(&model_starlark_pb.BuildSettingOverrideListBuilder{}).
 					SetLeaf((&model_starlark_pb.BuildSettingOverrideBuilder{}).
 						SetLabel("@@bazel_tools+//command_line_option:platforms").
 						SetValue(labelValue(platform).Build()).Build()),
-			}))
+			})).Build()
 		})
 	}
 	requestedConfiguration := newConfiguration("@@platforms+//requested")

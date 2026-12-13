@@ -70,4 +70,13 @@ message ApplicationConfiguration {
   // rejected, ensuring that this process only reads and writes
   // encrypted objects on behalf of clients.
   bool permit_unencrypted_binary_encoders = 13;
+
+  // Optional gRPC client for a credential service. If set, the fetcher
+  // obtains credentials for the hosts it accesses on behalf of builds
+  // that carry a credential grant. The credential service decides
+  // which hosts this fetcher may receive credentials for, based on
+  // how the fetcher authenticates, for example using a TLS client
+  // certificate.
+  buildbarn.configuration.grpc.ClientConfiguration
+      credential_service_grpc_client = 14;
 }

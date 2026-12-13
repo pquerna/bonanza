@@ -31,20 +31,44 @@ const (
 	// - Signed value Ed25519 signature   64 bytes
 	// - Lease                             8 bytes
 	// - Hash table probing attempt        1 bytes
-	//                            Total: 185 bytes
-	blockDeviceBackedReferenceTagRecordSize = ed25519.PublicKeySize + sha256.Size + object.SHA256V1ReferenceSizeBytes + 8 + ed25519.SignatureSize + 8 + 1
+	// - FNV-1a checksum of the above      8 bytes
+	//                            Total: 193 bytes
+	blockDeviceBackedReferenceTagRecordChecksumOffset = ed25519.PublicKeySize + sha256.Size + object.SHA256V1ReferenceSizeBytes + 8 + ed25519.SignatureSize + 8 + 1
+	blockDeviceBackedReferenceTagRecordSize           = blockDeviceBackedReferenceTagRecordChecksumOffset + 8
 )
 
 type blockDeviceBackedTagRecordArray struct {
-	device blockdevice.BlockDevice
+	device                 blockdevice.BlockDevice
+	verifySignaturesOnRead bool
+}
+
+// blockDeviceBackedReferenceTagRecordChecksum computes the checksum
+// that is stored at the end of every record. It allows records that
+// were never written, were written partially or got corrupted to be
+// told apart from valid ones, without verifying the signature of the
+// value. It provides no protection against a party that is able to
+// write to the block device.
+func blockDeviceBackedReferenceTagRecordChecksum(record *[blockDeviceBackedReferenceTagRecordSize]byte) uint64 {
+	h := uint64(14695981039346656037)
+	for _, c := range record[:blockDeviceBackedReferenceTagRecordChecksumOffset] {
+		h = (h ^ uint64(c)) * 1099511628211
+	}
+	return h
 }
 
 // NewBlockDeviceBackedReferenceTagRecordArray creates a record array
 // for storing tags that is backed by a block device. By using a block
 // device, tags can be persisted across restarts.
-func NewBlockDeviceBackedReferenceTagRecordArray(device blockdevice.BlockDevice) lossymap.RecordArray[tag.Key, ValueWithLease, struct{}] {
+//
+// Signatures of values must be verified before records are written,
+// which tag.NewUpdaterServer always does. Records carry a checksum to
+// detect corruption. If verifySignaturesOnRead is set, the signature
+// of the value is verified once more every time a record is read,
+// which includes the reads that are performed as part of writes.
+func NewBlockDeviceBackedReferenceTagRecordArray(device blockdevice.BlockDevice, verifySignaturesOnRead bool) lossymap.RecordArray[tag.Key, ValueWithLease, struct{}] {
 	return &blockDeviceBackedTagRecordArray{
-		device: device,
+		device:                 device,
+		verifySignaturesOnRead: verifySignaturesOnRead,
 	}
 }
 
@@ -53,6 +77,10 @@ func (lra *blockDeviceBackedTagRecordArray) Get(index uint64, unused struct{}) (
 	var record [blockDeviceBackedReferenceTagRecordSize]byte
 	if _, err := lra.device.ReadAt(record[:], int64(index)*blockDeviceBackedReferenceTagRecordSize); err != nil {
 		return lossymap.Record[tag.Key, ValueWithLease]{}, err
+	}
+
+	if binary.LittleEndian.Uint64(record[blockDeviceBackedReferenceTagRecordChecksumOffset:]) != blockDeviceBackedReferenceTagRecordChecksum(&record) {
+		return lossymap.Record[tag.Key, ValueWithLease]{}, lossymap.ErrRecordInvalidOrExpired
 	}
 
 	// Read the tag.
@@ -70,16 +98,25 @@ func (lra *blockDeviceBackedTagRecordArray) Get(index uint64, unused struct{}) (
 	}
 	valueTimestamp := int64(binary.LittleEndian.Uint64(record[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes:]))
 
-	// Verify the value's signature.
-	signedValue, err := key.VerifySignature(
-		tag.Value{
-			Reference: valueReference,
-			Timestamp: time.Unix(valueTimestamp/1e9, valueTimestamp%1e9),
-		},
-		(*[ed25519.SignatureSize]byte)(record[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8:]),
-	)
-	if err != nil {
-		return lossymap.Record[tag.Key, ValueWithLease]{}, lossymap.ErrRecordInvalidOrExpired
+	value := tag.Value{
+		Reference: valueReference,
+		Timestamp: time.Unix(valueTimestamp/1e9, valueTimestamp%1e9),
+	}
+	signature := (*[ed25519.SignatureSize]byte)(record[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8:])
+	var signedValue tag.SignedValue
+	if lra.verifySignaturesOnRead {
+		// Verify the value's signature.
+		signedValue, err = key.VerifySignature(value, signature)
+		if err != nil {
+			return lossymap.Record[tag.Key, ValueWithLease]{}, lossymap.ErrRecordInvalidOrExpired
+		}
+	} else {
+		// The signature was verified when the record was
+		// written, and the checksum matches.
+		signedValue = tag.SignedValue{
+			Value:     value,
+			Signature: *signature,
+		}
 	}
 
 	return lossymap.Record[tag.Key, ValueWithLease]{
@@ -109,6 +146,7 @@ func (lra *blockDeviceBackedTagRecordArray) Put(index uint64, record lossymap.Re
 	copy(rawRecord[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8:], record.Value.SignedValue.Signature[:])
 	binary.LittleEndian.PutUint64(rawRecord[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8+ed25519.SignatureSize:], uint64(record.Value.Lease))
 	rawRecord[ed25519.PublicKeySize+sha256.Size+object.SHA256V1ReferenceSizeBytes+8+ed25519.SignatureSize+8] = record.RecordKey.Attempt
+	binary.LittleEndian.PutUint64(rawRecord[blockDeviceBackedReferenceTagRecordChecksumOffset:], blockDeviceBackedReferenceTagRecordChecksum(&rawRecord))
 
 	if _, err := lra.device.WriteAt(rawRecord[:], int64(index)*blockDeviceBackedReferenceTagRecordSize); err != nil {
 		return util.StatusWrap(err, "Failed to write lease record")

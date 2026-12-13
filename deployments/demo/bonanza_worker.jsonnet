@@ -31,6 +31,19 @@ local ncpu = std.parseInt(std.extVar('NCPU'));
     sizeBytes: 1e9 * ncpu,
   } } },
   objectStoreConcurrency: std.extVar('NCPU'),
+
+  // Credential service from which credentials are obtained on behalf of
+  // commands of builds that carry a grant. The worker identifies itself
+  // with a demo token that has the role "worker". A real deployment
+  // would read a token that is rotated, such as a Kubernetes service
+  // account token, using addMetadataJmespathExpression and its files.
+  credentialServiceGrpcClient: {
+    address: 'unix://%s/bonanza_credential_service.sock' % statePath,
+    addMetadata: [{
+      header: 'authorization',
+      values: ['Bearer eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImJvbmFuemEtZGVtbyJ9.eyJpc3MiOiJib25hbnphLWRlbW8iLCJzdWIiOiJib25hbnphX3dvcmtlciIsInJvbGUiOiJ3b3JrZXIiLCJleHAiOjQxMDI0NDQ4MDB9.Bh3QA6a2d4hYmrwfrsihKek1XFREs0ixQkKDWiqM-EJbQGBLUSp0WVIwWszygoDh0iwNJB_HLPrRPB32d2PLDA'],
+    }],
+  },
   buildDirectories: [{
     runners: [{
       endpoint: {
@@ -73,6 +86,10 @@ local ncpu = std.parseInt(std.extVar('NCPU'));
       },
       buildDirectoryOwnerUserId: std.extVar('USER_ID'),
       buildDirectoryOwnerGroupId: std.extVar('GROUP_ID'),
+      // Lets commands of builds that carry a grant obtain credentials
+      // through "bonanza_credential_helper get" (Bazel's credential
+      // helper protocol), Git and Docker clients.
+      credentialHelperPath: std.extVar('CREDENTIAL_HELPER_PATH'),
     }],
     mount: {
       mountPath: statePath + '/bonanza_worker_mount',

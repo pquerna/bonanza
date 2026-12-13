@@ -309,8 +309,8 @@ func newMacroExpansionContextsParent(patcher *model_core.ReferencePatcher[model_
 	}
 	return (&model_starlark_pb.MacroExpansionContextListBuilder{}).
 		SetParent((&model_starlark_pb.MacroExpansionContextList_ParentBuilder{}).
-			SetReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
-				return (&list_pb.ListBuilder[model_starlark_pb.MacroExpansionContextListView]{}).SetElements(protorecord.BuildAll[model_starlark_pb.MacroExpansionContextListView](children))
+			SetReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[list_pb.ListView[model_starlark_pb.MacroExpansionContextListView]] {
+				return (&list_pb.ListBuilder[model_starlark_pb.MacroExpansionContextListView]{}).SetElements(protorecord.BuildAll[model_starlark_pb.MacroExpansionContextListView](children)).Build()
 			})).Build()).
 			SetSummary((&model_starlark_pb.MacroExpansionContextListSummaryBuilder{}).SetFirstNameSuffix(nameSuffixes[0]).Build()).Build())
 }
@@ -335,7 +335,7 @@ func newMacroInstancesParent(patcher *model_core.ReferencePatcher[model_core.Cre
 	}
 	return (&model_starlark_pb.MacroExpansionContext_Definition_MacroInstanceNodeBuilder{}).
 		SetParent((&model_starlark_pb.MacroExpansionContext_Definition_MacroInstanceNode_ParentBuilder{}).
-			SetReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.PayloadBuilder {
-				return (&list_pb.ListBuilder[model_starlark_pb.MacroExpansionContext_Definition_MacroInstanceNodeView]{}).SetElements(protorecord.BuildAll[model_starlark_pb.MacroExpansionContext_Definition_MacroInstanceNodeView](children))
+			SetReference(attachObject(patcher, newObject(func(patcher *model_core.ReferencePatcher[model_core.CreatedObjectTree]) protorecord.Built[list_pb.ListView[model_starlark_pb.MacroExpansionContext_Definition_MacroInstanceNodeView]] {
+				return (&list_pb.ListBuilder[model_starlark_pb.MacroExpansionContext_Definition_MacroInstanceNodeView]{}).SetElements(protorecord.BuildAll[model_starlark_pb.MacroExpansionContext_Definition_MacroInstanceNodeView](children)).Build()
 			})).Build()).Build())
 }

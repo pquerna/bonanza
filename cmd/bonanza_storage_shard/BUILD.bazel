@@ -17,6 +17,7 @@ go_library(
         "//pkg/storage/object/local",
         "//pkg/storage/object/namespacemapping",
         "//pkg/storage/tag",
+        "//pkg/storage/tag/keyfilter",
         "//pkg/storage/tag/leasemarshaling",
         "//pkg/storage/tag/local",
         "@com_github_buildbarn_bb_storage//pkg/clock",

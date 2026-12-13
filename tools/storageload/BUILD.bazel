@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "storageload_lib",
+    srcs = [
+        "main.go",
+        "rusage_other.go",
+        "rusage_unix.go",
+    ],
+    importpath = "bonanza.build/tools/storageload",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/model/core",
+        "//pkg/model/core/buffered",
+        "//pkg/proto/storage/dag",
+        "//pkg/proto/storage/object",
+        "//pkg/proto/storage/tag",
+        "//pkg/storage/object",
+        "//pkg/storage/tag",
+        "//pkg/storage/tag/grpc",
+        "@com_github_buildbarn_bb_storage//pkg/clock",
+        "@com_github_buildbarn_bb_storage//pkg/eviction",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//credentials/insecure",
+        "@org_golang_x_sync//errgroup",
+    ],
+)
+
+go_binary(
+    name = "storageload",
+    embed = [":storageload_lib"],
+    visibility = ["//visibility:public"],
+)

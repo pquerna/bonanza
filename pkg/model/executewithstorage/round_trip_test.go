@@ -112,6 +112,9 @@ func TestRoundTrip(t *testing.T) {
 				Reference: &actionReference,
 				Encoders:  encoders,
 				Type:      util.Must(protorecord.NewKey(messagetype_pb.NewType("foo", messagetype_pb.NewMessage("Action")))),
+
+				CredentialGrant: []byte("grant"),
+				CredentialHosts: []string{"example.com", "example.org"},
 			},
 		},
 		nil,
@@ -128,6 +131,8 @@ func TestRoundTrip(t *testing.T) {
 	require.Equal(t, "foo.Action", executor.action.Type.View().String())
 	require.Equal(t, 1, executor.action.Encoders.Len())
 	require.Equal(t, encoders.At(0).Raw(), executor.action.Encoders.At(0).Raw())
+	require.Equal(t, []byte("grant"), executor.action.CredentialGrant)
+	require.Equal(t, []string{"example.com", "example.org"}, executor.action.CredentialHosts)
 	require.Equal(t, []*model_core.Decodable[object.LocalReference]{&executor.eventReference}, eventReferences)
 	require.Equal(t, &executor.resultReference, resultReference)
 }

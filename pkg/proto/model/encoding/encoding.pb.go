@@ -245,6 +245,15 @@ func (x *BinaryEncoder) GetEncrypting() *EncryptingBinaryEncoder {
 	return nil
 }
 
+func (x *BinaryEncoder) GetMinlzCompressing() *emptypb.Empty {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Encoder.(*binaryEncoder_MinlzCompressing); ok {
+			return x.MinlzCompressing
+		}
+	}
+	return nil
+}
+
 func (x *BinaryEncoder) SetZstdCompressing(v *emptypb.Empty) {
 	if v == nil {
 		x.xxx_hidden_Encoder = nil
@@ -259,6 +268,14 @@ func (x *BinaryEncoder) SetEncrypting(v *EncryptingBinaryEncoder) {
 		return
 	}
 	x.xxx_hidden_Encoder = &binaryEncoder_Encrypting{v}
+}
+
+func (x *BinaryEncoder) SetMinlzCompressing(v *emptypb.Empty) {
+	if v == nil {
+		x.xxx_hidden_Encoder = nil
+		return
+	}
+	x.xxx_hidden_Encoder = &binaryEncoder_MinlzCompressing{v}
 }
 
 func (x *BinaryEncoder) HasEncoder() bool {
@@ -284,6 +301,14 @@ func (x *BinaryEncoder) HasEncrypting() bool {
 	return ok
 }
 
+func (x *BinaryEncoder) HasMinlzCompressing() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Encoder.(*binaryEncoder_MinlzCompressing)
+	return ok
+}
+
 func (x *BinaryEncoder) ClearEncoder() {
 	x.xxx_hidden_Encoder = nil
 }
@@ -300,9 +325,16 @@ func (x *BinaryEncoder) ClearEncrypting() {
 	}
 }
 
+func (x *BinaryEncoder) ClearMinlzCompressing() {
+	if _, ok := x.xxx_hidden_Encoder.(*binaryEncoder_MinlzCompressing); ok {
+		x.xxx_hidden_Encoder = nil
+	}
+}
+
 const BinaryEncoder_Encoder_not_set_case case_BinaryEncoder_Encoder = 0
 const BinaryEncoder_ZstdCompressing_case case_BinaryEncoder_Encoder = 1
 const BinaryEncoder_Encrypting_case case_BinaryEncoder_Encoder = 2
+const BinaryEncoder_MinlzCompressing_case case_BinaryEncoder_Encoder = 3
 
 func (x *BinaryEncoder) WhichEncoder() case_BinaryEncoder_Encoder {
 	if x == nil {
@@ -313,6 +345,8 @@ func (x *BinaryEncoder) WhichEncoder() case_BinaryEncoder_Encoder {
 		return BinaryEncoder_ZstdCompressing_case
 	case *binaryEncoder_Encrypting:
 		return BinaryEncoder_Encrypting_case
+	case *binaryEncoder_MinlzCompressing:
+		return BinaryEncoder_MinlzCompressing_case
 	default:
 		return BinaryEncoder_Encoder_not_set_case
 	}
@@ -322,8 +356,9 @@ type BinaryEncoder_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	// Fields of oneof xxx_hidden_Encoder:
-	ZstdCompressing *emptypb.Empty
-	Encrypting      *EncryptingBinaryEncoder
+	ZstdCompressing  *emptypb.Empty
+	Encrypting       *EncryptingBinaryEncoder
+	MinlzCompressing *emptypb.Empty
 	// -- end of xxx_hidden_Encoder
 }
 
@@ -336,6 +371,9 @@ func (b0 BinaryEncoder_builder) Build() *BinaryEncoder {
 	}
 	if b.Encrypting != nil {
 		x.xxx_hidden_Encoder = &binaryEncoder_Encrypting{b.Encrypting}
+	}
+	if b.MinlzCompressing != nil {
+		x.xxx_hidden_Encoder = &binaryEncoder_MinlzCompressing{b.MinlzCompressing}
 	}
 	return m0
 }
@@ -362,9 +400,15 @@ type binaryEncoder_Encrypting struct {
 	Encrypting *EncryptingBinaryEncoder `protobuf:"bytes,2,opt,name=encrypting,oneof"`
 }
 
+type binaryEncoder_MinlzCompressing struct {
+	MinlzCompressing *emptypb.Empty `protobuf:"bytes,3,opt,name=minlz_compressing,json=minlzCompressing,oneof"`
+}
+
 func (*binaryEncoder_ZstdCompressing) isBinaryEncoder_Encoder() {}
 
 func (*binaryEncoder_Encrypting) isBinaryEncoder_Encoder() {}
+
+func (*binaryEncoder_MinlzCompressing) isBinaryEncoder_Encoder() {}
 
 var File_bonanza_build_pkg_proto_model_encoding_encoding_proto protoreflect.FileDescriptor
 
@@ -375,12 +419,13 @@ const file_bonanza_build_pkg_proto_model_encoding_encoding_proto_rawDesc = "" +
 	"\x0eencryption_key\x18\x01 \x01(\fB\x03\x80\x01\x01R\rencryptionKey\"\xcf\x01\n" +
 	"*EncryptingBinaryEncoderAdditionalDataInput\x12I\n" +
 	"\rencoding_mode\x18\x01 \x01(\x0e2$.bonanza.model.encoding.EncodingModeR\fencodingMode\x12V\n" +
-	"\x13additional_encoders\x18\x02 \x03(\v2%.bonanza.model.encoding.BinaryEncoderR\x12additionalEncoders\"\xb2\x01\n" +
+	"\x13additional_encoders\x18\x02 \x03(\v2%.bonanza.model.encoding.BinaryEncoderR\x12additionalEncoders\"\xf9\x01\n" +
 	"\rBinaryEncoder\x12C\n" +
 	"\x10zstd_compressing\x18\x01 \x01(\v2\x16.google.protobuf.EmptyH\x00R\x0fzstdCompressing\x12Q\n" +
 	"\n" +
 	"encrypting\x18\x02 \x01(\v2/.bonanza.model.encoding.EncryptingBinaryEncoderH\x00R\n" +
-	"encryptingB\t\n" +
+	"encrypting\x12E\n" +
+	"\x11minlz_compressing\x18\x03 \x01(\v2\x16.google.protobuf.EmptyH\x00R\x10minlzCompressingB\t\n" +
 	"\aencoder*,\n" +
 	"\fEncodingMode\x12\x11\n" +
 	"\rDETERMINISTIC\x10\x00\x12\t\n" +
@@ -400,11 +445,12 @@ var file_bonanza_build_pkg_proto_model_encoding_encoding_proto_depIdxs = []int32
 	3, // 1: bonanza.model.encoding.EncryptingBinaryEncoderAdditionalDataInput.additional_encoders:type_name -> bonanza.model.encoding.BinaryEncoder
 	4, // 2: bonanza.model.encoding.BinaryEncoder.zstd_compressing:type_name -> google.protobuf.Empty
 	1, // 3: bonanza.model.encoding.BinaryEncoder.encrypting:type_name -> bonanza.model.encoding.EncryptingBinaryEncoder
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	4, // 4: bonanza.model.encoding.BinaryEncoder.minlz_compressing:type_name -> google.protobuf.Empty
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_bonanza_build_pkg_proto_model_encoding_encoding_proto_init() }
@@ -415,6 +461,7 @@ func file_bonanza_build_pkg_proto_model_encoding_encoding_proto_init() {
 	file_bonanza_build_pkg_proto_model_encoding_encoding_proto_msgTypes[2].OneofWrappers = []any{
 		(*binaryEncoder_ZstdCompressing)(nil),
 		(*binaryEncoder_Encrypting)(nil),
+		(*binaryEncoder_MinlzCompressing)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
