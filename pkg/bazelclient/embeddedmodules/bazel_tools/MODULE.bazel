@@ -28,3 +28,8 @@ use_repo(xcode_configure, "local_config_xcode")
 
 remote_coverage_tools_extension = use_extension("//tools/test:extensions.bzl", "remote_coverage_tools_extension")
 use_repo(remote_coverage_tools_extension, "remote_coverage_tools")
+
+# Bazel 9.3.3 also registers toolchains in //tools/test, //tools/res and
+# @local_config_winsdk. The ones in //tools/launcher are needed by
+# current_launcher_binary(), which provides @bazel_tools//tools/launcher.
+register_toolchains("//tools/launcher:all")

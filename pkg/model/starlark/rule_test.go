@@ -1,6 +1,7 @@
 package starlark_test
 
 import (
+	"fmt"
 	"math/big"
 	"testing"
 
@@ -405,4 +406,76 @@ func TestRuleCallBuildSetting(t *testing.T) {
 		)})
 		require.Error(t, err)
 	})
+}
+
+func TestRuleCallDiscardsEncodedAttrsOnError(t *testing.T) {
+	// If an attribute of a rule target cannot be encoded (e.g.,
+	// because resolving a label requires a value that has not been
+	// computed yet, causing evaluation to be restarted), the
+	// values of the attributes encoded before it must be released.
+	// Otherwise the leak checker turns the restart into a failure.
+	type metadata = *model_core.LeakCheckingReferenceMetadata[model_core.NoopReferenceMetadata]
+	ctx := t.Context()
+	encoder := model_encoding.NewChainedDeterministicBinaryEncoder(nil)
+	chunkingParameters := util.Must(chunking.NewParameters(1024, 8*1024, object.SHA256V1ReferenceFormat))
+	objectManager := model_core.NewLeakCheckingObjectManager[object.LocalReference, model_core.NoopReferenceMetadata](discardingObjectManager{})
+	targetRegistrar := model_starlark.NewTargetRegistrar[object.LocalReference, metadata](
+		ctx,
+		encoder,
+		chunkingParameters,
+		objectManager,
+		model_core.NewSimpleMessage[object.LocalReference](model_starlark_pb.InheritableAttrsView{}),
+	)
+	defer targetRegistrar.Discard()
+
+	thread := newTestThread(t)
+	thread.SetLocal(model_starlark.TargetRegistrarKey, targetRegistrar)
+	thread.SetLocal(model_starlark.CanonicalPackageKey, util.Must(label.NewCanonicalPackage("@@main+//foo")))
+	thread.SetLocal(model_starlark.ValueEncodingOptionsKey, &model_starlark.ValueEncodingOptions[object.LocalReference, metadata]{
+		Context:                  ctx,
+		ObjectEncoder:            encoder,
+		ObjectCapturer:           objectManager,
+		ObjectChunkingParameters: chunkingParameters,
+	})
+
+	identifier := util.Must(label.NewCanonicalStarlarkIdentifier("@@rules+//:defs.bzl%my_rule"))
+	rule := model_starlark.NewRule(
+		&identifier,
+		model_starlark.NewStarlarkRuleDefinition[object.LocalReference, metadata](
+			/* attrs = */ map[label.StarlarkIdentifier]*model_starlark.Attr[object.LocalReference, metadata]{
+				util.Must(label.NewStarlarkIdentifier("a")): model_starlark.NewAttr[object.LocalReference, metadata](
+					model_starlark.NewStringListAttrType[object.LocalReference, metadata](true),
+					/* defaultValue = */ nil,
+					/* configurable = */ true,
+				),
+				util.Must(label.NewStarlarkIdentifier("b")): model_starlark.NewAttr[object.LocalReference, metadata](
+					model_starlark.NewIntAttrType[object.LocalReference, metadata](nil),
+					/* defaultValue = */ nil,
+					/* configurable = */ true,
+				),
+			},
+			/* buildSetting = */ nil,
+			/* cfg = */ nil,
+			/* execGroups = */ nil,
+			/* implementation = */ nil,
+			/* initializer = */ nil,
+			/* provides = */ nil,
+			model_starlark_pb.Rule_Definition_NON_EXECUTABLE,
+			/* subrules = */ nil,
+		),
+	)
+
+	// Attributes are encoded in alphabetical order. Make "a" large
+	// enough that encoding it creates objects, and let "b" fail.
+	strs := make([]eval.Value, 0, 1000)
+	for i := range cap(strs) {
+		strs = append(strs, eval.String(fmt.Sprintf("element %d", i)))
+	}
+	_, err := eval.Call(thread, rule, eval.Args{Named: []eval.NamedArg{
+		{Name: "name", Value: eval.String("t")},
+		{Name: "a", Value: eval.NewList(strs)},
+		{Name: "b", Value: eval.String("not an int")},
+	}})
+	require.ErrorContains(t, err, "invalid argument \"b\"")
+	require.Equal(t, 0, objectManager.GetCurrentValidMetadataCount())
 }

@@ -1666,6 +1666,15 @@ func (scq *sizeClassQueue) remove(bq *InMemoryBuildQueue) {
 	}
 	pq.sizeClasses = append(pq.sizeClasses[:i], pq.sizeClasses[i+1:]...)
 	pq.sizeClassQueues = append(pq.sizeClassQueues[:i], pq.sizeClassQueues[i+1:]...)
+
+	// If this was the last size class queue, also remove the
+	// platform queue itself. Code that looks up platform queues by
+	// public key assumes that they have at least one size class.
+	if len(pq.sizeClassQueues) == 0 {
+		for _, publicKey := range pq.publicKeys {
+			delete(bq.platformQueues, string(publicKey.pkixPublicKey))
+		}
+	}
 }
 
 // removeStaleWorker is invoked when Synchronize() isn't being invoked

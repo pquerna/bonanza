@@ -1,4 +1,5 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//extras:gomock.bzl", "gomock")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "scheduler",
@@ -28,4 +29,63 @@ go_library(
         "@org_golang_google_protobuf//types/known/emptypb",
         "@org_golang_google_protobuf//types/known/timestamppb",
     ],
+)
+
+go_test(
+    name = "scheduler_test",
+    srcs = [
+        "in_memory_build_queue_test.go",
+        "mocks_clock_test.go",
+        "mocks_initialsizeclass_test.go",
+        "mocks_routing_test.go",
+    ],
+    embed = [":scheduler"],
+    deps = [
+        "//pkg/crypto",
+        "//pkg/proto/encryptedaction",
+        "//pkg/proto/remoteexecution",
+        "//pkg/proto/remoteworker",
+        "//pkg/scheduler/initialsizeclass",  # keep
+        "//pkg/scheduler/invocation",  # keep
+        "@com_github_buildbarn_bb_storage//pkg/clock",  # keep
+        "@com_github_buildbarn_bb_storage//pkg/random",
+        "@com_github_buildbarn_bb_storage//pkg/testutil",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_stretchr_testify//require",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//types/known/emptypb",
+        "@org_uber_go_mock//gomock",
+    ],
+)
+
+gomock(
+    name = "mocks_clock",
+    out = "mocks_clock_test.go",
+    interfaces = ["Clock"],
+    library = "@com_github_buildbarn_bb_storage//pkg/clock",
+    mockgen_model_library = "@org_uber_go_mock//mockgen/model",
+    mockgen_tool = "@org_uber_go_mock//mockgen",
+    package = "scheduler_test",
+)
+
+gomock(
+    name = "mocks_initialsizeclass",
+    out = "mocks_initialsizeclass_test.go",
+    interfaces = ["Selector"],
+    library = "//pkg/scheduler/initialsizeclass",
+    mockgen_model_library = "@org_uber_go_mock//mockgen/model",
+    mockgen_tool = "@org_uber_go_mock//mockgen",
+    package = "scheduler_test",
+)
+
+gomock(
+    name = "mocks_routing",
+    out = "mocks_routing_test.go",
+    interfaces = ["ActionRouter"],
+    library = "//pkg/scheduler/routing",
+    mockgen_model_library = "@org_uber_go_mock//mockgen/model",
+    mockgen_tool = "@org_uber_go_mock//mockgen",
+    package = "scheduler_test",
 )

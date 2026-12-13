@@ -1,0 +1,5 @@
+# Bazel's tools/BUILD also declares filegroups of the .bzl files in this
+# repo, and refers to repos that this copy of bazel_tools does not
+# declare. Only the package itself is needed, so that build_defs.bzl
+# can be loaded.
+package(default_visibility = ["//visibility:public"])

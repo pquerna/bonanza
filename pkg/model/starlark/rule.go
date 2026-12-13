@@ -281,235 +281,225 @@ func (r *rule[TReference, TMetadata]) CallInternal(thread *eval.Thread, args eva
 		}
 	}
 
-	ruleTarget := &model_starlark_pb.RuleTargetBuilder{}
-	publicAttrValues := make([]protorecord.Built[model_starlark_pb.RuleTarget_PublicAttrValueView], 0, len(attrNames))
-	patcher := model_core.NewReferencePatcher[TMetadata]()
-	// Resolving a later attribute may require retrying the rule.
-	transferred := false
-	defer func() {
-		if !transferred {
-			patcher.Discard()
-		}
-	}()
-	valueEncodingOptions := thread.Local(ValueEncodingOptionsKey).(*ValueEncodingOptions[TReference, TMetadata])
-	for i, attrName := range attrNames {
-		attr := attrs[attrName]
-		value := values[i]
+	var ruleTest *registeredTest
+	definition, err := model_core.BuildPatchedMessage(func(patcher *model_core.ReferencePatcher[TMetadata]) (*model_starlark_pb.Target_DefinitionBuilder, error) {
+		ruleTarget := &model_starlark_pb.RuleTargetBuilder{}
+		publicAttrValues := make([]protorecord.Built[model_starlark_pb.RuleTarget_PublicAttrValueView], 0, len(attrNames))
+		valueEncodingOptions := thread.Local(ValueEncodingOptionsKey).(*ValueEncodingOptions[TReference, TMetadata])
+		for i, attrName := range attrNames {
+			attr := attrs[attrName]
+			value := values[i]
 
-		// If the attr is a predeclared output declared using
-		// rule(outputs = ...), compute its actual value.
-		filenameTemplate, isOutput := attr.attrType.IsOutput()
-		if isOutput && filenameTemplate != "" {
-			targetName, err := pg_label.NewTargetName(strings.ReplaceAll(filenameTemplate, "%{name}", name))
-			if err != nil {
-				return nil, fmt.Errorf("invalid target name for predeclared output %#v with filename template %#v: %w", attrName, filenameTemplate, err)
+			// If the attr is a predeclared output declared using
+			// rule(outputs = ...), compute its actual value.
+			filenameTemplate, isOutput := attr.attrType.IsOutput()
+			if isOutput && filenameTemplate != "" {
+				targetName, err := pg_label.NewTargetName(strings.ReplaceAll(filenameTemplate, "%{name}", name))
+				if err != nil {
+					return nil, fmt.Errorf("invalid target name for predeclared output %#v with filename template %#v: %w", attrName, filenameTemplate, err)
+				}
+				value = NewLabel[TReference, TMetadata](currentPackage.AppendTargetName(targetName).AsResolved())
 			}
-			value = NewLabel[TReference, TMetadata](currentPackage.AppendTargetName(targetName).AsResolved())
-		}
 
-		if value == nil {
-			value = eval.None
-		}
-		var selectValue *Select[TReference, TMetadata]
-		if err := attr.getSelectUnpackerInto(currentPackage).UnpackInto(thread, value, &selectValue); err != nil {
-			return nil, fmt.Errorf("invalid argument %#v: %w", attrName.String(), err)
-		}
+			if value == nil {
+				value = eval.None
+			}
+			var selectValue *Select[TReference, TMetadata]
+			if err := attr.getSelectUnpackerInto(currentPackage).UnpackInto(thread, value, &selectValue); err != nil {
+				return nil, fmt.Errorf("invalid argument %#v: %w", attrName.String(), err)
+			}
 
-		encodedGroups, err := selectValue.EncodeGroups(
-			thread,
-			/* path = */ nil,
-			valueEncodingOptions,
-		)
-		if err != nil {
-			return nil, err
-		}
-		publicAttrValues = append(
-			publicAttrValues,
-			(&model_starlark_pb.RuleTarget_PublicAttrValueBuilder{}).
-				SetValueParts(protorecord.BuildAll(encodedGroups.Message)).
-				Build(),
-		)
-		patcher.Merge(encodedGroups.Patcher)
+			encodedGroups, err := selectValue.EncodeGroups(
+				thread,
+				/* path = */ nil,
+				valueEncodingOptions,
+			)
+			if err != nil {
+				return nil, err
+			}
+			publicAttrValues = append(
+				publicAttrValues,
+				(&model_starlark_pb.RuleTarget_PublicAttrValueBuilder{}).
+					SetValueParts(protorecord.BuildAll(encodedGroups.Message)).
+					Build(),
+			)
+			patcher.Merge(encodedGroups.Patcher)
 
-		// TODO: Visit the default value in case no explicit
-		// value is set.
-		// TODO: Also visit default values of private attributes.
-		if _, isOutput := attr.attrType.IsOutput(); isOutput {
-			// Register all labels as predeclared output targets.
-			if err := selectValue.VisitLabels(thread, nil, func(l pg_label.ResolvedLabel) error {
-				if canonicalLabel, err := l.AsCanonical(); err == nil {
-					if canonicalLabel.GetCanonicalPackage() == currentPackage {
-						targetName := canonicalLabel.GetTargetName().String()
-						if err := targetRegistrar.registerExplicitTarget(
-							targetName,
-							model_core.NewSimplePatchedMessage[TMetadata](
-								(&model_starlark_pb.Target_DefinitionBuilder{}).
-									SetPredeclaredOutputFileTarget((&model_starlark_pb.PredeclaredOutputFileTargetBuilder{}).SetOwnerTargetName(name).Build()),
-							),
-							nil,
-						); err != nil {
-							return err
+			// TODO: Visit the default value in case no explicit
+			// value is set.
+			// TODO: Also visit default values of private attributes.
+			if _, isOutput := attr.attrType.IsOutput(); isOutput {
+				// Register all labels as predeclared output targets.
+				if err := selectValue.VisitLabels(thread, nil, func(l pg_label.ResolvedLabel) error {
+					if canonicalLabel, err := l.AsCanonical(); err == nil {
+						if canonicalLabel.GetCanonicalPackage() == currentPackage {
+							targetName := canonicalLabel.GetTargetName().String()
+							if err := targetRegistrar.registerExplicitTarget(
+								targetName,
+								model_core.NewSimplePatchedMessage[TMetadata](
+									(&model_starlark_pb.Target_DefinitionBuilder{}).
+										SetPredeclaredOutputFileTarget((&model_starlark_pb.PredeclaredOutputFileTargetBuilder{}).SetOwnerTargetName(name).Build()),
+								),
+								nil,
+							); err != nil {
+								return err
+							}
 						}
 					}
+					return nil
+				}); err != nil {
+					return nil, err
 				}
-				return nil
-			}); err != nil {
-				return nil, err
-			}
-		} else {
-			// Register all labels as implicit source file targets.
-			if err := selectValue.VisitLabels(thread, nil, func(l pg_label.ResolvedLabel) error {
-				if canonicalLabel, err := l.AsCanonical(); err == nil {
-					if canonicalLabel.GetCanonicalPackage() == currentPackage {
-						targetRegistrar.registerImplicitTarget(l.GetTargetName().String())
+			} else {
+				// Register all labels as implicit source file targets.
+				if err := selectValue.VisitLabels(thread, nil, func(l pg_label.ResolvedLabel) error {
+					if canonicalLabel, err := l.AsCanonical(); err == nil {
+						if canonicalLabel.GetCanonicalPackage() == currentPackage {
+							targetRegistrar.registerImplicitTarget(l.GetTargetName().String())
+						}
 					}
+					return nil
+				}); err != nil {
+					return nil, err
 				}
-				return nil
-			}); err != nil {
-				return nil, err
 			}
 		}
-	}
 
-	if buildSetting != nil {
-		buildSettingMessage := &model_starlark_pb.RuleTarget_BuildSettingBuilder{}
-		if buildSettingScope != nil {
-			buildSettingMessage.SetScope(buildSettingScope.Build())
-		}
-		if buildSettingOnLeaveScope != nil {
-			encodedBuildSettingOnLeaveScope, err := EncodeValue[TReference, TMetadata](
+		if buildSetting != nil {
+			buildSettingMessage := &model_starlark_pb.RuleTarget_BuildSettingBuilder{}
+			if buildSettingScope != nil {
+				buildSettingMessage.SetScope(buildSettingScope.Build())
+			}
+			if buildSettingOnLeaveScope != nil {
+				encodedBuildSettingOnLeaveScope, err := EncodeValue[TReference, TMetadata](
+					thread,
+					buildSettingOnLeaveScope,
+					/* path = */ nil,
+					/* identifier = */ nil,
+					valueEncodingOptions,
+				)
+				if err != nil {
+					return nil, fmt.Errorf("failed to encode \"on_leave_scope\": %w", err)
+				}
+				buildSettingMessage.SetOnLeaveScope(encodedBuildSettingOnLeaveScope.Merge(patcher))
+			}
+			encodedBuildSettingDefault, err := EncodeValue[TReference, TMetadata](
 				thread,
-				buildSettingOnLeaveScope,
+				buildSettingDefault,
 				/* path = */ nil,
 				/* identifier = */ nil,
 				valueEncodingOptions,
 			)
 			if err != nil {
-				return nil, fmt.Errorf("failed to encode \"on_leave_scope\": %w", err)
+				return nil, fmt.Errorf("failed to encode \"build_setting_default\": %w", err)
 			}
-			buildSettingMessage.SetOnLeaveScope(encodedBuildSettingOnLeaveScope.Merge(patcher))
+			buildSettingMessage.SetDefault(encodedBuildSettingDefault.Merge(patcher))
+			ruleTarget.SetBuildSetting(buildSettingMessage.Build())
 		}
-		encodedBuildSettingDefault, err := EncodeValue[TReference, TMetadata](
-			thread,
-			buildSettingDefault,
-			/* path = */ nil,
-			/* identifier = */ nil,
-			valueEncodingOptions,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("failed to encode \"build_setting_default\": %w", err)
+
+		if len(applicableLicenses) > 0 {
+			if len(packageMetadata) > 0 {
+				return nil, fmt.Errorf("\"applicable_licenses\" and \"package_metadata\" cannot be specified at the same time")
+			}
+			packageMetadata = applicableLicenses
 		}
-		buildSettingMessage.SetDefault(encodedBuildSettingDefault.Merge(patcher))
-		ruleTarget.SetBuildSetting(buildSettingMessage.Build())
-	}
 
-	if len(applicableLicenses) > 0 {
-		if len(packageMetadata) > 0 {
-			return nil, fmt.Errorf("\"applicable_licenses\" and \"package_metadata\" cannot be specified at the same time")
-		}
-		packageMetadata = applicableLicenses
-	}
-
-	if targetCompatibleWith == nil {
-		targetCompatibleWith = NewSelect[TReference, TMetadata](
-			[]SelectGroup{
-				NewSelectGroup(nil, eval.NewList(nil), ""),
-			},
-			/* concatenationOperator = */ 0,
-		)
-	}
-	targetCompatibleWithGroups, err := targetCompatibleWith.EncodeGroups(
-		thread,
-		/* path = */ nil,
-		valueEncodingOptions,
-	)
-	if err != nil {
-		return nil, err
-	}
-	patcher.Merge(targetCompatibleWithGroups.Patcher)
-
-	sort.Strings(execCompatibleWith)
-	sort.Strings(tags)
-
-	visibilityPackageGroup, err := visibility.getTargetVisibility(targetRegistrar, thread, nil)
-	if err != nil {
-		return nil, err
-	}
-	patcher.Merge(visibilityPackageGroup.Patcher)
-
-	var ruleTest *registeredTest
-	if test {
-		// Encode configurable attributes, using defaults if
-		// they are not provided.
-		if testArgs == nil {
-			testArgs = NewSelect[TReference, TMetadata](
-				[]SelectGroup{NewSelectGroup(nil, eval.NewList(nil), "")},
+		if targetCompatibleWith == nil {
+			targetCompatibleWith = NewSelect[TReference, TMetadata](
+				[]SelectGroup{
+					NewSelectGroup(nil, eval.NewList(nil), ""),
+				},
 				/* concatenationOperator = */ 0,
 			)
 		}
-		testArgsGroups, err := testArgs.EncodeGroups(
+		targetCompatibleWithGroups, err := targetCompatibleWith.EncodeGroups(
 			thread,
 			/* path = */ nil,
 			valueEncodingOptions,
 		)
-		if err != nil {
-			return nil, fmt.Errorf("attribute \"args\": %w", err)
-		}
-		patcher.Merge(testArgsGroups.Patcher)
-
-		if testShardCount == nil {
-			testShardCount = NewSelect[TReference, TMetadata](
-				[]SelectGroup{NewSelectGroup(nil, eval.MakeInt(1), "")},
-				/* concatenationOperator = */ 0,
-			)
-		}
-		testShardCountGroups, err := testShardCount.EncodeGroups(
-			thread,
-			/* path = */ nil,
-			valueEncodingOptions,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("attribute \"shard_count\": %w", err)
-		}
-		patcher.Merge(testShardCountGroups.Patcher)
-
-		testMessage, parsedTestSize, err := newRuleTargetTest(testSize, testTimeout, testFlaky, testLocal, testShardCountGroups.Message, testArgsGroups.Message)
 		if err != nil {
 			return nil, err
 		}
-		ruleTarget.SetTest(testMessage.Build())
-		ruleTest = &registeredTest{size: parsedTestSize}
-	}
+		patcher.Merge(targetCompatibleWithGroups.Patcher)
 
-	tags = slices.Compact(tags)
-	if ruleTest != nil {
-		ruleTest.tags = tags
+		sort.Strings(execCompatibleWith)
+		sort.Strings(tags)
+
+		visibilityPackageGroup, err := visibility.getTargetVisibility(targetRegistrar, thread, nil)
+		if err != nil {
+			return nil, err
+		}
+		patcher.Merge(visibilityPackageGroup.Patcher)
+
+		if test {
+			// Encode configurable attributes, using defaults if
+			// they are not provided.
+			if testArgs == nil {
+				testArgs = NewSelect[TReference, TMetadata](
+					[]SelectGroup{NewSelectGroup(nil, eval.NewList(nil), "")},
+					/* concatenationOperator = */ 0,
+				)
+			}
+			testArgsGroups, err := testArgs.EncodeGroups(
+				thread,
+				/* path = */ nil,
+				valueEncodingOptions,
+			)
+			if err != nil {
+				return nil, fmt.Errorf("attribute \"args\": %w", err)
+			}
+			patcher.Merge(testArgsGroups.Patcher)
+
+			if testShardCount == nil {
+				testShardCount = NewSelect[TReference, TMetadata](
+					[]SelectGroup{NewSelectGroup(nil, eval.MakeInt(1), "")},
+					/* concatenationOperator = */ 0,
+				)
+			}
+			testShardCountGroups, err := testShardCount.EncodeGroups(
+				thread,
+				/* path = */ nil,
+				valueEncodingOptions,
+			)
+			if err != nil {
+				return nil, fmt.Errorf("attribute \"shard_count\": %w", err)
+			}
+			patcher.Merge(testShardCountGroups.Patcher)
+
+			testMessage, parsedTestSize, err := newRuleTargetTest(testSize, testTimeout, testFlaky, testLocal, testShardCountGroups.Message, testArgsGroups.Message)
+			if err != nil {
+				return nil, err
+			}
+			ruleTarget.SetTest(testMessage.Build())
+			ruleTest = &registeredTest{size: parsedTestSize}
+		}
+
+		tags = slices.Compact(tags)
+		if ruleTest != nil {
+			ruleTest.tags = tags
+		}
+		ruleTarget.SetTargetCompatibleWith(protorecord.BuildAll(targetCompatibleWithGroups.Message))
+		ruleTarget.
+			SetPublicAttrValues(protorecord.BuildRepeatedMessage(publicAttrValues...)).
+			SetRuleIdentifier(r.Identifier.String()).
+			// TODO: Also set CompatibleWith. How is
+			// it different from ExecCompatibleWith
+			// and TargetWith?
+			SetExecCompatibleWith(protorecord.BuildRepeatedString(execCompatibleWith...)).
+			SetTags(protorecord.BuildRepeatedString(tags...)).
+			SetInheritableAttrs((&model_starlark_pb.InheritableAttrsBuilder{}).
+				SetDeprecation(deprecation).
+				SetDisabledFeatures(protorecord.NewEmbedded(defaultInheritableAttrs.GetDisabledFeatures(), noReferences)).
+				SetEnabledFeatures(protorecord.NewEmbedded(defaultInheritableAttrs.GetEnabledFeatures(), noReferences)).
+				SetPackageMetadata(protorecord.BuildRepeatedString(packageMetadata...)).
+				SetTestonly(testOnly).
+				SetVisibility(visibilityPackageGroup.Message).Build())
+		return (&model_starlark_pb.Target_DefinitionBuilder{}).SetRuleTarget(ruleTarget.Build()), nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	ruleTarget.SetTargetCompatibleWith(protorecord.BuildAll(targetCompatibleWithGroups.Message))
-	ruleTarget.
-		SetPublicAttrValues(protorecord.BuildRepeatedMessage(publicAttrValues...)).
-		SetRuleIdentifier(r.Identifier.String()).
-		// TODO: Also set CompatibleWith. How is
-		// it different from ExecCompatibleWith
-		// and TargetWith?
-		SetExecCompatibleWith(protorecord.BuildRepeatedString(execCompatibleWith...)).
-		SetTags(protorecord.BuildRepeatedString(tags...)).
-		SetInheritableAttrs((&model_starlark_pb.InheritableAttrsBuilder{}).
-			SetDeprecation(deprecation).
-			SetDisabledFeatures(protorecord.NewEmbedded(defaultInheritableAttrs.GetDisabledFeatures(), noReferences)).
-			SetEnabledFeatures(protorecord.NewEmbedded(defaultInheritableAttrs.GetEnabledFeatures(), noReferences)).
-			SetPackageMetadata(protorecord.BuildRepeatedString(packageMetadata...)).
-			SetTestonly(testOnly).
-			SetVisibility(visibilityPackageGroup.Message).Build())
-	transferred = true
-	return eval.None, targetRegistrar.registerExplicitTarget(
-		name,
-		model_core.NewPatchedMessage(
-			(&model_starlark_pb.Target_DefinitionBuilder{}).SetRuleTarget(ruleTarget.Build()),
-			patcher,
-		),
-		ruleTest,
-	)
+	return eval.None, targetRegistrar.registerExplicitTarget(name, definition, ruleTest)
 }
 
 // EncodeValue encodes the value to a Value message.
