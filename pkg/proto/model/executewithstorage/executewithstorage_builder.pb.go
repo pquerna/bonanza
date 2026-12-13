@@ -18,6 +18,7 @@ type ActionBuilder struct {
 	f3    protorecord.Built[core.WeakDecodableReferenceView]
 	f4    protorecord.Built[messagetype.TypeView]
 	f5    []byte
+	f6    protorecord.Built[protorecord.RepeatedString]
 	state uint8
 }
 
@@ -56,6 +57,14 @@ func (b *ActionBuilder) SetActionType(value protorecord.Built[messagetype.TypeVi
 func (b *ActionBuilder) SetCredentialGrant(value []byte) *ActionBuilder {
 	protorecord.CheckMutable(b.state&0x1 != 0)
 	b.f5 = value
+	return b
+}
+
+// SetCredentialHosts sets repeated field credential_hosts. Providing an
+// unset value clears the field.
+func (b *ActionBuilder) SetCredentialHosts(value protorecord.Built[protorecord.RepeatedString]) *ActionBuilder {
+	protorecord.CheckMutable(b.state&0x1 != 0)
+	b.f6 = value
 	return b
 }
 
@@ -110,14 +119,20 @@ func (b *ActionBuilder) ComputeSize() (uint32, protorecord.PayloadFlags) {
 		mask |= 0x40
 		payloadsSize += uint64(len(b.f5))
 	}
+	if b.f6.IsSet() {
+		mask |= 0x80
+		elementsSize, _ := b.f6.FieldSize()
+		payloadsSize += uint64(elementsSize)
+		flags |= b.f6.Flags()
+	}
 	return protorecord.ComputeRecordSizeBytes(mask, payloadsSize), flags
 }
 
 // AppendTo appends the marshaled message to a buffer.
 func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	var mask uint64
-	var sizes [5]int
-	var layouts [5]protorecord.FieldLayout
+	var sizes [6]int
+	var layouts [6]protorecord.FieldLayout
 	n := 0
 	if b.f1.IsSet() {
 		mask |= 0x4
@@ -154,6 +169,12 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 		sizes[n] = len(b.f5)
 		n++
 	}
+	if b.f6.IsSet() {
+		mask |= 0x80
+		size, layout := b.f6.FieldSize()
+		sizes[n], layouts[n] = int(size), layout
+		n++
+	}
 	if mask == 0 {
 		return dst
 	}
@@ -172,6 +193,9 @@ func (b *ActionBuilder) AppendTo(dst []byte) []byte {
 	}
 	if mask&0x40 != 0 {
 		dst = append(dst, b.f5...)
+	}
+	if mask&0x80 != 0 {
+		dst = b.f6.AppendTo(dst)
 	}
 	return dst
 }

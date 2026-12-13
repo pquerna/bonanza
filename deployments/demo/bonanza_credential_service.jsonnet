@@ -19,7 +19,7 @@ local statePath = std.extVar('STATE_PATH');
 
   grpcServers: [{
     // Used by bonanza_bazel to create grants for builds, and by
-    // bonanza_fetcher to obtain credentials.
+    // bonanza_fetcher and bonanza_worker to obtain credentials.
     listenPaths: [statePath + '/bonanza_credential_service.sock'],
     authenticationPolicy: { jwt: {
       jwksInline: { keys: [{
@@ -51,6 +51,15 @@ local statePath = std.extVar('STATE_PATH');
     // other hosts are never handed out.
     hosts: ['localhost', '127.0.0.1'],
     buildAuthorizer: { jmespathExpression: { expression: "authenticationMetadata.private.role == 'developer'" } },
-    workerAuthorizer: { jmespathExpression: { expression: "authenticationMetadata.private.role == 'fetcher'" } },
+    // Fetchers only access the URLs that builds ask them to. Workers
+    // hand the credentials to the commands that they run, which is
+    // why they only request them for the hosts that are listed in the
+    // action. A real deployment should only permit this for workers
+    // that isolate commands from each other, as any process that can
+    // reach the build directory of a command can obtain its
+    // credentials (see docs/command_credentials.md). It may also want
+    // to use separate policies, so that workers can only obtain
+    // credentials for a subset of the hosts.
+    workerAuthorizer: { jmespathExpression: { expression: "contains(['fetcher', 'worker'], authenticationMetadata.private.role)" } },
   }],
 }

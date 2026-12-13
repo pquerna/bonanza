@@ -12,6 +12,7 @@ go_library(
     importpath = "bonanza.build/pkg/model/command",
     visibility = ["//visibility:public"],
     deps = [
+        "//pkg/credentials/endpoint",
         "//pkg/encoding/protorecord",
         "//pkg/encoding/protorecord/wellknown",
         "//pkg/model/core",

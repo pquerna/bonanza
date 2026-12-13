@@ -270,4 +270,10 @@ message Result {
   // commands frequently produce identical logs, while the timing of
   // the data written to them differs.
   repeated LogTiming log_timings = 6;
+
+  // Names of the hosts for which the command requested credentials
+  // from the worker, sorted alphabetically. This includes hosts for
+  // which the worker refused to obtain them, because the action did
+  // not permit the command to obtain credentials for them.
+  repeated string requested_credential_hosts = 7;
 }

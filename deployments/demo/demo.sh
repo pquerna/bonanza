@@ -31,6 +31,9 @@ export NCPU=$(sysctl -n hw.ncpu || nproc)
 # Used to create worker IDs.
 export HOSTNAME=$(hostname)
 
+# Helper through which commands obtain credentials from bonanza_worker.
+export CREDENTIAL_HELPER_PATH="$(rlocation build_bonanza/cmd/bonanza_credential_helper/bonanza_credential_helper_/bonanza_credential_helper)"
+
 # Launch processes that should be killed last.
 set -m
 for replica in a b; do

@@ -15,6 +15,7 @@ sh_binary(
         ":bonanza_worker.jsonnet",
         "//cmd/bonanza_browser",
         "//cmd/bonanza_builder",
+        "//cmd/bonanza_credential_helper",
         "//cmd/bonanza_credential_service",
         "//cmd/bonanza_fetcher",
         "//cmd/bonanza_scheduler",

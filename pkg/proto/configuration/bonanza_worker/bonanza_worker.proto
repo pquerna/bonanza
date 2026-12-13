@@ -52,6 +52,16 @@ message ApplicationConfiguration {
   // rejected, ensuring that this process only reads and writes
   // encrypted objects on behalf of clients.
   bool permit_unencrypted_binary_encoders = 9;
+
+  // gRPC client that communicates with the credential service. The
+  // worker uses it to obtain credentials on behalf of commands that
+  // belong to builds that carry a grant. The worker itself needs to be
+  // authorized by the policies of the credential service to receive
+  // credentials for the hosts in question.
+  //
+  // If not set, commands are not offered any credentials.
+  buildbarn.configuration.grpc.ClientConfiguration
+      credential_service_grpc_client = 10;
 }
 
 message BuildDirectoryConfiguration {
@@ -199,4 +209,25 @@ message RunnerConfiguration {
   // directory. This should typically be set to the primary group of the
   // user that is used by bb_runner to run actions.
   uint32 build_directory_owner_group_id = 16;
+
+  // Path of the bonanza_credential_helper executable, as seen by the
+  // commands that the runner runs. Commands that belong to builds that
+  // carry a grant get this executable placed in PATH under the names
+  // "bonanza_credential_helper" and "docker-credential-bonanza", so
+  // that they, and tools such as Git that they run, can obtain
+  // credentials through the worker.
+  //
+  // If not set, or if the worker is not configured with a credential
+  // service, commands are not offered any credentials.
+  //
+  // The worker serves the credentials on a UNIX socket that it creates
+  // in the build directory of the command. As the length of paths of
+  // UNIX sockets is limited (to 107 bytes on Linux, 103 bytes on
+  // macOS), the path at which the build directories are mounted should
+  // not exceed 47 bytes.
+  //
+  // Commands cannot obtain credentials if the runner chroots into the
+  // input root directory, as the socket then cannot be accessed by
+  // them.
+  string credential_helper_path = 17;
 }

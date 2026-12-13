@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"bonanza.build/pkg/credentials/endpoint"
 	"bonanza.build/pkg/encoding/protorecord"
 	"bonanza.build/pkg/encoding/protorecord/wellknown"
 	model_core "bonanza.build/pkg/model/core"
@@ -121,12 +122,18 @@ type localExecutor struct {
 	maximumExecutionTimeoutCompensation time.Duration
 	workerID                            map[string]string
 	binaryEncoderFactory                model_encoding.BinaryEncoderFactory
+	credentialEndpointFactory           *endpoint.Factory
 }
 
 // NewLocalExecutor creates an executor of command actions, running them
 // on the local system. The input root of the action is exposed via the
 // virtual file system, and execution of the action is requested by
 // calling into a bb_runner process.
+//
+// If credentialEndpointFactory is not nil, commands of actions that
+// carry a credential grant can obtain credentials for the hosts listed
+// in the action while they run. The credentials themselves are never
+// placed in the environment or the file system of the command.
 func NewLocalExecutor(
 	objectDownloader object.Downloader[object.GlobalReference],
 	objectStoreSemaphore *semaphore.Weighted,
@@ -148,6 +155,7 @@ func NewLocalExecutor(
 	maximumExecutionTimeoutCompensation time.Duration,
 	workerID map[string]string,
 	binaryEncoderFactory model_encoding.BinaryEncoderFactory,
+	credentialEndpointFactory *endpoint.Factory,
 ) remoteworker.Executor[*model_executewithstorage.NamespacedAction, *model_core.Decodable[object.LocalReference], *model_core.Decodable[object.LocalReference]] {
 	e := &localExecutor{
 		objectDownloader:               objectDownloader,
@@ -176,6 +184,7 @@ func NewLocalExecutor(
 		maximumExecutionTimeoutCompensation: maximumExecutionTimeoutCompensation,
 		workerID:                            workerID,
 		binaryEncoderFactory:                binaryEncoderFactory,
+		credentialEndpointFactory:           credentialEndpointFactory,
 	}
 	// TODO: Allow passing in StringTemplate through configuration.
 	for name, value := range environmentVariables {
@@ -552,6 +561,26 @@ func (e *localExecutor) Execute(ctx context.Context, action *model_executewithst
 			time.Sleep(1)
 		}
 
+		// If the build that the command belongs to carries a
+		// grant, let the command obtain credentials through the
+		// worker for as long as it runs. This creates a UNIX
+		// socket in the build directory, next to the input root.
+		var credentialEndpoint *endpoint.Endpoint
+		if e.credentialEndpointFactory != nil {
+			credentialEndpoint, err = e.credentialEndpointFactory.Start(buildDirectoryName.String(), action.CredentialGrant, action.CredentialHosts)
+			if err != nil {
+				setStatus(status.Convert(util.StatusWrap(err, "Failed to start credential endpoint")))
+				return result
+			}
+		}
+		if credentialEndpoint != nil {
+			defer credentialEndpoint.Close()
+			if environmentVariables == nil {
+				environmentVariables = map[string]*runner_pb.StringTemplate{}
+			}
+			endpoint.AddEnvironmentVariables(environmentVariables, buildDirectoryName.String())
+		}
+
 		// Invoke the command. Standard output and standard
 		// error are written into the server logs directory, so
 		// that they are captured together with any other logs
@@ -577,10 +606,32 @@ func (e *localExecutor) Execute(ctx context.Context, action *model_executewithst
 			virtualExecutionDuration = d
 		}
 
+		// Stop offering credentials, and report for which hosts
+		// the command requested them.
+		//
+		// TODO: The result is cached, while this is specific to
+		// this execution. Once actions that may use credentials
+		// are keyed differently from ones that may not, decide
+		// whether this belongs in the result or in an execution
+		// event.
+		var errCredentialEndpoint error
+		if credentialEndpoint != nil {
+			var requestedCredentialHosts []string
+			requestedCredentialHosts, errCredentialEndpoint = credentialEndpoint.Close()
+			result.SetRequestedCredentialHosts(protorecord.BuildRepeatedString(requestedCredentialHosts...))
+		}
+
 		setError := func(err error) {
 			if !result.HasStatus() {
 				setStatus(status.Convert(err))
 			}
+		}
+
+		// Fail the command if it requested credentials for more
+		// hosts than can be reported, so that the list of hosts
+		// in a successful result is always complete.
+		if errCredentialEndpoint != nil {
+			setError(errCredentialEndpoint)
 		}
 
 		// If an I/O error occurred during execution, attach any errors

@@ -48,6 +48,17 @@ message Action {
   // request. It is not stored, nor part of the key of any cached
   // result.
   bytes credential_grant = 5;
+
+  // Names of hosts for which a command run by the worker may obtain
+  // credentials using the grant. Workers refuse to obtain credentials
+  // for any other host on behalf of the command, even if the
+  // credential service would hand them out. Host names are matched in
+  // full, ignoring case.
+  //
+  // Like the grant, this is only sent to the worker as part of the
+  // request. It is not stored, nor part of the key of any cached
+  // result.
+  repeated string credential_hosts = 6;
 }
 
 // Execution event that is emitted by a worker while an action is being

@@ -76,6 +76,7 @@ func (e *executor) Execute(ctx context.Context, action model_executewithstorage_
 				Type:      actionType,
 
 				CredentialGrant: action.GetCredentialGrant(),
+				CredentialHosts: action.GetCredentialHosts().ToSlice(),
 			},
 		},
 		executionTimeout,
