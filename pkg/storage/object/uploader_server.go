@@ -11,7 +11,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -112,7 +111,17 @@ func (s *uploaderServer) UploadObject(ctx context.Context, request *object.Uploa
 	}
 }
 
-func (s *uploaderServer) GetWatermark(ctx context.Context, request *emptypb.Empty) (*object.GetWatermarkResponse, error) {
+func (s *uploaderServer) GetWatermark(ctx context.Context, request *object.GetWatermarkRequest) (*object.GetWatermarkResponse, error) {
+	// Storage frontends may provide a lease validation context to
+	// announce a new incarnations hash. Process it before obtaining
+	// the watermark, so that the watermark that is returned
+	// accounts for leases having been invalidated.
+	if leaseValidationContext := request.GetLeaseValidationContext(); leaseValidationContext != nil {
+		if err := s.clusterWatermark.ProcessLeaseValidationContext(leaseValidationContext); err != nil {
+			return nil, util.StatusWrap(err, "Invalid lease validation context")
+		}
+	}
+
 	watermark, obtainedAt := s.getWatermark()
 	response := object.Watermark_builder{
 		ObtainedAt: timestamppb.New(obtainedAt),

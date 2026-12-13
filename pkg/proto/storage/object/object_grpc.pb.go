@@ -11,7 +11,6 @@ import (
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
-	emptypb "google.golang.org/protobuf/types/known/emptypb"
 )
 
 // This is a compile-time assertion to ensure that this generated file
@@ -129,7 +128,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type UploaderClient interface {
 	UploadObject(ctx context.Context, in *UploadObjectRequest, opts ...grpc.CallOption) (*UploadObjectResponse, error)
-	GetWatermark(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*GetWatermarkResponse, error)
+	GetWatermark(ctx context.Context, in *GetWatermarkRequest, opts ...grpc.CallOption) (*GetWatermarkResponse, error)
 }
 
 type uploaderClient struct {
@@ -150,7 +149,7 @@ func (c *uploaderClient) UploadObject(ctx context.Context, in *UploadObjectReque
 	return out, nil
 }
 
-func (c *uploaderClient) GetWatermark(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*GetWatermarkResponse, error) {
+func (c *uploaderClient) GetWatermark(ctx context.Context, in *GetWatermarkRequest, opts ...grpc.CallOption) (*GetWatermarkResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetWatermarkResponse)
 	err := c.cc.Invoke(ctx, Uploader_GetWatermark_FullMethodName, in, out, cOpts...)
@@ -165,7 +164,7 @@ func (c *uploaderClient) GetWatermark(ctx context.Context, in *emptypb.Empty, op
 // for forward compatibility.
 type UploaderServer interface {
 	UploadObject(context.Context, *UploadObjectRequest) (*UploadObjectResponse, error)
-	GetWatermark(context.Context, *emptypb.Empty) (*GetWatermarkResponse, error)
+	GetWatermark(context.Context, *GetWatermarkRequest) (*GetWatermarkResponse, error)
 }
 
 // UnimplementedUploaderServer should be embedded to have
@@ -178,7 +177,7 @@ type UnimplementedUploaderServer struct{}
 func (UnimplementedUploaderServer) UploadObject(context.Context, *UploadObjectRequest) (*UploadObjectResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UploadObject not implemented")
 }
-func (UnimplementedUploaderServer) GetWatermark(context.Context, *emptypb.Empty) (*GetWatermarkResponse, error) {
+func (UnimplementedUploaderServer) GetWatermark(context.Context, *GetWatermarkRequest) (*GetWatermarkResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetWatermark not implemented")
 }
 func (UnimplementedUploaderServer) testEmbeddedByValue() {}
@@ -220,7 +219,7 @@ func _Uploader_UploadObject_Handler(srv interface{}, ctx context.Context, dec fu
 }
 
 func _Uploader_GetWatermark_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(emptypb.Empty)
+	in := new(GetWatermarkRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -232,7 +231,7 @@ func _Uploader_GetWatermark_Handler(srv interface{}, ctx context.Context, dec fu
 		FullMethod: Uploader_GetWatermark_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(UploaderServer).GetWatermark(ctx, req.(*emptypb.Empty))
+		return srv.(UploaderServer).GetWatermark(ctx, req.(*GetWatermarkRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }

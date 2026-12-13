@@ -2,7 +2,6 @@ edition = "2024";
 
 package bonanza.storage.object;
 
-import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 option features.field_presence = IMPLICIT;
@@ -53,8 +52,10 @@ service Uploader {
   //
   // Storage frontends call this method periodically against all
   // storage shards, and provide the resulting watermark of each cluster
-  // as part of LeaseValidationContext.
-  rpc GetWatermark(google.protobuf.Empty) returns (GetWatermarkResponse);
+  // as part of LeaseValidationContext. They also call it to announce a
+  // new incarnations hash to all storage shards, before providing it as
+  // part of other requests.
+  rpc GetWatermark(GetWatermarkRequest) returns (GetWatermarkResponse);
 }
 
 message ReferenceFormat {
@@ -206,6 +207,20 @@ message UploadObjectResponse {
     // greater than zero.
     Incomplete incomplete = 2;
   }
+}
+
+message GetWatermarkRequest {
+  // If set, the storage server processes it as it would for any other
+  // request (incarnation check, lease invalidation if the incarnations
+  // hash changed, raising the watermark of the cluster) before
+  // computing the watermark it returns.
+  //
+  // Storage frontends set this to announce a new incarnations hash to
+  // all storage servers, before attaching it to any other requests.
+  // As the watermarks returned account for leases having been
+  // invalidated, the watermark of the cluster provided as part of those
+  // requests does so as well.
+  LeaseValidationContext lease_validation_context = 1;
 }
 
 message GetWatermarkResponse {

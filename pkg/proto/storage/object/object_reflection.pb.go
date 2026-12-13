@@ -9,7 +9,7 @@ import (
 )
 
 const rawObjectFileDescriptor = "" +
-	"\x1eT\x13\xb0\x13\x1a\x00N\x00\xe2\x00\x82\x01\xfa\x01x\x03\x1c\x04\x9e\x04t\x05\x16\x06\xa2\x06\xce\aJ\b\x02\t" +
+	"\x1e\x88\x14\xe4\x14\x1c\x00N\x00\xe2\x00\x82\x01\xfa\x01x\x03\x1c\x04\x9e\x04t\x05\n\x06\xac\x068\ad\b\xe0\b\x98\t" +
 	"\x04bonanza.storage.object.ReferenceFormat" +
 	"\f\x82\x00bonanza.storage.object.Namespace\x02\"" +
 	"\x1c04instanceName\x01\n" +
@@ -25,7 +25,7 @@ const rawObjectFileDescriptor = "" +
 	"\x1c $contents\x03\v" +
 	"<`dhoutgoingReferencesLeases\x04\v\x01" +
 	"\x1c`dwantContentsIfIncomplete\x05\x01" +
-	"\x9c\x01X\\`leaseValidationContext\x06\r\n" +
+	"\x9c\x01X\\`leaseValidationContext\x06\r\v" +
 	"\f\xae\x00bonanza.storage.object.UploadObjectResponse\x02 " +
 	"\x9c\x01 $(complete\x01\r\x06" +
 	"\x9c\x01(,0incomplete\x02\r\a" +
@@ -34,19 +34,21 @@ const rawObjectFileDescriptor = "" +
 	"\f\xda\x00bonanza.storage.object.UploadObjectResponse.Incomplete\x02\x1a" +
 	"\x1c $contents\x01\v" +
 	"<ptxwantOutgoingReferencesLeases\x02\x06\x01" +
+	"\f\xa8\x00bonanza.storage.object.GetWatermarkRequest" +
+	"\x9c\x01X\\`leaseValidationContext\x01\r\v" +
 	"\f\xae\x00bonanza.storage.object.GetWatermarkResponse\x02\"" +
-	"\x9c\x01$(,watermark\x01\r\t" +
+	"\x9c\x01$(,watermark\x01\r\n" +
 	"\x1c,0incarnation\x02\v" +
 	"\f\x82\x00bonanza.storage.object.Watermark\x02 " +
-	"\\$(,watermark\x01\r\x02" +
-	"\\(,0obtainedAt\x02\r\x02" +
+	"\\$(,watermark\x01\r\x01" +
+	"\\(,0obtainedAt\x02\r\x01" +
 	"\f\xb6\x00bonanza.storage.object.LeaseValidationContext\x06\"L|" +
-	"\x9c\x01$(,watermark\x01\r\t" +
+	"\x9c\x01$(,watermark\x01\r\n" +
 	"\x1c@DincarnationsHash\x02\v" +
 	"\x1cLPexpectedIncarnation\x03\v" +
-	"\\tx|expectedIncarnationObtainedAt\x04\r\x02" +
+	"\\tx|expectedIncarnationObtainedAt\x04\r\x01" +
 	"\f\xb0bonanza.storage.object.IncarnationsHashInput" +
-	"\xbc\x01\x18\x1c $shards\x01\r\x01\f" +
+	"\xbc\x01\x18\x1c $shards\x01\r\x01\r" +
 	"\f\xca\x00bonanza.storage.object.IncarnationsHashInput.Shard\x04\x12(" +
 	"\x1c\x10\x14name\x01\n" +
 	"\x1c\x18\x1cweight\x02\x06" +
@@ -59,4 +61,4 @@ const rawObjectFileDescriptor = "" +
 	"\f$SHA256_V1\x01bonanza.storage.object"
 
 // ObjectFileDescriptor contains the schema of bonanza.build/pkg/proto/storage/object/object.proto.
-var ObjectFileDescriptor = reflection.NewFileDescriptor(rawObjectFileDescriptor, wellknown.EmptyFileDescriptor, wellknown.TimestampFileDescriptor)
+var ObjectFileDescriptor = reflection.NewFileDescriptor(rawObjectFileDescriptor, wellknown.TimestampFileDescriptor)

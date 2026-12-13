@@ -9,7 +9,6 @@ package object
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	emptypb "google.golang.org/protobuf/types/known/emptypb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	unsafe "unsafe"
@@ -648,6 +647,74 @@ func (*uploadObjectResponse_Complete_) isUploadObjectResponse_Type() {}
 
 func (*uploadObjectResponse_Incomplete_) isUploadObjectResponse_Type() {}
 
+type GetWatermarkRequest struct {
+	state                             protoimpl.MessageState  `protogen:"opaque.v1"`
+	xxx_hidden_LeaseValidationContext *LeaseValidationContext `protobuf:"bytes,1,opt,name=lease_validation_context,json=leaseValidationContext"`
+	unknownFields                     protoimpl.UnknownFields
+	sizeCache                         protoimpl.SizeCache
+}
+
+func (x *GetWatermarkRequest) Reset() {
+	*x = GetWatermarkRequest{}
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetWatermarkRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetWatermarkRequest) ProtoMessage() {}
+
+func (x *GetWatermarkRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *GetWatermarkRequest) GetLeaseValidationContext() *LeaseValidationContext {
+	if x != nil {
+		return x.xxx_hidden_LeaseValidationContext
+	}
+	return nil
+}
+
+func (x *GetWatermarkRequest) SetLeaseValidationContext(v *LeaseValidationContext) {
+	x.xxx_hidden_LeaseValidationContext = v
+}
+
+func (x *GetWatermarkRequest) HasLeaseValidationContext() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_LeaseValidationContext != nil
+}
+
+func (x *GetWatermarkRequest) ClearLeaseValidationContext() {
+	x.xxx_hidden_LeaseValidationContext = nil
+}
+
+type GetWatermarkRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	LeaseValidationContext *LeaseValidationContext
+}
+
+func (b0 GetWatermarkRequest_builder) Build() *GetWatermarkRequest {
+	m0 := &GetWatermarkRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_LeaseValidationContext = b.LeaseValidationContext
+	return m0
+}
+
 type GetWatermarkResponse struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_Watermark   *Watermark             `protobuf:"bytes,1,opt,name=watermark"`
@@ -658,7 +725,7 @@ type GetWatermarkResponse struct {
 
 func (x *GetWatermarkResponse) Reset() {
 	*x = GetWatermarkResponse{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[6]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -670,7 +737,7 @@ func (x *GetWatermarkResponse) String() string {
 func (*GetWatermarkResponse) ProtoMessage() {}
 
 func (x *GetWatermarkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[6]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -743,7 +810,7 @@ type Watermark struct {
 
 func (x *Watermark) Reset() {
 	*x = Watermark{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[7]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -755,7 +822,7 @@ func (x *Watermark) String() string {
 func (*Watermark) ProtoMessage() {}
 
 func (x *Watermark) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[7]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -838,7 +905,7 @@ type LeaseValidationContext struct {
 
 func (x *LeaseValidationContext) Reset() {
 	*x = LeaseValidationContext{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[8]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -850,7 +917,7 @@ func (x *LeaseValidationContext) String() string {
 func (*LeaseValidationContext) ProtoMessage() {}
 
 func (x *LeaseValidationContext) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[8]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -962,7 +1029,7 @@ type IncarnationsHashInput struct {
 
 func (x *IncarnationsHashInput) Reset() {
 	*x = IncarnationsHashInput{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[9]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -974,7 +1041,7 @@ func (x *IncarnationsHashInput) String() string {
 func (*IncarnationsHashInput) ProtoMessage() {}
 
 func (x *IncarnationsHashInput) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[9]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1022,7 +1089,7 @@ type Limit struct {
 
 func (x *Limit) Reset() {
 	*x = Limit{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[10]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1034,7 +1101,7 @@ func (x *Limit) String() string {
 func (*Limit) ProtoMessage() {}
 
 func (x *Limit) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[10]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1092,7 +1159,7 @@ type UploadObjectResponse_Complete struct {
 
 func (x *UploadObjectResponse_Complete) Reset() {
 	*x = UploadObjectResponse_Complete{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[11]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1104,7 +1171,7 @@ func (x *UploadObjectResponse_Complete) String() string {
 func (*UploadObjectResponse_Complete) ProtoMessage() {}
 
 func (x *UploadObjectResponse_Complete) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[11]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1153,7 +1220,7 @@ type UploadObjectResponse_Incomplete struct {
 
 func (x *UploadObjectResponse_Incomplete) Reset() {
 	*x = UploadObjectResponse_Incomplete{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1165,7 +1232,7 @@ func (x *UploadObjectResponse_Incomplete) String() string {
 func (*UploadObjectResponse_Incomplete) ProtoMessage() {}
 
 func (x *UploadObjectResponse_Incomplete) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[12]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1228,7 +1295,7 @@ type IncarnationsHashInput_Shard struct {
 
 func (x *IncarnationsHashInput_Shard) Reset() {
 	*x = IncarnationsHashInput_Shard{}
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[13]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1240,7 +1307,7 @@ func (x *IncarnationsHashInput_Shard) String() string {
 func (*IncarnationsHashInput_Shard) ProtoMessage() {}
 
 func (x *IncarnationsHashInput_Shard) ProtoReflect() protoreflect.Message {
-	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[13]
+	mi := &file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1309,7 +1376,7 @@ var File_bonanza_build_pkg_proto_storage_object_object_proto protoreflect.FileDe
 
 const file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc = "" +
 	"\n" +
-	"3bonanza.build/pkg/proto/storage/object/object.proto\x12\x16bonanza.storage.object\x1a\x1bgoogle/protobuf/empty.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"8\n" +
+	"3bonanza.build/pkg/proto/storage/object/object.proto\x12\x16bonanza.storage.object\x1a\x1fgoogle/protobuf/timestamp.proto\"8\n" +
 	"\x0fReferenceFormat\"%\n" +
 	"\x05Value\x12\v\n" +
 	"\aUNKNOWN\x10\x00\x12\r\n" +
@@ -1340,7 +1407,9 @@ const file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc = "" +
 	"Incomplete\x12\x1a\n" +
 	"\bcontents\x18\x01 \x01(\fR\bcontents\x12E\n" +
 	"\x1fwant_outgoing_references_leases\x18\x02 \x03(\rR\x1cwantOutgoingReferencesLeasesB\x06\n" +
-	"\x04type\"y\n" +
+	"\x04type\"\x7f\n" +
+	"\x13GetWatermarkRequest\x12h\n" +
+	"\x18lease_validation_context\x18\x01 \x01(\v2..bonanza.storage.object.LeaseValidationContextR\x16leaseValidationContext\"y\n" +
 	"\x14GetWatermarkResponse\x12?\n" +
 	"\twatermark\x18\x01 \x01(\v2!.bonanza.storage.object.WatermarkR\twatermark\x12 \n" +
 	"\vincarnation\x18\x02 \x01(\fR\vincarnation\"\x82\x01\n" +
@@ -1365,13 +1434,13 @@ const file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc = "" +
 	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes2}\n" +
 	"\n" +
 	"Downloader\x12o\n" +
-	"\x0eDownloadObject\x12-.bonanza.storage.object.DownloadObjectRequest\x1a..bonanza.storage.object.DownloadObjectResponse2\xcb\x01\n" +
+	"\x0eDownloadObject\x12-.bonanza.storage.object.DownloadObjectRequest\x1a..bonanza.storage.object.DownloadObjectResponse2\xe0\x01\n" +
 	"\bUploader\x12i\n" +
-	"\fUploadObject\x12+.bonanza.storage.object.UploadObjectRequest\x1a,.bonanza.storage.object.UploadObjectResponse\x12T\n" +
-	"\fGetWatermark\x12\x16.google.protobuf.Empty\x1a,.bonanza.storage.object.GetWatermarkResponseB-Z&bonanza.build/pkg/proto/storage/object\x92\x03\x02\b\x02b\beditionsp\xe9\a"
+	"\fUploadObject\x12+.bonanza.storage.object.UploadObjectRequest\x1a,.bonanza.storage.object.UploadObjectResponse\x12i\n" +
+	"\fGetWatermark\x12+.bonanza.storage.object.GetWatermarkRequest\x1a,.bonanza.storage.object.GetWatermarkResponseB-Z&bonanza.build/pkg/proto/storage/object\x92\x03\x02\b\x02b\beditionsp\xe9\a"
 
 var file_bonanza_build_pkg_proto_storage_object_object_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_bonanza_build_pkg_proto_storage_object_object_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_bonanza_build_pkg_proto_storage_object_object_proto_goTypes = []any{
 	(ReferenceFormat_Value)(0),              // 0: bonanza.storage.object.ReferenceFormat.Value
 	(*ReferenceFormat)(nil),                 // 1: bonanza.storage.object.ReferenceFormat
@@ -1380,41 +1449,42 @@ var file_bonanza_build_pkg_proto_storage_object_object_proto_goTypes = []any{
 	(*DownloadObjectResponse)(nil),          // 4: bonanza.storage.object.DownloadObjectResponse
 	(*UploadObjectRequest)(nil),             // 5: bonanza.storage.object.UploadObjectRequest
 	(*UploadObjectResponse)(nil),            // 6: bonanza.storage.object.UploadObjectResponse
-	(*GetWatermarkResponse)(nil),            // 7: bonanza.storage.object.GetWatermarkResponse
-	(*Watermark)(nil),                       // 8: bonanza.storage.object.Watermark
-	(*LeaseValidationContext)(nil),          // 9: bonanza.storage.object.LeaseValidationContext
-	(*IncarnationsHashInput)(nil),           // 10: bonanza.storage.object.IncarnationsHashInput
-	(*Limit)(nil),                           // 11: bonanza.storage.object.Limit
-	(*UploadObjectResponse_Complete)(nil),   // 12: bonanza.storage.object.UploadObjectResponse.Complete
-	(*UploadObjectResponse_Incomplete)(nil), // 13: bonanza.storage.object.UploadObjectResponse.Incomplete
-	(*IncarnationsHashInput_Shard)(nil),     // 14: bonanza.storage.object.IncarnationsHashInput.Shard
-	(*timestamppb.Timestamp)(nil),           // 15: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                   // 16: google.protobuf.Empty
+	(*GetWatermarkRequest)(nil),             // 7: bonanza.storage.object.GetWatermarkRequest
+	(*GetWatermarkResponse)(nil),            // 8: bonanza.storage.object.GetWatermarkResponse
+	(*Watermark)(nil),                       // 9: bonanza.storage.object.Watermark
+	(*LeaseValidationContext)(nil),          // 10: bonanza.storage.object.LeaseValidationContext
+	(*IncarnationsHashInput)(nil),           // 11: bonanza.storage.object.IncarnationsHashInput
+	(*Limit)(nil),                           // 12: bonanza.storage.object.Limit
+	(*UploadObjectResponse_Complete)(nil),   // 13: bonanza.storage.object.UploadObjectResponse.Complete
+	(*UploadObjectResponse_Incomplete)(nil), // 14: bonanza.storage.object.UploadObjectResponse.Incomplete
+	(*IncarnationsHashInput_Shard)(nil),     // 15: bonanza.storage.object.IncarnationsHashInput.Shard
+	(*timestamppb.Timestamp)(nil),           // 16: google.protobuf.Timestamp
 }
 var file_bonanza_build_pkg_proto_storage_object_object_proto_depIdxs = []int32{
 	0,  // 0: bonanza.storage.object.Namespace.reference_format:type_name -> bonanza.storage.object.ReferenceFormat.Value
 	2,  // 1: bonanza.storage.object.DownloadObjectRequest.namespace:type_name -> bonanza.storage.object.Namespace
 	2,  // 2: bonanza.storage.object.UploadObjectRequest.namespace:type_name -> bonanza.storage.object.Namespace
-	9,  // 3: bonanza.storage.object.UploadObjectRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
-	12, // 4: bonanza.storage.object.UploadObjectResponse.complete:type_name -> bonanza.storage.object.UploadObjectResponse.Complete
-	13, // 5: bonanza.storage.object.UploadObjectResponse.incomplete:type_name -> bonanza.storage.object.UploadObjectResponse.Incomplete
-	8,  // 6: bonanza.storage.object.GetWatermarkResponse.watermark:type_name -> bonanza.storage.object.Watermark
-	15, // 7: bonanza.storage.object.Watermark.watermark:type_name -> google.protobuf.Timestamp
-	15, // 8: bonanza.storage.object.Watermark.obtained_at:type_name -> google.protobuf.Timestamp
-	8,  // 9: bonanza.storage.object.LeaseValidationContext.watermark:type_name -> bonanza.storage.object.Watermark
-	15, // 10: bonanza.storage.object.LeaseValidationContext.expected_incarnation_obtained_at:type_name -> google.protobuf.Timestamp
-	14, // 11: bonanza.storage.object.IncarnationsHashInput.shards:type_name -> bonanza.storage.object.IncarnationsHashInput.Shard
-	3,  // 12: bonanza.storage.object.Downloader.DownloadObject:input_type -> bonanza.storage.object.DownloadObjectRequest
-	5,  // 13: bonanza.storage.object.Uploader.UploadObject:input_type -> bonanza.storage.object.UploadObjectRequest
-	16, // 14: bonanza.storage.object.Uploader.GetWatermark:input_type -> google.protobuf.Empty
-	4,  // 15: bonanza.storage.object.Downloader.DownloadObject:output_type -> bonanza.storage.object.DownloadObjectResponse
-	6,  // 16: bonanza.storage.object.Uploader.UploadObject:output_type -> bonanza.storage.object.UploadObjectResponse
-	7,  // 17: bonanza.storage.object.Uploader.GetWatermark:output_type -> bonanza.storage.object.GetWatermarkResponse
-	15, // [15:18] is the sub-list for method output_type
-	12, // [12:15] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	10, // 3: bonanza.storage.object.UploadObjectRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
+	13, // 4: bonanza.storage.object.UploadObjectResponse.complete:type_name -> bonanza.storage.object.UploadObjectResponse.Complete
+	14, // 5: bonanza.storage.object.UploadObjectResponse.incomplete:type_name -> bonanza.storage.object.UploadObjectResponse.Incomplete
+	10, // 6: bonanza.storage.object.GetWatermarkRequest.lease_validation_context:type_name -> bonanza.storage.object.LeaseValidationContext
+	9,  // 7: bonanza.storage.object.GetWatermarkResponse.watermark:type_name -> bonanza.storage.object.Watermark
+	16, // 8: bonanza.storage.object.Watermark.watermark:type_name -> google.protobuf.Timestamp
+	16, // 9: bonanza.storage.object.Watermark.obtained_at:type_name -> google.protobuf.Timestamp
+	9,  // 10: bonanza.storage.object.LeaseValidationContext.watermark:type_name -> bonanza.storage.object.Watermark
+	16, // 11: bonanza.storage.object.LeaseValidationContext.expected_incarnation_obtained_at:type_name -> google.protobuf.Timestamp
+	15, // 12: bonanza.storage.object.IncarnationsHashInput.shards:type_name -> bonanza.storage.object.IncarnationsHashInput.Shard
+	3,  // 13: bonanza.storage.object.Downloader.DownloadObject:input_type -> bonanza.storage.object.DownloadObjectRequest
+	5,  // 14: bonanza.storage.object.Uploader.UploadObject:input_type -> bonanza.storage.object.UploadObjectRequest
+	7,  // 15: bonanza.storage.object.Uploader.GetWatermark:input_type -> bonanza.storage.object.GetWatermarkRequest
+	4,  // 16: bonanza.storage.object.Downloader.DownloadObject:output_type -> bonanza.storage.object.DownloadObjectResponse
+	6,  // 17: bonanza.storage.object.Uploader.UploadObject:output_type -> bonanza.storage.object.UploadObjectResponse
+	8,  // 18: bonanza.storage.object.Uploader.GetWatermark:output_type -> bonanza.storage.object.GetWatermarkResponse
+	16, // [16:19] is the sub-list for method output_type
+	13, // [13:16] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_bonanza_build_pkg_proto_storage_object_object_proto_init() }
@@ -1432,7 +1502,7 @@ func file_bonanza_build_pkg_proto_storage_object_object_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc), len(file_bonanza_build_pkg_proto_storage_object_object_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   2,
 		},
