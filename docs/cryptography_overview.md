@@ -52,6 +52,46 @@ Because bonanza_builder also is a client, it is additionally configured with:
 - **executionClientCertificateChain**: the public-key-certificate that was signed by the certificate authority that configured the bonanza_worker that bonanza_builder wants to ask to execute jobs.
 - **executionClientPrivateKey**: The corresponding private key. Once the public key is accepted, the private key is used to encrypt the client-worker communication as described in [Client-Worker Communication](#client-worker-communication-not-trusting-the-scheduler).
 
+## What Storage and the Scheduler Can Observe
+
+Encryption keeps the contents of objects, cache entries and actions confidential. It does not hide everything. This section lists what remains visible to the operator of the storage layer and of the scheduler, assuming that clients are configured with encrypting encoders, as bonanza_bazel always does.
+
+### Tag Key Hashes Are Keyed Through the Encoders
+
+Cache entries are stored under tags. A tag key hash is computed by `NewDecodableKeyHash()` in `pkg/model/tag/decodable_key_hash.go`: it takes the SHA-512 of a key message. The first 32 bytes are the tag key hash that is sent to storage. The bytes that follow are used as decoding parameters, which for the keyed AES-GCM-SIV encoder is the nonce with which the tagged object is encrypted. They are never sent to storage.
+
+For the cache of evaluation results maintained by bonanza_builder, the key message is `LookupTagKeyData`. It references `ActionTagKeyData`, which embeds `CommonKeyData` (`pkg/proto/model/tag/tag.proto`). That message contains the configuration of the object encoders, including the encryption key (see how `commonTagKeyData` is constructed in `pkg/model/evaluation/executor.go`). The tag key hash is therefore a function of the encryption key, and acts as a keyed hash. A party that does not have the encryption key cannot compute the tag key hash of a key it guesses, cannot confirm a guess against a tag that is in storage, and cannot relate the tags of different keys to each other. There is no need to apply an HMAC on top.
+
+This only holds if the encoders contain an encrypting encoder. bonanza_builder rejects unencrypted encoders unless `permit_unencrypted_binary_encoders` is set (`cmd/bonanza_builder/main.go`). The other user of tags is the scheduler, which stores statistics of previous executions (`pkg/scheduler/initialsizeclass/feedback_driven_analyzer.go`). The encoders of those tags are provided by the scheduler's operator, and are permitted to be unencrypted (`cmd/bonanza_scheduler/main.go`). Apart from the encoders, the signature public key and the reference format, their key message consists of the platform's public key and the action's stable fingerprint, all of which are visible to the scheduler.
+
+### What the Storage Layer Sees
+
+Objects consist of a header holding their outgoing references, followed by the encoded payload (`pkg/storage/object/reference_format.go`). Only the payload is encrypted. A reference (`pkg/storage/object/local_reference.go`) contains the SHA-256 hash of the encoded object, its size, its height in the graph of objects, its degree (number of outgoing references), and the maximum total size of its parents. As a result, any copy of storage reveals:
+
+- **The shape of the graph of objects.** Which objects reference which, and how deep the graph below each object is. This is needed for leases and for checking whether a graph of objects is complete.
+- **Object sizes.** Payloads are padded using PADMÉ before encryption (`pkg/model/encoding/encrypting_deterministic_binary_encoder.go`), so sizes are only revealed approximately.
+- **Equality of objects.** Objects are encrypted deterministically, using AES-GCM-SIV with a fixed nonce. Identical plaintexts encrypted with the same key yield identical objects, and therefore identical references. This is what allows deduplication. Lookup results that bonanza_builder stores under tags are encrypted in keyed mode instead (`pkg/model/encoding/encrypting_keyed_binary_encoder.go`), using the decoding parameters derived from the tag key as the nonce.
+- **Tags.** Each tag record holds the Ed25519 public key with which it was signed, the tag key hash, the reference of the object it refers to, a timestamp, the signature and a lease (`pkg/storage/tag/local/block_device_backed_tag_record_array.go`, `pkg/storage/tag/signed_value.go`). Storage can tell which tags were written by the same signing key, and when.
+
+An operator of the storage layer can additionally observe requests as they happen (`pkg/proto/storage/object/object.proto`, `pkg/proto/storage/dag/dag.proto`, `pkg/proto/storage/tag/tag.proto`): which objects are uploaded and downloaded, which tags are resolved, whether they were found and complete, which tags are updated, and when. This allows inferring which objects and tags are used together, such as all of the cache entries consulted by a single build, and how many of them a change to the sources caused to be recomputed.
+
+None of this reveals the contents of objects, the keys of cache entries, or their values.
+
+### What the Scheduler Sees
+
+An action submitted to the scheduler (`pkg/proto/encryptedaction/encryptedaction.proto`) contains the following fields in plain text:
+
+- the public key of the platform on which it needs to run, which the scheduler needs for routing;
+- the client's certificate chain;
+- the nonce;
+- additional data consisting of a stable fingerprint and the execution timeout, which the scheduler uses to choose a size class and to enforce the timeout.
+
+The remainder of the action is encrypted using a key that is derived from the client's and the worker's keys. The scheduler sees the size of the ciphertext, when actions are submitted, which worker executes them, how long they take, and whether they succeeded, timed out or failed (`pkg/proto/remoteworker/remoteworker.proto`). From workers it also learns their IDs, size classes and the platform public keys whose private keys they can prove to possess.
+
+The stable fingerprint is chosen by the client. For actions that run commands it is the SHA-256 of the reference of the command (`pkg/model/analysis/raw_action_result.go`). For fetching files over HTTP it is the SHA-256 of the URLs to fetch (`pkg/model/analysis/http_file_contents.go`). As the latter is not keyed, the scheduler can confirm a guess of the URLs being fetched. bonanza_bazel sets no stable fingerprint when submitting builds to bonanza_builder.
+
+Clients currently always encrypt actions using an all-zero nonce (`pkg/encryptedaction/action.go`). This permits the scheduler to deduplicate identical actions that are in flight, which it does by hashing the action as a whole (`pkg/scheduler/in_memory_build_queue.go`). It also means that the scheduler can tell when the same client submits the same action to the same platform more than once. Because the encryption key is derived from both the client's and the platform's keys, actions of different clients cannot be correlated this way. Events sent by workers back to clients are encrypted using random nonces (`pkg/encryptedaction/event_encoder.go`).
+
 ## Reference Notes
 
 ### Cryptography Notes for Non-Experts
