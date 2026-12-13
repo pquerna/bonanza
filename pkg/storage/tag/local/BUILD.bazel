@@ -4,6 +4,7 @@ go_library(
     name = "local",
     srcs = [
         "block_device_backed_tag_record_array.go",
+        "filtering_tag_record_array_factory.go",
         "store.go",
         "tag_record_array_factory.go",
     ],
@@ -14,6 +15,7 @@ go_library(
         "//pkg/storage/object",
         "//pkg/storage/object/flatbacked",
         "//pkg/storage/tag",
+        "//pkg/storage/tag/keyfilter",
         "@com_github_buildbarn_bb_storage//pkg/blockdevice",
         "@com_github_buildbarn_bb_storage//pkg/clock",
         "@com_github_buildbarn_bb_storage//pkg/lossymap",
@@ -25,12 +27,16 @@ go_library(
 
 go_test(
     name = "local_test",
-    srcs = ["store_test.go"],
+    srcs = [
+        "filtering_tag_record_array_factory_test.go",
+        "store_test.go",
+    ],
     deps = [
         ":local",
         "//pkg/storage/object",
         "//pkg/storage/object/flatbacked",
         "//pkg/storage/tag",
+        "//pkg/storage/tag/keyfilter",
         "@com_github_buildbarn_bb_storage//pkg/clock",
         "@com_github_buildbarn_bb_storage//pkg/lossymap",
         "@com_github_stretchr_testify//require",

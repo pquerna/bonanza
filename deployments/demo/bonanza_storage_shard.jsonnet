@@ -48,6 +48,7 @@ local shard = std.extVar('SHARD');
     maximumPutAttempts: 64,
   },
   leaseRenewalFraction: 0.5,
+  tagKeyFilterSizeBytes: 1024 * 1024,
   watermarkLookahead: '60s',
   maximumConcurrentUploadsPerStream: 100,
 

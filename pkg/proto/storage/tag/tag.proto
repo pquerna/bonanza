@@ -33,6 +33,13 @@ service Resolver {
   // Resolve the reference of an object that's associated with a given
   // tag.
   rpc ResolveTag(ResolveTagRequest) returns (ResolveTagResponse);
+
+  // Obtain a Bloom filter of the keys of tags stored by the server.
+  // Storage frontends may use it to answer lookups of tags that are
+  // certainly absent without contacting the storage shard. The filter
+  // only grows over time: keys of tags that are overwritten are not
+  // removed. Only provided by storage shards.
+  rpc GetKeyFilter(google.protobuf.Empty) returns (KeyFilter);
 }
 
 service Updater {
@@ -153,4 +160,13 @@ message UpdateTagRequest {
   // This field is mandatory. The Updater service is only exposed by
   // storage shards, and only called by storage frontends.
   bonanza.storage.object.LeaseValidationContext lease_validation_context = 5;
+}
+
+message KeyFilter {
+  // The bits of the filter, stored as little endian 64-bit words.
+  bytes bits = 1;
+
+  // The number of bits that are set for every key. Clients must not
+  // use filters with a hash count they do not support.
+  uint32 hash_count = 2;
 }

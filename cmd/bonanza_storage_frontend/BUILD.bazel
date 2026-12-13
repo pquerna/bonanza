@@ -22,6 +22,7 @@ go_library(
         "//pkg/storage/object/sharded",
         "//pkg/storage/tag",
         "//pkg/storage/tag/grpc",
+        "//pkg/storage/tag/keyfilter",
         "//pkg/storage/tag/leaserenewing",
         "//pkg/storage/tag/mirrored",
         "//pkg/storage/tag/sharded",

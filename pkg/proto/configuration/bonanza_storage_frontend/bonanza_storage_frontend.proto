@@ -86,4 +86,14 @@ message ApplicationConfiguration {
   //
   // Recommended value: 10s
   google.protobuf.Duration watermark_poll_interval = 9;
+
+  // If set, obtain the key filters of storage shards at this interval,
+  // and answer lookups of tags that a shard certainly does not store
+  // without contacting it. Shards must have tag_key_filter_size_bytes
+  // set. Lookups that are incorrectly answered as absent, because the
+  // tag was written through another frontend after the last refresh,
+  // only cause clients to recompute the value.
+  //
+  // Recommended value: '10s'
+  google.protobuf.Duration tag_key_filter_refresh_interval = 10;
 }
